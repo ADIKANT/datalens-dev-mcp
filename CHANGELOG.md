@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.37
+
+- Use native Windows file locks for operation receipts and flush atomic receipt replacements to disk.
+- Use UTF-8 for MCP stdio even when the host uses a legacy code page.
+
 ## 1.2.36
 
 - Format JavaScript in compiled Editor recipes, new charts and supplied tabs of existing charts with two-space indentation and line wrapping.
