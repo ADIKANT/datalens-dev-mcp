@@ -12,6 +12,29 @@ def draft():
     ]
 
 
+@pytest.mark.parametrize("wrong", [
+    {"name": "Unexpected"}, {"workbookId": "other"}, {"entryId": "wrong-target"},
+    {"data": {"visualization": {"type": "line"}}},
+])
+def test_raw_wizard_create_reconciles_assigned_id_only_when_content_matches(tmp_path, wrong):
+    snapshot = {"entryId": "source-template", "type": "table_wizard_node", "version": 1,
+                "data": {"visualization": {"type": "flatTable"}}}
+    chart = {"object_type": "wizard_chart", "name": "New table", "client_ref": "table", "snapshot": snapshot}
+    actual = {**snapshot, "entryId": "target", "workbookId": "book", "name": "New table"}
+    reader = FakeReader({("wizard_chart", "target", "saved"): [
+        rb("wizard_chart", "target", "r1", {**actual, **wrong}),
+        rb("wizard_chart", "target", "r1", actual),
+    ]})
+    backend = FakeBackend([{"object_id": "target"}])
+    writer = service(tmp_path, reader, backend)
+    first = writer.create_objects([chart], {"workbook_id": "book"}, operation_id="wizard-import")
+    assert first["results"][0]["status"] == "uncertain"
+    checked = writer.reconcile("wizard-import")
+    assert checked["results"][0]["write_verified"] is True
+    assert checked["write_replayed"] is False
+    assert len(backend.calls) == 1
+
+
 def test_create_interrupted_inside_transport_is_not_replayed(tmp_path: Path):
     class Interrupted(FakeBackend):
         def create(self, draft, destination):

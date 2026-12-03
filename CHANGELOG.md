@@ -4,6 +4,7 @@
 
 - Use native Windows file locks for operation receipts and flush atomic receipt replacements to disk.
 - Use UTF-8 for MCP stdio even when the host uses a legacy code page.
+- Verify raw Wizard imports against their assigned chart ID, destination workbook, requested name and chart content when reading back or reconciling a write.
 
 ## 1.2.36
 

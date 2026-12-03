@@ -727,6 +727,19 @@ class ObjectMutationService:
         desired = item.get("desired") or {}
         actual_intent = _readback_intent(target["object_type"], _recordable(payload, target["object_type"]))
         desired_intent = _readback_intent(target["object_type"], desired)
+        create_intent = item.get("intent") or {}
+        if (target["object_type"] == "wizard_chart" and item.get("write_returned")
+                and "snapshot" in create_intent.get("content_fields", [])):
+            # Raw Wizard create uses the template ID for decoding. The provider
+            # assigns the target ID, including for previously retained receipts.
+            template = desired_intent.get("entry", desired_intent)
+            if isinstance(template.get("data"), dict) and template.get("entryId") and template.get("type"):
+                actual_intent = actual_intent.get("entry", actual_intent)
+                desired_intent = {k: template[k] for k in ("data", "annotation", "type", "version") if k in template}
+                desired_intent.update(entryId=target["object_id"], name=create_intent["name"])
+                workbook = create_intent.get("destination", {}).get("workbook_id")
+                if workbook:
+                    desired_intent["workbookId"] = workbook
         if target["object_type"] == "html_page":
             from datalens_dev_mcp.maintenance import html_semantic_content
 
