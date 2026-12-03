@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -19,6 +20,54 @@ from datalens_dev_mcp.api.errors import (
 )
 
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+@contextmanager
+def _file_lock(path: Path, *, blocking: bool):
+    """Lock a stable sibling file; closing the descriptor releases the OS lease."""
+    with path.open("a+b") as stream:
+        if os.name == "nt":
+            import msvcrt
+
+            stream.seek(0)
+            try:
+                msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK, 1)
+            except OSError as exc:
+                if blocking or exc.errno != errno.EACCES:
+                    raise
+                yield False
+                return
+        else:
+            import fcntl
+
+            try:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+            except BlockingIOError:
+                if blocking:
+                    raise
+                yield False
+                return
+        yield True
+
+
+def _replace_receipt(temporary: Path, target: Path) -> None:
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        move = ctypes.WinDLL("kernel32", use_last_error=True).MoveFileExW
+        move.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD)
+        move.restype = wintypes.BOOL
+        # Replace atomically on the same volume, and wait for the move to reach disk.
+        if not move(str(temporary), str(target), 0x01 | 0x08):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return
+    temporary.replace(target)
+    directory = os.open(target.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 def default_operation_root() -> Path:
@@ -55,56 +104,28 @@ class OperationStore:
     @contextmanager
     def mutation_lease(self, operation_id: str):
         """Hold sender ownership until return or process exit, without a timeout guess."""
-        import fcntl
-
         self._path(operation_id)  # Validate before creating an ownership file.
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         name = hashlib.sha256(operation_id.encode()).hexdigest()
-        with (self.root / f".sender-{name}.lock").open("a+b") as stream:
-            try:
-                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                yield False
-                return
-            try:
-                yield True
-            finally:
-                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        with _file_lock(self.root / f".sender-{name}.lock", blocking=False) as acquired:
+            yield acquired
 
     @contextmanager
     def cleanup_lock(self, scope: str):
         """A nonblocking process lease, separate from short receipt transactions."""
-        try:
-            import fcntl
-        except ImportError as exc:
-            raise DataLensSafetyError("durable cleanup admission requires POSIX file locking on this host") from exc
-
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         name = hashlib.sha256(scope.encode()).hexdigest()
-        with (self.root / f".cleanup-{name}.lock").open("a+b") as stream:
-            try:
-                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
-                raise DataLensSafetyError("Another cleanup owns this provider scope; no new dispatch admitted") from exc
-            try:
-                yield
-            finally:
-                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        with _file_lock(self.root / f".cleanup-{name}.lock", blocking=False) as acquired:
+            if not acquired:
+                raise DataLensSafetyError("Another cleanup owns this provider scope; no new dispatch admitted")
+            yield
 
     @contextmanager
     def _locked(self):
-        try:
-            import fcntl
-        except ImportError as exc:
-            raise DataLensSafetyError("durable mutation admission requires POSIX file locking on this host") from exc
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         # Short filesystem transactions only: never held across provider calls.
-        with (self.root / ".store.lock").open("a+b") as stream:
-            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        with _file_lock(self.root / ".store.lock", blocking=True):
+            yield
 
     def claim(self, record: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
         with self._locked():
@@ -239,14 +260,9 @@ class OperationStore:
                 stream.write("\n")
                 stream.flush()
                 os.fsync(stream.fileno())
-            temporary.replace(path)
+            _replace_receipt(temporary, path)
         finally:
             temporary.unlink(missing_ok=True)
-        directory = os.open(self.root, os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
         return deepcopy(record)
 
     def _prune(self, *, keep: Path) -> None:
