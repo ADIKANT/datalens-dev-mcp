@@ -1,32 +1,22 @@
-# Golden Runtime Gallery
+# Проверка отрисовки Editor на синтетических данных
 
-The MCP-supported chart creation routes are closed and represented by generated golden contracts.
-The gallery is a regression fixture and runtime-proof ledger, not a reusable business dashboard.
+Команда запускает собранные `prepare.js` из `compile_recipe` в чистом Chromium. Она не читает профиль пользователя, не открывает DataLens и блокирует сетевые запросы страницы. Достаточно среды разработки проекта, Playwright для Python и локального Chromium. Эти зависимости нужны только для браузерного прогона.
 
-## Route Inventory
+```bash
+python -m pip install playwright
+python -m playwright install chromium
+python scripts/check_rendered_gallery.py
+```
 
-| Class | Routes |
-| --- | --- |
-| supported | `wizard_native`, `editor_advanced`, `editor_table`, `editor_markdown`, `editor_js_control`, `ql_explicit` |
-| reference_only | `grouped_sticky_table_exception`, `unknown_wizard_visualization` |
-| unsupported | `regular_editor_chart`, `gravity_ui_charts` |
-| banned | `d3_node`, `ql_delete`, `automatic_ql_selection`, `runtime_route_fallback`, `guessed_id_write`, `blind_write_or_publish`, `production_workbook_mutation` |
+Для уже установленного браузера задайте `--executable` с путём к его исполняемому файлу. Для визуальной сверки задайте `--output` с путём к новому каталогу вне репозитория. В нём сохранятся снимки до и после прокрутки. Не добавляйте их в Git.
 
-## Contract Summary
+## Что проверяет команда
 
-- Supported family contracts: `39`
-- Families by route: `{"editor_advanced": 8, "editor_js_control": 6, "editor_markdown": 6, "ql_explicit": 1, "wizard_native": 18}`
-- Saved readback available: `0`
-- Published readback available: `0`
-- Browser render proof available: `0`
-- Browser render proof unavailable: `39`
+- Восемь виджетов при ширине страницы 420, 1440 и 1920 px в светлой и тёмной темах. Проверьте две карточки KPI с разрывом ряда, динамику близких значений, годовой ряд и составные столбцы с разными знаками.
+- Три прокручиваемые таблицы. Проверьте матрицу с тремя уровнями заголовков, недельные итоги с длинными названиями и тепловую карту на 24 часа с пропусками и наблюдаемыми нулями.
+- Пересечения текстовых элементов SVG, выход за пределы виджета, ошибки исполнения, подсказки на краях, доступность конца таблиц и прокрутку страницы до нижней границы. При нарушении команда возвращает ненулевой код.
+- Пересечения подписей со всеми отрезками рядов, крайние даты и геометрию столбцов отдельно проверяет `tests/replacement/test_rendered_layout.py`. В `test_rendered_tables.py` проверяются фактические уровни, статусы, локализация и переопределения.
 
-Saved readback, published readback, and browser screenshots remain `unavailable` in the checked-in
-static contracts because no disposable workbook, implementation target, rendered URL, or authenticated
-browser evidence was supplied for this static release snapshot.
+## Границы проверки
 
-## Contract Files
-
-- `config/golden_runtime_gallery_inventory.json`
-- `config/golden_runtime_gallery_contracts.json`
-- `examples/golden_runtime_gallery/golden_runtime_gallery_contracts.json`
+Локальная страница воспроизводит размеры, переменные темы и изолированный вызов функций Editor. Фильтры, ограничения HTML, всплывающее окно провайдера, права и подключение к данным требуют проверки на целевой установке. Для задачи разработки пройдите [проверку сохранённых и опубликованных объектов](../editor-authoring.md#composition-and-verification) и [интерактивную приёмку](../../skills/datalens-dashboard/references/decision-quality.md#evidence-and-interactive-acceptance) каждого затронутого виджета. Отдельно отметьте фактический просмотр каждой вкладки и прокрутку до конца.

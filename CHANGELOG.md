@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.2
+
+- Keep endpoint dates and readable extrema on dense time axes. Reserve space around all curves, markers and comparison lines. Separate positive and negative segments without duplicating their totals.
+- Derive matrix headers and status legends from the supplied data and locale. Wrap weekly row labels, keep pinned cells opaque and protect the heatmap corner during scrolling.
+- Add an optional offline Chromium check for generated Editor output in two themes at three viewport widths. Keep provider and interactive acceptance separate.
+
 ## 1.7.1
 
 - Require a successful public-tool request and response for every v3 edition and method during offline acceptance. Check nested connector and source variants independently.

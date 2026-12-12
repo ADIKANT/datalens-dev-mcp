@@ -14,17 +14,19 @@ Start in the exact dashboard project. Keep any existing technology and style out
 | `kpi_sparkline` | Identical measure and cutoff for the aggregate and trend. Missing observations, prior baseline and one point |
 | `time_comparison` | Comparable intervals, progress through the current period and available history |
 | `categorical_bar` | Long names, label space, zero baseline, one meaningful legend at most |
-| `comparison_matrix` | Versions as strings, stable classifications, explicit missing and error states |
+| `comparison_matrix` | Actual header levels, versions as strings, stable classifications, distinct missing and error states |
 | `cross_tab_totals` | Source-computed non-additive subtotals at the right grain |
 | `weekly_totals_table` | Calendar order, boundaries across years, sticky edges and missing weeks |
 | `native_detail_table` | GUIDs, useful columns, labels, pagination and export |
 | `selector` | Left title, clearing and independent parameter consumers |
 | `heatmap` | Full hour domain, real zero and absent observations |
-| `period_series` | Relative labels, signs, gaps, previous-only series, truthful interval tooltips |
+| `period_series` | First and last dates, nearby lines, gaps, signed stacks, previous-only series and interval tooltips |
 
 These rules apply to both editions. Local compilation does not grant access. When Enterprise has different tab or visualization contracts, verify the installed shape first. Do not drop an option or replace a chart type just to pass validation.
 
 ## Composition and verification
+
+For offline template work, run the [synthetic Chromium gallery](testing/golden_runtime_gallery.md). It checks the assembled JavaScript, scrolling and hover callbacks.
 
 Use [typed placement and updates](../skills/datalens-dashboard/references/composition.md#native-placement-in-api-v3). For selector groups reserve up to 94% in each logical row. Use two grid units per row. Assign a width to individual members with `width_percent` and a logical `row` starting at 1. Put alternate views inside one `chart_group`. Preserve manual geometry and update native item and inner tab IDs in place.
 

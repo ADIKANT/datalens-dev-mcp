@@ -162,10 +162,10 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           }
 
           // Знаки накапливаются отдельно, чтобы столбцы не компенсировали друг друга.
-          let primaryMax = 0;
-          let secondaryMax = 0;
-          let primaryMin = 0;
-          let secondaryMin = 0;
+          let primaryMax = bars.length ? 0 : -Infinity;
+          let secondaryMax = -Infinity;
+          let primaryMin = bars.length ? 0 : Infinity;
+          let secondaryMin = Infinity;
           if (data.stacked) {
             categories.forEach((_category, index) => {
               let positive = 0,
@@ -209,7 +209,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           // Шкала учитывает обе стороны нуля и шаг измерения целочисленного ряда.
           function niceScale(maxValue, requestedMax, minValue = 0, axis = 'left') {
             if (minValue < 0) {
-              // Reuse the accepted tick spacing, extending the domain on both sides of zero.
+              // Шаг шкалы общий для отрицательных и положительных делений.
               const positiveLimit = finiteValue(requestedMax);
               const upper = positiveLimit !== null && positiveLimit > 0 ? positiveLimit :
                 maxValue;
@@ -261,10 +261,35 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               }, (_unused, index) => index * step)
             };
           }
-          const primaryScale = niceScale(primaryMin < 0 ? primaryMax : primaryMax || 1, data
-            .primaryScaleMax, primaryMin);
-          const secondaryScale = niceScale(secondaryMin < 0 ? secondaryMax : secondaryMax ||
-            1, data.secondaryScaleMax, secondaryMin, 'right');
+          // У столбцов сохраняем ноль. Для линии вдали от нуля берём шаг по её разбросу.
+          function seriesScale(axis, lower, upper, requestedMax) {
+            const observed = Number.isFinite(lower) && Number.isFinite(upper);
+            const lineOnly = axis === 'right' || !bars.length;
+            const oneSide = lower > upper * 0.2 || upper < lower * 0.2;
+            if (observed && lineOnly && oneSide && upper > lower &&
+              finiteValue(requestedMax) === null) {
+              const extent = upper - lower;
+              const ticks = niceScale(extent, null, 0, axis).ticks;
+              const step = ticks[1] - ticks[0];
+              const min = Math.floor((lower - extent * 0.04) / step) * step;
+              const max = Math.ceil((upper + extent * 0.04) / step) * step;
+              const count = Math.round((max - min) / step);
+              if (count > 0 && count <= 12) {
+                return {
+                  min,
+                  max,
+                  ticks: Array.from({
+                    length: count + 1
+                  }, (_, i) => min + step * i)
+                };
+              }
+            }
+            return niceScale(Math.max(0, upper), requestedMax, Math.min(0, lower), axis);
+          }
+          const primaryScale = seriesScale('left', primaryMin, primaryMax, data
+            .primaryScaleMax);
+          const secondaryScale = seriesScale('right', secondaryMin, secondaryMax,
+            data.secondaryScaleMax);
           // Выбираем точность оси, пока соседние отметки различимы после округления.
           function axisLabels(ticks, format) {
             const labels = {
@@ -301,12 +326,14 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           const rightLabels = axisLabels(secondaryScale.ticks, rightFormat);
           const rightLabelWidth = hasRightAxis ?
             Math.max(...rightLabels.map(text => text.length * 6.7 + 14)) : 0;
+          const lowerPadding = bars.length && primaryMin < 0 &&
+            presentation.labels.visible ? 17 : 0;
+          const edge = showCategoryLabels && width > 130 && categories.length > 1 ? 31 : 10;
           const plot = {
-            left: showNumericLabels ? Math.max(22, longestYLabel * 6.7 + 12) : 10,
-            right: Math.max(10, rightLabelWidth, 31 - width / Math.max(1, categories
-              .length) / 2),
+            left: Math.max(showNumericLabels ? longestYLabel * 6.7 + 12 : 10, edge),
+            right: Math.max(edge, rightLabelWidth),
             top: presentation.labels.visible ? 21 : 8,
-            bottom: showCategoryLabels ? 28 : 10
+            bottom: (showCategoryLabels ? 28 : 10) + lowerPadding
           };
           const plotWidth = Math.max(1, width - plot.left - plot.right);
           const plotHeight = Math.max(20, height - plot.top - plot.bottom);
@@ -349,6 +376,36 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               1
             ]));
           }
+          // Храним проекции отрезков в столбцах экрана, включая пунктир прошлого периода.
+          // Проверка подписи зависит от её ширины и не обходит каждый раз весь ряд.
+          const occupiedMarks = [];
+
+          function blockStroke(a, b, radius) {
+            if (!presentation.labels.visible) return;
+            const start = Math.max(0, Math.floor(a.x - radius));
+            const end = Math.min(width, Math.ceil(b.x + radius));
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            for (let col = start; col <= end; col++) {
+              const left = dx ? Math.max(0, (col - radius - a.x) / dx) : 0;
+              const right = dx ? Math.min(1, (col + radius + 1 - a.x) / dx) : 1;
+              const low = a.y + Math.min(dy * left, dy * right) - radius;
+              const high = a.y + Math.max(dy * left, dy * right) + radius;
+              if (!occupiedMarks[col]) occupiedMarks[col] = [];
+              occupiedMarks[col].push({
+                low,
+                high
+              });
+            }
+          }
+          // Текст должен быть виден целиком, даже когда соседняя линия резко меняет наклон.
+          function crossesMark(box) {
+            for (let c = Math.floor(box.left); c <= box.right; c++) {
+              if (occupiedMarks[c]?.some(mark =>
+                  box.top < mark.high && box.bottom > mark.low)) return true;
+            }
+            return false;
+          }
           const occupiedLabels = [];
           // Единая область занятых подписей для всех рядов и шкал.
           function reserveLabel(x, y, text, fontSize = 12) {
@@ -359,8 +416,11 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               top: y - 11,
               bottom: y + 3
             };
-            if (box.left < 0 || box.right > width || box.top < 0 || box.bottom > height -
-              20) return false;
+            const left = showNumericLabels ? plot.left - 5 : 0;
+            const right = width - (hasRightAxis ? plot.right - 5 : 0);
+            const bottom = height - (showCategoryLabels ? 20 : 2);
+            if (box.left < left || box.right > right || box.top < 0 ||
+              box.bottom > bottom || crossesMark(box)) return false;
             if (occupiedLabels.some(b => box.left < b.right && box.right > b.left && box
                 .top < b.bottom && box.bottom > b.top)) return false;
             occupiedLabels.push(box);
@@ -383,93 +443,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             return `<rect ${position} ${size} rx="${radius}" ` +
               `fill="${esc(color)}" opacity="0.90" />`;
           }
-          const barLabelMagnitudes = categories.map((_category, index) =>
-            bars.reduce((total, item) => {
-              const numeric = finiteValue(item.values?.[index]);
-              return numeric === null ? total : total + Math.abs(numeric);
-            }, 0)
-          );
-          const barLabelIndices = valueLabelIndexSet(barLabelMagnitudes);
-
-          categories.forEach((_category, categoryIndex) => {
-            const centerX = centerAt(categoryIndex);
-            if (data.stacked) {
-              let positiveTotal = 0;
-              let negativeTotal = 0;
-              const renderedBarWidth = Math.max(8, Math.min(38, spacing * 0.38));
-              bars.forEach(item => {
-                const itemColor = themedColor(item.color);
-                const numeric = finiteValue(item.values?.[categoryIndex]);
-                if (numeric === null) return;
-                const value = numeric;
-                const start = value >= 0 ? positiveTotal : negativeTotal;
-                const end = start + value;
-                const barHeight = Math.abs(scaleY(end) - scaleY(start));
-                const y = Math.min(scaleY(start), scaleY(end));
-                marks += barAt(centerX - renderedBarWidth / 2, y, renderedBarWidth,
-                  barHeight, itemColor);
-                const segmentText = numberText(value, item.format || data
-                  .primaryFormat || 'integer', item.labelUnit !== undefined ? item
-                  .labelUnit : '');
-                if (presentation.labels.visible && item.showBarLabels !== false &&
-                  value !== 0 && barHeight >= 17 &&
-                  segmentText.length * 12 * .6 + 4 <= renderedBarWidth &&
-                  barLabelIndices[categoryIndex] && reserveLabel(centerX, y +
-                    barHeight / 2 + 4, segmentText)) {
-                  const segmentTextColor = item.color === '#D0D5DD' ? theme
-                    .textSecondary : '#FFFFFF';
-                  valueLabels += labelAt(centerX, y + barHeight / 2 + 4,
-                    segmentText, segmentTextColor);
-                }
-                if (value >= 0) positiveTotal = end;
-                else negativeTotal = end;
-              });
-              [positiveTotal, negativeTotal].forEach(stackedTotal => {
-                if (!presentation.labels.visible || presentation.labels
-                  .stack_totals === false ||
-                  presentation.table?.totals_additive === false || data
-                  .normalized ||
-                  stackedTotal === 0 || bars.length <= 1 || !barLabelIndices[
-                    categoryIndex]) return;
-                const labelY = stackedTotal > 0 ? Math.max(13, scaleY(
-                    stackedTotal) - 7) :
-                  Math.min(height - plot.bottom + 16, scaleY(stackedTotal) + 15);
-                const text = numberText(stackedTotal, data.primaryFormat ||
-                  'integer', '');
-                if (reserveLabel(centerX, labelY, text)) {
-                  valueLabels += labelAt(centerX, labelY, text, theme
-                    .textSecondary);
-                }
-              });
-            } else {
-              const barWidth = Math.max(7, Math.min(34, spacing * 0.46 / Math.max(1,
-                bars.length)));
-              bars.forEach((item, barIndex) => {
-                const itemColor = themedColor(item.color);
-                const numeric = finiteValue(item.values?.[categoryIndex]);
-                if (numeric === null) return;
-                const value = numeric;
-                const barHeight = Math.abs(scaleY(value) - zeroY);
-                const x = centerX - (barWidth * bars.length) / 2 + barWidth *
-                  barIndex;
-                const y = Math.min(zeroY, scaleY(value));
-                marks += barAt(x + 2, y, Math.max(3, barWidth - 4), barHeight,
-                  itemColor);
-                const barLabelY = value >= 0 ? Math.max(13, y - 7) : Math.min(
-                  height - plot.bottom + 16, y + barHeight + 15);
-                const barLabelText = numberText(value, item.format || data
-                  .primaryFormat || 'integer', item.labelUnit !== undefined ? item
-                  .labelUnit : item.unit || '');
-                if (presentation.labels.visible && item.showBarLabels !== false &&
-                  value !== 0 && reserveLabel(x + barWidth / 2, barLabelY,
-                    barLabelText, 11)) {
-                  valueLabels += labelAt(x + barWidth / 2, barLabelY, barLabelText,
-                    theme.textSecondary, 11);
-                }
-              });
-            }
-          });
-
+          let lineMarks = '';
           // При пропуске начинаем отдельную ломаную, не интерполируем неизвестные даты.
           function pointSegments(values, scale) {
             const segments = [];
@@ -495,6 +469,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           }
           // Изолированная точка остаётся видимой даже при выключенных маркерах.
           function marker(point, color, opacity = 1) {
+            blockStroke(point, point, 5);
             const center = `cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}"`;
             return `<circle ${center} r="3.2" fill="${theme.surface}" stroke="${esc(color)}" ` +
               `stroke-width="2.2" opacity="${opacity}" />`;
@@ -503,6 +478,9 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           // Сравнимый период показан пунктиром независимо от цвета текущей серии.
           function lineSegment(segment, color, previous = false) {
             if (segment.length === 1) return marker(segment[0], color, previous ? 0.5 : 1);
+            for (let i = 1; i < segment.length; i++) {
+              blockStroke(segment[i - 1], segment[i], 2.6);
+            }
             const points = segment.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(
               ' ');
             const stroke = previous ?
@@ -522,12 +500,12 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               .showComparisonLine === false ? [] :
               pointSegments(item.comparisonValues || [], scale);
             comparisonSegments.forEach(segment => {
-              marks += lineSegment(segment, comparisonColor, true);
+              lineMarks += lineSegment(segment, comparisonColor, true);
             });
             const singletons = new Set();
             segments.forEach(segment => {
               if (segment.length === 1) singletons.add(segment[0].index);
-              marks += lineSegment(segment, itemColor);
+              lineMarks += lineSegment(segment, itemColor);
             });
             const points = segments.flat();
             const pointLabelIndices = valueLabelIndexSet(item.values || []);
@@ -536,8 +514,15 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             points.forEach(point => {
               const priority = pointLabelIndices[point.index];
               if (!singletons.has(point.index) && item.showMarkers !== false &&
-                (categories.length <= 60 || priority === 2)) {
-                marks += marker(point, itemColor);
+                (spacing >= 12 || priority === 2)) {
+                lineMarks += marker(point, itemColor);
+              }
+              if (spacing < 10 && priority !== 2) {
+                const before = finiteValue(item.values[point.index - 1]);
+                const after = finiteValue(item.values[point.index + 1]);
+                if (before === null || after === null ||
+                  (before === point.value && after === point.value) ||
+                  (point.value - before) * (point.value - after) < 0) return;
               }
               if (presentation.labels.visible && item.showPointLabels !== false &&
                 priority) {
@@ -555,37 +540,159 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             });
           });
 
-          // Размещаем подписи по ординате, сохраняя порядок при пересечении линий.
-          // Освобождаем место для крайних точек и экстремумов до остальных значений.
-          const ranked = lineLabels.map(labels => ({
-            labels,
-            rank: labels.reduce((max, label) => Math.max(max, label.priority), 0)
-          }));
-          ranked.sort((a, b) => b.rank - a.rank).forEach(({
+          const barLabelMagnitudes = categories.map((_category, index) =>
+            bars.reduce((total, item) => {
+              const numeric = finiteValue(item.values?.[index]);
+              return numeric === null ? total : total + Math.abs(numeric);
+            }, 0)
+          );
+          const barLabelIndices = valueLabelIndexSet(barLabelMagnitudes);
+
+          categories.forEach((_category, categoryIndex) => {
+            const centerX = centerAt(categoryIndex);
+            if (data.stacked) {
+              let positiveTotal = 0;
+              let negativeTotal = 0;
+              const labeled = new Set();
+              const renderedBarWidth = Math.min(38, spacing * 0.72);
+              bars.forEach(item => {
+                const itemColor = themedColor(item.color);
+                const numeric = finiteValue(item.values?.[categoryIndex]);
+                if (numeric === null) return;
+                const value = numeric;
+                const start = value >= 0 ? positiveTotal : negativeTotal;
+                const end = start + value;
+                const barHeight = Math.abs(scaleY(end) - scaleY(start));
+                const y = Math.min(scaleY(start), scaleY(end));
+                marks += barAt(centerX - renderedBarWidth / 2, y, renderedBarWidth,
+                  barHeight, itemColor);
+                const segmentText = numberText(value, item.format || data
+                  .primaryFormat || 'integer', item.labelUnit !== undefined ? item
+                  .labelUnit : '');
+                const font = renderedBarWidth < 22 ? 11 : 12;
+                if (presentation.labels.visible && item.showBarLabels !== false &&
+                  value !== 0 && barHeight >= 17 &&
+                  segmentText.length * font * .6 + 4 <= renderedBarWidth &&
+                  barLabelIndices[categoryIndex] && reserveLabel(centerX, y +
+                    barHeight / 2 + 4, segmentText, font)) {
+                  labeled.add(value);
+                  const segmentTextColor = item.color === '#D0D5DD' ? theme
+                    .textSecondary : '#FFFFFF';
+                  valueLabels += labelAt(centerX, y + barHeight / 2 + 4,
+                    segmentText, segmentTextColor, font);
+                }
+                if (value >= 0) positiveTotal = end;
+                else negativeTotal = end;
+              });
+              [positiveTotal, negativeTotal].forEach(stackedTotal => {
+                if (!presentation.labels.visible || presentation.labels
+                  .stack_totals === false ||
+                  presentation.table?.totals_additive === false || data
+                  .normalized ||
+                  labeled.has(stackedTotal) || stackedTotal === 0 || bars.length <=
+                  1 || !barLabelIndices[
+                    categoryIndex]) return;
+                const labelY = stackedTotal > 0 ? Math.max(13, scaleY(
+                    stackedTotal) - 7) :
+                  Math.min(height - plot.bottom + 16, scaleY(stackedTotal) + 15);
+                const text = numberText(stackedTotal, data.primaryFormat ||
+                  'integer', '');
+                if (reserveLabel(centerX, labelY, text)) {
+                  valueLabels += labelAt(centerX, labelY, text, theme
+                    .textSecondary);
+                }
+              });
+            } else {
+              const barWidth = Math.min(36, spacing * 0.8 / Math.max(1, bars.length));
+              const gap = Math.min(1.5, barWidth * 0.08);
+              bars.forEach((item, barIndex) => {
+                const itemColor = themedColor(item.color);
+                const numeric = finiteValue(item.values?.[categoryIndex]);
+                if (numeric === null) return;
+                const value = numeric;
+                const barHeight = Math.abs(scaleY(value) - zeroY);
+                const x = centerX - (barWidth * bars.length) / 2 + barWidth *
+                  barIndex;
+                const y = Math.min(zeroY, scaleY(value));
+                marks += barAt(x + gap, y, barWidth - 2 * gap, barHeight,
+                  itemColor);
+                const barLabelY = value >= 0 ? Math.max(13, y - 7) : Math.min(
+                  height - plot.bottom + 16, y + barHeight + 15);
+                const barLabelText = numberText(value, item.format || data
+                  .primaryFormat || 'integer', item.labelUnit !== undefined ? item
+                  .labelUnit : item.unit || '');
+                if (presentation.labels.visible && item.showBarLabels !== false &&
+                  value !== 0 && reserveLabel(x + barWidth / 2, barLabelY,
+                    barLabelText, 11)) {
+                  valueLabels += labelAt(x + barWidth / 2, barLabelY, barLabelText,
+                    theme.textSecondary, 11);
+                }
+              });
+            }
+          });
+
+          marks += lineMarks;
+          // Размещаем подписи в порядке высоты. На плотной шкале оставляем экстремумы
+          // и крайние точки, остальные значения доступны в подсказках своих интервалов.
+          // Сначала даём место каждому участку длинного ряда, затем уплотняем подписи.
+          const counts = new Map();
+          const ranked = lineLabels.map((labels, i) => {
+            const zone = Math.floor(centerAt(i) / 64);
+            const turn = counts.get(zone) || 0;
+            if (labels.length) counts.set(zone, turn + 1);
+            const rank = labels.reduce((max, label) => Math.max(max, label.priority),
+              0);
+            return {
+              labels,
+              rank,
+              turn
+            };
+          });
+          let budget = spacing < 10 ? Math.max(5, Math.floor(plotWidth / 28)) : Infinity;
+          ranked.sort((a, b) => b.rank - a.rank || a.turn - b.turn).forEach(({
             labels
           }) => {
+            if (!labels.length || !budget) return;
             labels.sort((a, b) => a.point.y - b.point.y);
-            const bottom = plot.top + plotHeight + 3;
-            let nextY = 13;
-            const positions = labels.map(label => {
-              const y = Math.max(nextY, label.point.y + label.offset);
-              nextY = y + 15;
-              return y;
-            });
-            // У нижнего края сдвигаем всю группу вверх на доступное расстояние.
-            const shift = Math.min(Math.max(0, (positions[positions.length - 1] || 0) -
-                bottom),
-              Math.max(0, (positions[0] || 13) - 13));
+            const unique = labels.filter((label, i) =>
+              !labels.slice(0, i).some(other =>
+                Math.abs(other.point.y - label.point.y) < 1 && label.text === other
+                .text));
             let previousY = -Infinity;
-            labels.forEach((label, index) => {
-              let y = Math.max(positions[index] - shift, previousY + 15);
-              const lastY = Math.min(bottom, label.point.y + 25);
-              if (y < label.point.y - 32) y = label.point.y - 32;
-              while (y <= lastY && !reserveLabel(label.point.x, y, label.text)) y +=
-                15;
-              if (y > lastY) return;
-              previousY = y;
-              valueLabels += labelAt(label.point.x, y, label.text, label.color);
+            const last = unique.length - 1;
+            const single = categories.length === 1;
+            const crowded = last === 2 && unique[last].point.y - unique[0].point.y < 10;
+            const stride = Math.max(...unique.map(label => label.text.length * 7.4 +
+              5));
+            unique.forEach(({
+              point,
+              text,
+              color,
+              offset
+            }, index) => {
+              if (!budget) return;
+              const above = [Math.min(-9, Math.max(-21, offset)), -13, -17, -21];
+              const below = [Math.min(27, Math.max(18, offset)), 22, 27];
+              const low = last && index === last;
+              const attempts = low || (offset > 0 && !last) ?
+                below.concat(above) : above.concat(below);
+              let x = point.x;
+              // Для трёх близких точек одной даты используем свободное место по бокам.
+              if (single && crowded && stride * 3 < plotWidth) {
+                x += (index - 1) * stride;
+                attempts.unshift(point.y < 36 ? 17 + index * 4 : -15 + index * 4);
+              }
+              for (const distance of attempts) {
+                const y = point.y + distance;
+                if (y < previousY + 1 || (distance > 0 && index < last &&
+                    y >= unique[index + 1].point.y - 2 && !single)) continue;
+                if (reserveLabel(x, y, text)) {
+                  valueLabels += labelAt(x, y, text, color);
+                  previousY = y;
+                  budget--;
+                  break;
+                }
+              }
             });
           });
 
@@ -610,9 +717,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           }).join('') : '';
           const grain = String(data.grain || '');
           const xLabelIndices = {};
-          let previousRight = -Infinity;
-          const xLabels = categories.map((category, index) => {
-            if (!showCategoryLabels) return '';
+          const candidates = showCategoryLabels ? categories.map((category, index) => {
             const x = centerAt(index);
             const rawLabel = String(category);
             let label = rawLabel;
@@ -628,17 +733,45 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             // Крайние метки не должны выходить за область SVG.
             const available = Math.max(0, 2 * Math.min(x - 2, width - x - 2));
             const capacity = Math.floor(available / 7.2);
-            if (capacity < 2) return '';
+            if (capacity < 2) return null;
             if (label.length > capacity) label = label.slice(0, capacity - 1) + '…';
             const halfWidth = label.length * 7.2 / 2;
+            return {
+              x,
+              index,
+              halfWidth,
+              rawLabel,
+              label
+            };
+          }).filter(Boolean) : [];
+          // Сначала резервируем последнюю дату, затем заполняем шкалу между краями.
+          const lastTick = candidates[candidates.length - 1];
+          const maxHalf = candidates.reduce((a, b) => Math.max(a, b.halfWidth), 0);
+          const gap = Math.max(1, Math.ceil((maxHalf * 2 + 6) / Math.max(0.01, spacing)));
+          const intervals = Math.max(1, Math.floor((categories.length - 1) / gap));
+          const even = new Set(Array.from({
+              length: intervals + 1
+            }, (_, i) =>
+            Math.round((categories.length - 1) * i / intervals)));
+          let previousRight = -Infinity;
+          const xLabels = candidates.map(({
+            x,
+            index,
+            halfWidth,
+            rawLabel,
+            label
+          }) => {
+            if (!temporal && !even.has(index)) return '';
             if (x - halfWidth < previousRight + 6) return '';
+            if (index && index !== lastTick.index &&
+              x + halfWidth + 6 > lastTick.x - lastTick.halfWidth) return '';
             previousRight = x + halfWidth;
             xLabelIndices[index] = true;
             return `<text x="${x}" y="${height - 7}" text-anchor="middle" ` +
               `font-family="Inter,Arial,sans-serif" font-size="12" fill="${theme.textSecondary}">` +
               `<title>${esc(rawLabel)}</title>${esc(label)}</text>`;
           }).join('');
-          const xAxisY = plot.top + plotHeight;
+          const xAxisY = plot.top + plotHeight + lowerPadding;
           const xAxis = `
           <line x1="${plot.left}" y1="${xAxisY}" x2="${width - plot.right}"
             y2="${xAxisY}" stroke="${theme.border}" stroke-width="1" />
