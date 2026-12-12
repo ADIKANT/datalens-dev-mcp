@@ -16,7 +16,10 @@ Recipe output is accepted only when the named consumer applies the property. A v
 | Theme and geometry | DataLens theme tokens, dashboard widget geometry and renderer viewport | Auto inherits DataLens CSS variables; saved widget size is preserved on narrow updates. |
 | Selector semantics | Native SDK group members or external Editor params and dashboard bindings | Default, empty/clear, select-all and every declared consumer use the same parameter. |
 
-The three reference-complete families are `kpi_sparkline`, `comparison_matrix` (dynamic multi-level version matrix), and `weekly_totals_table` (ISO-week totals). `cross_tab_totals` remains the native Wizard pivot route when its properties are sufficient.
+The [recipe implementation matrix](datalens/template_family_implementation_matrix.md)
+lists the actual registry bindings and technology for each family. Use `cross_tab_totals`
+for a native Wizard pivot where its properties are sufficient. Always preserve the
+existing technology when editing.
 
 Static renderer tests prove property application in the packaged function. Provider save/readback, Dataset/source execution and Browser rendering are separate evidence levels.
 

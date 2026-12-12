@@ -25,3 +25,5 @@ Use DataLens entry IDs to identify clusters. Check presets, resource counts, ver
 - For Trino verify worker scaling, catalog access, retry and logging settings and active queries. Review catalog detachment separately.
 - For Spark verify driver and executor pools, dependencies, arguments, destination, external reads or writes, credentials and code ownership. Inspect `application_id` in Cloud or `job_id` for confirmed Enterprise Jobs. Review `submit_jar`, `submit_python`, `connect` or `cancel` individually. Follow log pages and verify terminal status. An accepted start is distinct from successful program execution.
 - For Airflow check tenant singleton limits, storage, capacity, scheduled DAGs, packages and Git synchronization. Pass only a local credential handle bound to the exact repository and `dl_server_info.provider_scope`. Never request credentials in chat. Use the Airflow UI for DAG management and run history. The cluster contract covers get, create, update and delete.
+
+For workspace storage and Cloud or Enterprise limits consult [edition-specific checks](../../datalens-maintenance/references/edition-checks.md#platform-and-limits).

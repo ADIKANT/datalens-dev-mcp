@@ -105,3 +105,5 @@ Use `datalens-platform` for Platform environment, bucket, catalog, data transfer
 ## State and screenshot recovery
 
 Use a unique `operation_id` for `dl_entry_state_create` and an authorized S3 `dl_screenshot` upload. Omit it for local screenshots. Keep signed URLs and credentials out of filters. The state hash belongs to one dashboard. If you have the hash and verification is incomplete, call `dl_operation_reconcile` with the original operation ID for a read-only check. Inspect `dl_operation_get` when no hash arrived. Never replay an uncertain create or upload. The temporary URL is delivered once in structured output and cannot be recovered from receipts. Treat `sensitive_result` as withheld data and narrow the selection before querying again.
+
+For recent entries, workbook recovery, usage analysis and capabilities exposed only in the UI, see [edition-specific checks](../../datalens-maintenance/references/edition-checks.md).

@@ -45,9 +45,9 @@ Refresh the selected existing runtime and plugin from that source; do not add a 
 Use the [R1–R3 acceptance card](live_test_plan.md) for relevant release changes. Existing CI/offline checks remain required; neither their pass counts nor installed smoke substitute for native/provider/rendered evidence.
 
 
-## SDK qualification for 1.2.30
+## Historical SDK qualification for 1.2.30
 
-Pin `datalens-sdk==3.2.0`, the latest non-prerelease official release checked on
+Release 1.2.30 used `datalens-sdk==3.2.0`, the latest non-prerelease official release checked on
 2026-10-08. GitHub and PyPI wheel/sdist SHA256 match. This supersedes the 1.2.29
 pin decision; that release's diagnostics and historical receipts remain valid.
 See [the contract matrix](sdk-v3-compatibility.md) for exact migration boundaries.

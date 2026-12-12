@@ -36,14 +36,12 @@ full mirror of the upstream documentation or its image assets. Source URLs,
 document paths, and content hashes are retained in the generated records where
 available so that attribution and provenance can be traced.
 
-Snapshot-level provenance and the list of covered registries are recorded in
-`src/datalens_dev_mcp/assets/schemas/datalens-knowledge/PROVENANCE.json`.
+The normalized page indexes `src/datalens_dev_mcp/schemas/yacloud-pages.json`
+and `src/datalens_dev_mcp/schemas/enterprise-pages.json` retain page locations
+and content digests for compatibility review. Contract sources and checksums
+are identified in `src/datalens_dev_mcp/schemas/supported-operations.json`.
 
-The generated registries under
-`src/datalens_dev_mcp/assets/schemas/datalens-knowledge/` can contain a mixture
-of documentation-derived records, project-authored policy metadata, and public
-API interface facts. CC BY 4.0 applies only to material adapted from the
-Yandex Cloud documentation. It does not relicense project-authored material or
+CC BY 4.0 applies only to material adapted from the Yandex Cloud documentation. It does not relicense project-authored material or
 the API interface facts described below.
 
 No endorsement by Yandex LLC is implied.
@@ -57,14 +55,12 @@ repository under `en/datalens/openapi-ref/` and
 `md-docs/datalens/openapi-ref/`. The public OpenAPI endpoint at
 <https://api.datalens.tech/json/> was used as a deterministic compiler input.
 
-The raw OpenAPI document is not included in this distribution. Upstream prose
-annotations such as schema titles, descriptions, summaries, and examples are
-removed; the remaining artifacts contain normalized interoperability
-contracts used for validation. Source, license, modification, and
-transformation metadata are recorded in
-`schemas/datalens-api/source-trace.json` and its packaged mirror. CC BY 4.0
-applies to adapted API-reference documentation; project-authored support and
-write-safety policy remains Apache-2.0.
+The distribution contains normalized interoperability contracts used for
+validation. The source specifications and raw installation exports are excluded.
+The release registry identifies the pinned input and contract digests. Project
+policy and verification metadata are maintained separately from provider
+schemas. CC BY 4.0 applies to adapted API-reference documentation. Project-authored
+support and write-safety policy remains Apache-2.0.
 
 Yandex Cloud, Yandex DataLens, and related marks belong to their respective
 owners. Their use here is solely descriptive.

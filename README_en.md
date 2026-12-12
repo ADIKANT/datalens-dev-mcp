@@ -18,7 +18,7 @@ python3 -m venv .venv
 2. Select one profile with `DATALENS_ENV_FILE`. After switching reconnect only the DataLens MCP. Verify the process with `dl_server_info`, access with `dl_auth_check` and compatibility with `dl_capabilities(refresh=true)`.
 3. Start in the exact dashboard subproject. Specify the object and outcome. For example, “Compare the saved and published values of this chart for one week. Keep both revisions unchanged.”
 
-[Installation and rollback](docs/installation.md) · [Configuration](docs/configuration_en.md) · [Tool reference](docs/tools_en.md)
+[Installation and rollback](docs/installation.md) · [Configuration](docs/configuration_en.md) · [Tool reference](docs/tools_en.md) · [Example arguments](docs/datalens/api_examples.md)
 
 ## Dashboard development
 

@@ -1,34 +1,14 @@
-# Chart Selection Decision Matrix
+# Choosing a chart for the question
 
-This project-authored guide summarizes `config/datalens_chart_param_matrix.json`,
-`config/datalens_chart_design_rules.json`, the route policy, and the official
-DataLens visualization reference.
+Use the [family matrix](chart_taxonomy.md) to identify the data shape. Preserve existing technology. For new work apply the [technology policy](../route-policy_en.md), then check actual native support.
 
-## Selection Process
+- If users need a single number, choose an indicator with a stated period. Add a sparkline only when a trend is useful.
+- If users compare categories, keep one shared scale and long names readable. Use grouped bars for comparisons and additive stacks for components of a whole.
+- If the denominator changes with filters, define the scope before choosing a share chart. Avoid a repeated 100% total above normalized stacks.
+- For precise comparisons use a table. For multiple hierarchy levels compute non-additive totals on the source data. Verify the desired drill or expansion behavior.
+- Keep both numeric axes on scatter charts. Explain the point's identity, units, area and color. Do not present correlation as proof of causation.
+- Only combine scales with a clear analytical rationale and visible correspondence between series and axes.
 
-1. Pick dashboard type and user role.
-2. State business action and question.
-3. Validate metric definition, grain, explicit comparator or target when needed, source freshness, required fields, and data quality risks.
-4. Classify data shape: KPI/status, time, category/ranking, part-to-whole, distribution, relationship, geography, exact values, alerting, or experiment result.
-5. Choose route from `config/route_selection_policy.json`: standard charts
-   use `wizard_native`; registered gaps use Editor; direct QL requests use
-   `ql_explicit`.
-6. Choose a supported chart family and registered template.
-7. Persist chart, metric, selector, and object relations before payload planning.
-8. Ask a precise fallback question when critical evidence is missing.
+Check units, small values, negative values, missing observations, dense labels and theme contrast. See [implementation options](template_family_implementation_matrix.md).
 
-## Decision Matrix
-
-| Business question | Data shape | Dashboard type | Default family | Route | Required inputs |
-| --- | --- | --- | --- | --- | --- |
-| What is the current status? | single metric plus optional delta | overview, alerts | `kpi_value_only` / `kpi_value_delta` | `wizard_native` / `metric` | metric, period or freshness |
-| Which categories rank highest or lowest? | category + measure | overview, analytical tool | `horizontal_bar` | `wizard_native` / `bar` | category, measure, sort |
-| How does a measure change over time? | date + measure | overview, analytical tool | `line_chart` | `wizard_native` / `line` | date field, grain, measure |
-| What is the distribution shape? | numeric measure | analytical tool | `histogram` or `box_plot` | `editor_advanced` | measure, bins/groups |
-| Is there a relationship between measures? | two numeric measures | analytical tool | `scatter` | `wizard_native` / `scatter` | x measure, y measure, question |
-| What share does each part contribute? | whole + parts | overview | `donut`, `treemap`, or bar alternative | `wizard_native` | whole definition, parts, small stable set |
-| Where is the metric or status located? | geo field + measure/status | overview, object management | `native_map_geo_widget` | `wizard_native` / `geolayer` | geo evidence, measure/status |
-| What exact values or objects need repeated action? | detail rows | self-service, object management | `table_node` | `wizard_native` / `flatTable` | fields, filters, sort |
-| What needs attention now? | status/threshold | alerts | `bullet_assignees` or `table_node` | registered JS gap or `wizard_native` | explicit threshold, owner/action |
-
-Examples live in `docs/datalens/model_response_examples.md`; machine-readable rules live in `config/datalens_chart_param_matrix.json`.
+[Archived edition for v1.7.2](https://github.com/ADIKANT/datalens-dev-mcp/blob/v1.7.2/docs/datalens/chart_selection_decision_matrix.md)

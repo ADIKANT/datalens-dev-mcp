@@ -1,10 +1,6 @@
-# Advanced Editor contract
+# Advanced Editor rendering contract
 
-This contract prevents historical `render` and `wrapFn` failures in MCP-native
-Advanced Editor templates.
-
-Sources: the official DataLens Editor documentation, the method inventory in
-`docs/datalens/advanced_editor_methods.md`, and the project runtime validators.
+Check the [Editor methods](advanced_editor_methods.md) and the active chart variant. Use the [Advanced guide](advanced_editor_template_guide.md) when a custom renderer is justified.
 
 ## Render Lifecycle
 
@@ -16,7 +12,8 @@ Sources: the official DataLens Editor documentation, the method inventory in
    convention is:
 
 ```js
-const model = {title: 'Chart', rows, style: HOUSE_STYLE};
+// Передаём в отрисовку компактную модель без обращения к источнику.
+const model = {rows, style};
 
 module.exports = {
   render: Editor.wrapFn({
@@ -79,54 +76,18 @@ These parts must not be wrapped:
 - Resolve dataset and connection aliases with `Editor.getId(alias)` only when `Meta.links` declares the alias.
 - Keep source limits and row reduction in `sources.js`/`prepare.js`; do not transfer unnecessary raw rows into `wrapFn.args`.
 
-## Native Titles And Hints
+## Titles and help
 
-- Dashboard/widget metadata is the standard surface for chart titles and hints.
-- Advanced chart bodies must not draw dashboard-level titles unless a source requirement explicitly asks for an in-chart annotation.
-- Template `README.md`, `meta.json`, and example inputs should expose title/hint metadata separately from rendered chart body content.
+For dashboards keep the visible title and the methodology hint on the widget's chart tab. Keep a point tooltip inside the visualization where it provides additional information. Do not duplicate a dashboard-level title in the body.
 
-## Historical Mistakes And Prevention
+## Common failures
 
-| Mistake | Prevention |
+| Symptom | Check |
 |---|---|
-| `render` assigned to `Editor.generateHtml(...)` instead of `Editor.wrapFn`. | Validator rejects direct render exports. |
-| `Editor.wrapFn` called with shorthand callback instead of `{args, fn}`. | Validator requires object-form wrapFn. |
-| Wrapped callback reads imported helpers or top-level functions. | Templates pass serializable `style`/model data and define render helpers inside `fn`. |
-| Business metrics recalculated inside `fn`. | Templates normalize and aggregate before `args: [model]`. |
-| Unsupported `Editor` methods guessed by model. | Validator scans `Editor.<method>(...)` against the allowed list. |
-| Table/Markdown routed through Advanced render because it was convenient. | Route contract keeps `table_node`, Markdown, selectors, and Advanced separate. |
+| Rendering fails after a successful save | Actual callback signature, serialized arguments and browser scope |
+| Missing helper or variable | Move each required implementation into the callback or pass serializable values |
+| Empty renderer with a populated source | Result shape, field aliases, null handling, source limits and actual selected revision |
+| Incorrect comparison | Normalize intervals, alignment, units, history and denominator before rendering |
+| Dense labels or clipped extremes | Reserve space for values, legend, axes, comparison traces and the current width |
 
-## Template Constraints
-
-- Use `templates/datalens/standard_chart_templates.json`.
-- Prefer an existing registered template over improvised JS.
-- Keep `sources.js`, params, prepare/model, render/layout, style tokens, and
-  helpers separate.
-- Put comments at the `Source/data contract`, `Params/config`, `Prepare/model normalization`, `Render/layout`, `Labels/tooltips`, `Theme tokens`, `Interactions`, and `Safe render contract` boundaries.
-- Do not hardcode source object IDs, workbook IDs, dataset IDs, or local paths.
-- Use only methods listed in `docs/datalens/advanced_editor_methods.md`.
-
-## Minimal Validation Checks
-
-The validator intentionally catches only meaningful Advanced failures:
-
-- unavailable `Editor` method calls;
-- missing `render: Editor.wrapFn({ ... })`;
-- missing `args`;
-- missing `fn: function(...)`;
-- direct `render: Editor.generateHtml(...)`;
-- wrapped render callback that does not return `Editor.generateHtml(...)`.
-
-Validation is not a substitute for the templates; templates must already follow
-the contract by construction.
-
-## fallback behavior
-
-If a requested chart cannot be generated safely:
-
-1. Resolve the family through the supported taxonomy.
-2. Use the registered standard template if available.
-3. If no safe template exists, generate a simple governed Advanced fallback with
-   the canonical `args: [model]` / `fn: function(options, data)` shape.
-4. If the requested route or method is unsupported, return a compact diagnostic
-   naming the missing input/capability and ask one specific question.
+Use `dl_editor_validate` before saving and `dl_chart_data` for the intended revision when supported. Test the complete renderer in the supported DataLens environment. An offline check cannot establish provider behavior. See [acceptance checks](template_quality_gate.md).

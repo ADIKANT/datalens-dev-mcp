@@ -2,6 +2,8 @@
 
 ## Offline acceptance
 
+Проверки `tests/replacement/test_public_instructions.py` сопоставляют имена инструментов, аргументы и JSON-примеры с `tools/list`. Они также проверяют ссылки и заголовки страниц, комплект доменных инструкций и [реестр рецептов](datalens/template_family_implementation_matrix.md). Для проверки визуальных изменений используйте [автономную галерею](testing/golden_runtime_gallery.md). Отделяйте её результаты от просмотра рабочего дашборда.
+
 Основная проверка не обращается к DataLens и не требует учётных данных:
 
 ```bash
