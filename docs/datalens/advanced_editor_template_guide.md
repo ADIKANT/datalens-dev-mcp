@@ -1,52 +1,13 @@
-# Advanced Editor Template Guide
+# Authoring an Advanced Editor visualization
 
-Sources: the official DataLens Editor documentation,
-`docs/datalens/advanced_editor_contract.md`, the parameter matrix, and the
-project-authored templates.
+Preserve existing Editor variants and user-authored tabs. For a new chart check the native alternative and the selected installation's tab schema first. Keep user calculations and labels outside the render callback. Use two-space indentation and a target line length of 100. Break generator-owned HTML, SVG and SQL expressions into logical segments. Never split a user's literal to satisfy a line length target.
 
-- `prepare.js` normalizes loaded rows, creates a serializable model, and exports `render: Editor.wrapFn({args, fn})`.
-- Render functions receive every dependency through `args` and return `Editor.generateHtml(...)`.
-- Top-level widget title and hint are native dashboard metadata; chart bodies do not render duplicated title rows or hint icons.
-- Comments should explain source normalization, data shaping, formatting, style tokens, interactivity and empty state only where the code would otherwise be ambiguous.
+1. Declare only required links. In `sources.js`, explain in Russian which source each alias selects and how period, category and other nontrivial filters affect the query.
+2. In `params.js` keep the expected export shape. Preserve comments, string escaping and reserved parameter names.
+3. In `prepare.js` distinguish unavailable sources, empty results, gaps and zeroes. Explain calculations, comparison windows, units and non-additive totals. Use `Editor.setRawData` only for an appropriate verifiable representation.
+4. Pass a small serializable model to `Editor.wrapFn`. Keep callback functions self-contained. Adapt label density to real space and render themes through DataLens variables.
+5. Run `dl_editor_validate`, inspect `dl_object_diff` and read the changed tabs back after saving. Validate actual behavior through [data checks](../data-validation.md) and [browser review](../editor-authoring.md#composition-and-verification).
 
-## Required Template Comment Blocks
+[Methods](advanced_editor_methods.md) · [Rendering contract](advanced_editor_contract.md) · [JavaScript rules](../../skills/datalens-editor/references/javascript.md)
 
-Every Advanced Editor `prepare.js` must keep a compact contract header covering:
-
-- source/data contract;
-- params/config;
-- prepare/model normalization;
-- render lifecycle;
-- layout/scales;
-- labels/tooltips;
-- theme tokens;
-- interactions;
-- extension points.
-
-These labels are intentionally deterministic so reviews and tests can detect generated or hand-written templates that skipped the contract.
-
-## Parameterization
-
-- `schema.json` and `example_input.json` define accepted input shape for each template archetype.
-- `templates/datalens/standard_chart_templates.json` maps every supported Advanced Editor family to an archetype.
-- `config/datalens_chart_param_matrix.json` adds family-level required parameters, optional parameters, sorting, label/axis/gridline behavior, color strategy, value formatting, interaction expectations, ask-user triggers, and fallback family.
-- `load_standard_template_bundle` attaches the matrix `parameter_spec` to generated bundles.
-
-## Visual Rules
-
-- No 3D, shadows, ornamental backgrounds, decorative gradients, or chartjunk.
-- Use shared `HOUSE_STYLE` tokens and accessible semantic colors.
-- Bars use an explicit zero baseline and signed numeric domains; time charts
-  show grain; numeric relationship/distribution charts name axes and units.
-- Part-to-whole, flow, stacked-100, and funnel renderers fail closed instead
-  of drawing invalid geometry for negative, missing, over-limit, or
-  non-monotonic inputs.
-- Labels/tooltips should reduce lookup and explain metric/source context without duplicating dashboard metadata.
-- Every renderer derives mounted dimensions from `options.width` and
-  `options.height`; executable probes cover 236, 360, 530, 560, 700, and 900
-  pixel widths at three independent heights for all 25 registered Advanced
-  Editor families. The 450-probe sweep rejects fixed minimums and invalid
-  geometry that force viewport overflow.
-- Missing time-series observations remain null points that split line
-  segments. Trailing future null-only buckets are omitted instead of being
-  plotted as observed zeroes.
+[Archived edition for v1.7.2](https://github.com/ADIKANT/datalens-dev-mcp/blob/v1.7.2/docs/datalens/advanced_editor_template_guide.md)

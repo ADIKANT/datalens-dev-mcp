@@ -44,9 +44,9 @@
 - Выберите метод через `dl_capabilities(method="getChartData",refresh=true)`. Для схемы ответа используйте `dl_method_schema(method="getChartData",detail=true,section="response")`. Запрос каталога другой редакции не переключает установку.
 - Передайте `branch="saved"`, `branch="published"` или конкретный `revision_id` в поддерживающий это инструмент. Для `dl_dataset_preview` задайте GUID в `columns` и выбранные поля в `sort`. Для `dl_chart_data` используйте реальные параметры чарта. Сохранённые и опубликованные данные проверяйте отдельно.
 - `dl_object_revisions` возвращает страницу истории в порядке провайдера. Фильтр `rev_ids` и следующий `page_token` помогают найти известную ревизию. Одна страница не доказывает отсутствие записи.
-- `dl_dataset_validate(provider=true)` проверяет сохранённое состояние. Обновление схемы `refresh_source_ids` меняет только возвращаемый кандидат. Для отдельного сохранения запросите полный результат через `include_provider_state=true` и заново проверьте ревизии.
+- `dl_dataset_validate(dataset_id="synthetic-dataset",provider=true)` проверяет сохранённое состояние. Обновление схемы `refresh_source_ids` меняет только возвращаемый кандидат. Для отдельного сохранения запросите полный результат через `include_provider_state=true` и заново проверьте ревизии.
 
-В ответах различайте `warnings` с кодом, путём и сообщением, ошибки контракта и неопределённый исход записи. Учитывайте [ограничения частоты](../skills/datalens-inspect/references/direct-reads.md#rate-limits). Подробности известной операции доступны через `dl_operation_get(include_detail=true)`.
+В ответах различайте `warnings` с кодом, путём и сообщением, ошибки контракта и неопределённый исход записи. Учитывайте [ограничения частоты](../skills/datalens-inspect/references/direct-reads.md#rate-limits). Подробности известной операции доступны через `dl_operation_get(operation_id="existing-operation",include_detail=true)`.
 
 ## Состояние, снимки и защита данных
 

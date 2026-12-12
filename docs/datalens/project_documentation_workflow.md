@@ -1,53 +1,11 @@
-# Project Documentation Workflow
+# Documenting a dashboard project
 
-Every dashboard project gets a persistent local `requirements/` workspace. The
-workspace is updated before implementation whenever new user input arrives.
+Use the current project's conventions and the actual scope of the request. Existing definitions, revision history and local notes can contain independently maintained edits. Preserve them. A dashboard task does not require creating a new memory hierarchy or copying conversation history.
 
-## Required Files
+For a methodology deliverable, describe each source, field meaning and transformation separately. Include row grain, unique key, time zone, filter scope, units, denominators, exclusions, comparison window, data freshness and known access limits. For a complex table explain the purpose of each derived column. Mark scenario assumptions and incomplete historical periods explicitly.
 
-- `requirements/source_inputs.md`
-- `requirements/s2t.md`
-- `requirements/data_architecture.md`
-- `requirements/metrics.md`
-- `requirements/dashboard_requirements.md`
-- `requirements/dashboard_map.md`
-- `requirements/dashboard_canvas.md`
-- `requirements/implementation_plan.md`
-- `requirements/charts.md`
-- `requirements/object_relations.md`
-- `requirements/user_decisions.md`
-- `requirements/change_log.md`
+Record the checked revision and scope in the private project if appropriate. Separate contract review, observed results, publication and visual checks. Never place credentials, user sessions, real data or sensitive links in public examples.
 
-The MCP also initializes supporting files for datasets, connectors, fields,
-pages, and selectors because implementation usually needs them.
+[Workflow](../project_workflow.md) · [Data checks](../data-validation.md) · [Acceptance](../editor-authoring.md#composition-and-verification)
 
-## Update Order
-
-1. Persist source text in `source_inputs.md` and the role-specific file.
-2. Extract obvious data architecture, metric, field, chart, selector, and
-   relation lines.
-3. Select a Dashboard Map/Canvas blueprint.
-4. Append chart catalog rows.
-5. Append selector/chart relation placeholders.
-6. Record the change in `change_log.md`.
-7. Refresh `implementation_plan.md`.
-
-## Blocking Rules
-
-Missing audience, decision/action, KPI definition, source/freshness, or data
-quality context creates critical questions and sets `execution_blocked=true` in
-the blueprint plan. Generation should ask the question instead of guessing.
-
-## Id Policy
-
-Use placeholders by default:
-
-- `<DATASET_ID>`
-- `<FIELD_LIST>`
-- `<SELECTOR_PARAM>`
-- `<NATIVE_TITLE:family>`
-- `<NATIVE_HINT>`
-
-Store source DataLens object ids only when the user explicitly chooses
-local-only project state or live readback supplies them as part of a validated
-workflow.
+[Archived edition for v1.7.2](https://github.com/ADIKANT/datalens-dev-mcp/blob/v1.7.2/docs/datalens/project_documentation_workflow.md)

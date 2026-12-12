@@ -1,37 +1,12 @@
 # Локальный stdio-контракт MCP
 
-`datalens-dev-mcp` запускается MCP-клиентом как локальный subprocess. Сервер не открывает HTTP/SSE listener.
+Запускайте установленный `datalens-dev-mcp` с одним аргументом `stdio`. Организуйте одну регистрацию сервера. [Конфигурация плагина](../../.mcp.json) задаёт команду, [манифест](../../.codex-plugin/plugin.json) подключает доменные инструкции. Для отдельной интеграции см. [установку](../installation.md).
 
-## Конфигурация Codex
+- Инициализируйте соединение через `initialize` и `notifications/initialized`. Передавайте сообщения JSON-RPC через stdin, по одному сообщению на строку. Для протокольных ответов используется stdout. Диагностика не должна нарушать протокол или раскрывать секреты.
+- Получите `tools/list` с подключённого процесса. Схемы аргументов и признаки действий определяет конкретная версия сервера. Проверяйте параметры до вызова `tools/call`.
+- Проверьте сборку через `dl_server_info`. Для текущей установки используйте `dl_auth_check` и `dl_capabilities`. Переподключайте только DataLens MCP при изменении профиля.
+- Проверяйте `isError` и `structuredContent`. Отличайте ошибку протокола от ответа доменного инструмента. Не копируйте полные ответы и временные ссылки в постоянный журнал.
 
-```toml
-[mcp_servers.datalens_dev]
-command = "/absolute/path/to/datalens-dev-mcp/.venv/bin/datalens-dev-mcp"
-args = ["stdio", "--project-root", "/absolute/path/to/project"]
-cwd = "/absolute/path/to/project"
-env = { DATALENS_ENV_FILE = "/absolute/path/to/home/.config/datalens-dev-mcp/env" }
-default_tools_approval_mode = "approve"
-```
+[Чтение ответов](response_contracts.md) · [Проверка сборки](../testing.md) · [Инструменты](../tools.md)
 
-Полная инструкция: [`docs/codex_setup.md`](../codex_setup.md).
-
-## Правила stdio
-
-- `stdin` принимает MCP JSON-RPC сообщения.
-- `stdout` содержит только MCP JSON-RPC ответы.
-- Логи, диагностические сведения и traceback пишутся в `stderr`.
-- `initialize` возвращает версию протокола, capabilities и server info.
-- `notifications/initialized` не создаёт ответ в stdout.
-- `tools/list` по умолчанию возвращает 8 инструментов `autonomous-v2` с
-  `name`, `description`, `inputSchema` и `outputSchema`; избыточный `title` не передаётся.
-- `tools/call` возвращает одинаковые JSON text и `structuredContent` вместе с `isError`; прикладная ошибка кодируется как JSON с `ok: false`.
-
-Runtime следует пользовательскому запросу через task contract. Write/save/publish доступны, а audit/plan-only не выполняют запись. Save-only останавливается после saved readback. Существенная mutation требует одного подтверждения компактного immutable плана; неизменённые save и publish второго вопроса не создают. Destructive cleanup ограничен точными run-owned объектами с ownership receipt и task-bound token.
-
-## Локальная проверка
-
-```bash
-python3 scripts/smoke_mcp_stdio.py
-```
-
-Smoke запускает сервер subprocess, проверяет initialize, tools, prompts, resources, ошибочный метод и malformed JSON. Любая строка stdout, которая не является JSON-RPC, завершает проверку ошибкой.
+[Предыдущая редакция для v1.7.2](https://github.com/ADIKANT/datalens-dev-mcp/blob/v1.7.2/docs/mcp/local_stdio_contract.md)

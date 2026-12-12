@@ -1,7 +1,9 @@
-# Подключение к Codex
+# Подключение DataLens к Codex
 
-[Полная инструкция на русском](../codex_setup.md) · [Full guide in English](../codex_setup_en.md)
+[Инструкция на русском](../codex_setup.md) · [Instructions in English](../codex_setup_en.md)
 
-Актуальные команды установки, пример `config.toml`, настройка `default_tools_approval_mode = "approve"`, проверка через `codex mcp list` и `/mcp`, а также диагностика находятся в основном [руководстве по настройке Codex](../codex_setup.md).
+При установке плагина сохраните одну регистрацию MCP. Настройки и ключи хранятся отдельно. В новом процессе проверьте сборку и активную редакцию через `dl_server_info`, затем авторизацию через `dl_auth_check`. Для проверки конкретного метода обратитесь к `dl_capabilities`.
 
-Технические требования к stdin, stdout и stderr описаны в [локальном stdio-контракте](local_stdio_contract.md).
+[Протокол](local_stdio_contract.md) · [Подключение Cloud или Enterprise](../configuration.md).
+
+[Предыдущая редакция для v1.7.2](https://github.com/ADIKANT/datalens-dev-mcp/blob/v1.7.2/docs/mcp/codex_connection.md)

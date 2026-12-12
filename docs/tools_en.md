@@ -44,9 +44,9 @@ Read the installed `tools/list` for each tool's input schema and required fields
 - Check `dl_capabilities(method="getChartData",refresh=true)` and `dl_method_schema(method="getChartData",detail=true,section="response")`. Inspecting another edition's catalog leaves the active installation unchanged.
 - Choose saved or published `branch` or a particular `revision_id` on supported methods. Use selected GUIDs for dataset columns and sorting. Pass the chart's own parameters for chart pagination. Verify saved and published values independently.
 - History returns provider-ordered pages. Use `rev_ids` to filter and follow the opaque `page_token`. Missing results on one page cannot prove non-application.
-- `dl_dataset_validate(provider=true)` checks saved state. `refresh_source_ids` updates the returned candidate only. A separate save needs the full candidate from `include_provider_state=true` and fresh revisions.
+- `dl_dataset_validate(dataset_id="synthetic-dataset",provider=true)` checks saved state. `refresh_source_ids` updates the returned candidate only. A separate save needs the full candidate from `include_provider_state=true` and fresh revisions.
 
-Distinguish nonblocking `warnings` with code, path and message from contract errors or an unknown mutation outcome. Respect [read budgets](../skills/datalens-inspect/references/direct-reads.md#rate-limits). Use `dl_operation_get(include_detail=true)` for a known receipt.
+Distinguish nonblocking `warnings` with code, path and message from contract errors or an unknown mutation outcome. Respect [read budgets](../skills/datalens-inspect/references/direct-reads.md#rate-limits). Use `dl_operation_get(operation_id="existing-operation",include_detail=true)` for a known receipt.
 
 ## State, screenshots and data protection
 

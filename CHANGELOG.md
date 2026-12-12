@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.4
+
+- Update operator guides for one active Cloud or Enterprise connection, the installed stdio command, the eight domain skills and scoped data and write recovery. Retain earlier guide editions through versioned links.
+- Publish reviewed argument examples and a ten-recipe matrix based on the installed registry. Identify the current source indexes for documentation and contract checks.
+- Check local links, section anchors, retired names, option names, example inputs and recipe bindings against the source tree and the MCP tool list.
+
 ## 1.7.3
 
 - Bind dashboard state creation and authorized screenshot uploads to scoped operation IDs. Verify state contents by hash and canonical JSON. Resume an incomplete state readback without repeating the write.
