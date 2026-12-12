@@ -1,5 +1,10 @@
 # Chart technology selection
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](./tools_en.md) or [русский справочник](./tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 [Русский](route-policy.md) · **English** · [Tools](tools_en.md) · [Sources](sources_en.md)
 
 Official model: [Wizard, QL, and Editor](https://yandex.cloud/ru/docs/datalens/concepts/chart/). The server's canonical rules are in `config/route_selection_policy.json`.
@@ -94,3 +99,5 @@ a technical object name.
 selectors, and mount → tab → widget relationships. Any route, title, selector,
 runtime, or layout change after `dl_validate_project` invalidates final payload
 attestation.
+
+</details>

@@ -1,24 +1,29 @@
-# Инструменты MCP 1.0
+# Инструменты MCP
 
 **Русский** · [English](tools_en.md) · [Документация](README.md)
 
-Установленный backend публикует закрытую поверхность из 26 прямых инструментов. Точная JSON Schema каждого вызова возвращается через `tools/list`; сервер не принимает произвольный prompt, Python или RPC method.
+Используйте `tools/list` установленной версии для параметров и обязательных полей. Для выбора метода провайдера есть отдельный справочник. Универсального вызова произвольного RPC нет.
 
-| Группа | Инструменты |
-|---|---|
-| Runtime и auth | `dl_server_info`, `dl_auth_check`, `dl_auth_refresh`, `dl_method_schema` |
-| Scoped reads | `dl_workbooks_list`, `dl_workbook_entries`, `dl_object_get`, `dl_object_relations`, `dl_object_revisions`, `dl_dashboard_snapshot` |
-| Dataset | `dl_dataset_validate`, `dl_dataset_preview` |
-| Authoring | `dl_authoring_defaults`, `dl_compile_recipe`, `dl_editor_validate`, `dl_object_diff` |
-| Object lifecycle | `dl_object_create`, `dl_object_update`, `dl_object_publish`, `dl_operation_get`, `dl_operation_reconcile` |
-| Maintenance | `dl_backup_export`, `dl_cleanup_preview`, `dl_cleanup_apply`, `dl_admin_inventory`, `dl_admin_assign_licenses` |
+| Задача | Инструменты | Что проверить |
+|---|---|---|
+| Активное подключение | `dl_server_info`, `dl_auth_check`, `dl_auth_refresh` | Версия работающего процесса, способ входа и доступ к API |
+| Поддержка функций | `dl_capabilities`, `dl_method_schema` | Редакция, версия, схема запроса и ответа, реализация и доступность |
+| Инвентаризация | `dl_workbooks_list`, `dl_workbook_entries` | Полнота страниц и продолжение в той же области |
+| Состояние объекта | `dl_object_get`, `dl_object_revisions`, `dl_object_relations`, `dl_dashboard_snapshot` | Полная ревизия, направление связей и продолжение по страницам |
+| Датасеты | `dl_dataset_validate`, `dl_dataset_preview` | GUID, выбранная ревизия, устойчивый порядок и свежесть экстракта |
+| Данные и снимки | `dl_chart_data`, `dl_screenshot` | Все таблицы, rawData, полнота результата и параметры отображения. Загрузка в S3 требует разрешения |
+| Состояния дашборда | `dl_entry_state_get`, `dl_entry_state_create` | Соответствие хеша нужному объекту. Создание только по запросу |
+| Подготовка | `dl_authoring_defaults`, `dl_compile_recipe`, `dl_editor_validate`, `dl_object_diff` | Локальные настройки и структура, адресные предупреждения, изменения относительно свежего чтения |
+| Сохранение и выпуск | `dl_object_create`, `dl_object_update`, `dl_object_publish` | Чтение после записи. Публикация отдельно из проверенной сохранённой версии |
+| Неизвестный исход | `dl_operation_get`, `dl_operation_reconcile` | Квитанция и фактический результат без повторной записи |
+| Резервная копия и удаление | `dl_backup_export`, `dl_cleanup_preview`, `dl_cleanup_apply` | Полнота локальной копии, зависимости, точное подтверждение целей и проверка оставшихся объектов |
+| Лицензии | `dl_admin_inventory`, `dl_admin_assign_licenses` | Сначала права и лимиты. Передайте `user_ids` или однозначные прежние `assignments` |
 
-Create/update выполняют saved readback; publish отдельно использует свежую saved revision и читает published branch. По умолчанию modifying calls возвращают компактный result, а полный технический record доступен адресно через `dl_operation_get(include_detail=true)`. Dataset preview, provider acceptance и rendered Browser evidence — разные уровни доказательства.
+## Примеры чтения
 
-`dl_object_revisions(entry_id=...)` читает одну страницу истории (по умолчанию 25), сохраняя порядок провайдера, saved/published flags и opaque continuation. Допустим фильтр по известным `rev_ids`; неполная история не доказывает неприменение записи.
+- Выберите метод через `dl_capabilities(method="getChartData",refresh=true)`. Для схемы ответа используйте `dl_method_schema(method="getChartData",detail=true,section="response")`. Запрос каталога другой редакции не переключает установку.
+- Передайте `branch="saved"`, `branch="published"` или конкретный `revision_id` в поддерживающий это инструмент. Для `dl_dataset_preview` задайте GUID в `columns` и выбранные поля в `sort`. Для `dl_chart_data` используйте реальные параметры чарта. Сохранённые и опубликованные данные проверяйте отдельно.
+- `dl_object_revisions` возвращает страницу истории в порядке провайдера. Фильтр `rev_ids` и следующий `page_token` помогают найти известную ревизию. Одна страница не доказывает отсутствие записи.
+- `dl_dataset_validate(provider=true)` проверяет сохранённое состояние. Обновление схемы `refresh_source_ids` меняет только возвращаемый кандидат. Для отдельного сохранения запросите полный результат через `include_provider_state=true` и заново проверьте ревизии.
 
-`dl_dataset_validate(provider=true)` проверяет текущее сохранённое состояние у провайдера без записи. `refresh_source_ids` обновляет схему только указанных источников в возвращённом кандидате; для его отдельного сохранения нужен полный результат с `include_provider_state=true`, свежие ревизии и разрешённый update. Статус сохранения и `dataset_validation` независимы.
-
-Ошибки сохраняют доступные stage/method/status, безопасный provider code и Request-ID/Trace-ID. Отсутствующий ID не подменяется вымышленным. Тела ошибок, SQL, HTML login и полные SDK exceptions не выводятся; certainty и запрет retry неизвестных записей сохраняются.
-
-HTTP 429: `rate_limited`; optional normalized `retry_after_sec` preserves a valid observed delay. See [rate-limit recovery](../skills/datalens-inspect/references/direct-reads.md#rate-limits) for read budgets and write-outcome precedence.
+В ответах различайте `warnings` с кодом, путём и сообщением, ошибки контракта и неопределённый исход записи. Учитывайте [ограничения частоты](../skills/datalens-inspect/references/direct-reads.md#rate-limits). Подробности известной операции доступны через `dl_operation_get(include_detail=true)`.

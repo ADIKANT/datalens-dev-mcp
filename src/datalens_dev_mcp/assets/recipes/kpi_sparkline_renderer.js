@@ -1,162 +1,312 @@
-/* Standalone KPI with comparison and sparkline. Data loading stays in Prepare. */
+// Карточка показывает один показатель. Статические и динамические значения оформляем одинаково.
 module.exports = function renderKpi(data, config) {
-  // Compute one serializable semantic model for both isolated Editor callbacks.
-  const numeric = value => typeof value === 'number' && Number.isFinite(value);
+  // @include displayNumber
+
+  // Цвет и знак изменения рассчитываем один раз для карточки и всплывающей подсказки.
+  const numeric = Number.isFinite;
+  const en = config.locale === 'en';
   const semantic = config.kpi || {};
   const scale = semantic.value_scale === 'fraction' ? 100 : 1;
-  const unit = ['from_field', 'count'].includes(config.labels.unit) ? '' : String(config.labels.unit || '');
-  const precision = Number.isInteger(config.labels.precision) ? Math.max(0, Math.min(10, config.labels.precision)) : 0;
-  const format = value => numeric(value) ? (value * scale).toFixed(precision).split('.').map((part, index) => index === 0 ? part.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : part).join('.') : '—';
-  const comparisonEnabled = !config.comparison || config.comparison.enabled !== false;
-  const previous = comparisonEnabled && data ? data.previous : null;
-  const valid = comparisonEnabled && numeric(data && data.value) && numeric(previous);
-  const difference = valid ? data.value - previous : null;
+  const labels = config.labels || {};
+  const percent = Boolean(semantic.value_scale) || labels.unit === '%';
+  const unit = percent || ['from_field', 'count'].includes(labels.unit) ?
+    '' : String(labels.unit || '');
+  const places = Number.isInteger(labels.precision) ? Math.max(0, Math.min(10, labels
+    .precision)) : 0;
+  const format = percent ? (semantic.value_scale || 'percent') : 'decimal' + places;
+
+  // Относительное изменение считаем по модулю базы. Изменение доли задаём в процентных пунктах.
+  const enabled = config.comparison?.enabled !== false;
+  const previous = enabled && data ? data.previous : null;
+  const current = data?.value;
+  const valid = enabled && numeric(current) && numeric(previous);
   const kind = semantic.delta_kind || 'relative';
-  // Relative change deliberately uses abs(previous), including negative baselines.
-  const delta = !valid ? null : kind === 'relative' ? (previous === 0 ? null : difference / Math.abs(previous) * 100) : difference * scale;
-  const deltaUnit = kind === 'relative' ? '%' : kind === 'percentage_points' ? ' pp' : unit ? ' ' + unit : '';
-  const rounded = numeric(delta) ? kind === 'absolute' ? delta.toFixed(precision) : String(Math.round(delta * 10) / 10) : null;
-  const deltaText = rounded === null ? 'n/a' : (delta > 0 ? '+' : '') + rounded + deltaUnit;
-  const direction = semantic.direction === 'higher_is_better' ? 1 : semantic.direction === 'lower_is_better' ? -1 : 0;
+  const difference = valid ? current - previous : null;
+  const delta = !valid ? null : kind !== 'relative' ? difference * scale :
+    previous === 0 ? null : difference * 100 / Math.abs(previous);
+  const direction = {
+    higher_is_better: 1,
+    lower_is_better: -1
+  } [semantic.direction] || 0;
+  const deltaFormat = kind === 'relative' ? 'percent' :
+    kind === 'percentage_points' ? 'decimal0' : percent ? 'percent' : format;
+  const deltaUnit = kind === 'percentage_points' ? (en ? 'pp' : 'п. п.') :
+    kind === 'absolute' ? unit : '';
+  const deltaText = numeric(delta) ?
+    (delta > 0 ? '+' : '') + displayNumber(delta, config, deltaFormat, deltaUnit) :
+    en ? 'n/a' : '—';
+  const noBase = en ? 'Undefined: previous = 0' :
+    'Относительное изменение при нулевой базе не определено';
+  const missing = en ? 'Missing comparison' : 'Нет базы сравнения';
+
+  // Подготавливаем только сериализуемые аргументы. Функции Editor исполняются изолированно.
+  function valueText(value) {
+    return numeric(value) ? displayNumber(value, config, format) : '—';
+  }
+  // Показываем исходную шкалу только в явно включённом режиме диагностики.
+  function diagnostic(value) {
+    const suffix = scale === 100 ? (en ? ' (fraction)' : ' (доля)') :
+      percent ? '%' : unit ? ' ' + unit : '';
+    return numeric(value) ? String(value) + suffix : '—';
+  }
   const model = {
-    value: format(data && data.value), previous: format(previous), unit,
-    comparisonEnabled,
-    deltaText, assessment: numeric(delta) ? Math.sign(delta) * direction : 0,
-    reason: !valid ? 'Missing comparison' : !numeric(delta) ? 'Undefined: previous = 0' : deltaText,
-    rawValue: numeric(data && data.value) ? String(data.value) + (semantic.value_scale === 'fraction' ? ' (fraction)' : unit ? ' ' + unit : '') : '—',
-    rawPrevious: numeric(previous) ? String(previous) + (semantic.value_scale === 'fraction' ? ' (fraction)' : unit ? ' ' + unit : '') : '—'
+    value: valueText(current),
+    previous: valueText(previous),
+    unit,
+    comparisonEnabled: enabled,
+    deltaText,
+    assessment: numeric(delta) ? Math.sign(delta) * direction : 0,
+    reason: !valid ? missing : !numeric(delta) ? noBase : '',
+    rawValue: config.tooltip.raw_values ? diagnostic(current) : null,
+    rawPrevious: config.tooltip.raw_values ? diagnostic(previous) : null,
+    points: (data?.points || []).map(point => valueText(point?.value ?? point)),
+    label: config.comparison?.label || (en ? 'Previous period' : 'Предыдущий период')
   };
+
   return {
     render: Editor.wrapFn({
+      args: [data, config, model],
       fn: function(options, prepared, presentation, model) {
-        const escape = value => String(value == null ? '' : value)
+        // Экранируем текст из источника до вставки в разметку.
+        const escape = value => String(value ?? '')
           .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
           .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-        const numeric = value => typeof value === 'number' && Number.isFinite(value);
-        const precision = Number.isInteger(presentation.labels.precision)
-          ? Math.max(0, Math.min(10, presentation.labels.precision)) : 0;
-        const format = value => numeric(value) ? value.toFixed(precision).split('.').map((part, index) => index === 0 ? part.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : part).join('.') : '—';
-        const unit = ['from_field', 'count'].includes(presentation.labels.unit) ? '' : String(presentation.labels.unit || '');
-        const state = prepared && prepared.state ? prepared.state : numeric(prepared && prepared.value) ? 'ready' : 'no_data';
-        const dark = presentation.states_theme.theme === 'dark';
-        const text = dark ? '#f1f3f5' : 'var(--g-color-text-primary,#111827)';
-        const muted = dark ? '#b0b5bc' : 'var(--g-color-text-secondary,#667085)';
-        const accent = /^#[0-9a-f]{6}$/i.test(presentation.kpi.accent || '') ? presentation.kpi.accent : '#0B8043';
+        const en = presentation.locale === 'en';
+        const state = prepared?.state || (Number.isFinite(prepared?.value) ? 'ready' :
+          'no_data');
+        // @include dataMessages
+        const messages = dataMessages(en);
+        if (messages[state]) {
+          return Editor.generateHtml('<div role="status">' + messages[state] + '</div>');
+        }
+        const text = 'var(--g-color-text-primary,#111827)';
+        const muted = 'var(--g-color-text-secondary,#667085)';
+        const accent = /^#[0-9a-f]{6}$/i.test(presentation.kpi.accent || '') ?
+          presentation.kpi.accent : '#4E79A7';
         const width = Number(options.width) > 0 ? Number(options.width) : 320;
         const height = Number(options.height) > 0 ? Number(options.height) : 200;
-        const compact = width < 520 || height < 210, dense = width < 360 || height < 170;
-        const customSpacing = Number(presentation.geometry.spacing);
-        const px = Number.isFinite(customSpacing) && customSpacing !== 8 ? Math.max(0, customSpacing) : dense ? 12 : 14;
-        const py = Number.isFinite(customSpacing) && customSpacing !== 8 ? Math.max(0, customSpacing) : dense ? 10 : 12;
+        const compact = width < 520 || height < 210;
+        const dense = width < 360 || height < 170;
+        const custom = Number(presentation.geometry.spacing);
         const gap = dense ? 5 : 7;
-        const titleSize = dense ? 18 : 20, valueSize = dense ? 32 : compact ? 40 : 48;
-        const valueLine = valueSize + 2, previousSize = dense ? 20 : compact ? 24 : 28;
-        const labelSize = dense ? 10 : 12, deltaSize = dense ? 16 : compact ? 20 : 24;
-        const title = presentation.visible_title || {}, hint = presentation.hint || {};
-        const titleHtml = title.visible && title.owner === 'body'
-          ? '<div style="font-size:' + titleSize + 'px;line-height:' + (titleSize + 2) + 'px;color:' + muted
-            + ';text-transform:uppercase;letter-spacing:0.08em;font-weight:800">' + escape(title.text) + '</div>' : '';
-        const hintHtml = hint.enabled && hint.owner === 'body' ? '<div data-id="kpi-hint" style="display:inline-flex;align-items:center;justify-content:center;width:'
-          + (dense ? 16 : 18) + 'px;height:' + (dense ? 16 : 18) + 'px;border-radius:50%;background:var(--g-color-base-generic,#F2F4F7);color:'
-          + muted + ';font-size:12px;font-weight:800;cursor:help;flex:0 0 auto">?</div>' : '';
-        let html = titleHtml || hintHtml ? '<div style="display:flex;align-items:center;gap:8px">' + titleHtml + hintHtml + '</div>' : '';
-        const messages = {loading: 'Loading…', error: 'Data unavailable', no_data: 'No data'};
-        if (messages[state]) {
-          html += '<div role="status">' + messages[state] + '</div>';
-        } else {
-          const deltaText = model.deltaText;
-          const positive = model.assessment > 0, negative = model.assessment < 0;
-          const bg = positive ? '#E6F4EA' : negative ? '#FDECEC' : '#F3F4F6';
-          const fg = positive ? '#0B8043' : negative ? '#B3261E' : '#5F6368';
-          html += '<div style="display:flex;flex-direction:column;gap:' + (dense ? 2 : 4) + 'px">'
-            + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:' + (dense ? 10 : 14) + 'px">'
-            + '<div data-id="kpi-value" style="font-size:' + valueSize + 'px;line-height:' + valueLine
-            + 'px;font-weight:700;letter-spacing:-0.03em;white-space:nowrap;cursor:help">' + escape(model.value)
-            + (unit && numeric(prepared.value) ? ' <small>' + escape(unit) + '</small>' : '') + '</div>'
-            + (model.comparisonEnabled ? '<div data-id="kpi-delta" aria-label="' + escape(model.reason) + '" style="padding:' + (dense ? '5px 8px' : '6px 10px') + ';border-radius:' + (dense ? 10 : 14)
-            + 'px;background:' + bg + ';color:' + fg + ';font-size:' + deltaSize + 'px;line-height:' + (deltaSize + 2)
-            + 'px;font-weight:800;white-space:nowrap;letter-spacing:-0.02em;flex:0 0 auto">' + escape(deltaText) + '</div>' : '') + '</div>'
-            + (model.comparisonEnabled ? '<div style="font-size:' + labelSize + 'px;line-height:' + (labelSize + 2) + 'px;color:' + muted
-            + ';text-transform:uppercase;letter-spacing:0.08em;font-weight:800">' + escape(presentation.comparison.label || 'VS PREV WINDOW') + '</div>'
-            + '<div data-id="kpi-previous" style="font-size:' + previousSize + 'px;line-height:' + (previousSize + 2)
-            + 'px;color:' + muted + ';font-weight:700;letter-spacing:-0.02em">' + escape(model.previous)
-            + (unit && numeric(prepared.previous) ? ' <small>' + escape(unit) + '</small>' : '') + '</div>' : '') + '</div>';
-          const points = presentation.kpi.sparkline !== false && Array.isArray(prepared.points) ? prepared.points : [];
-          const values = points.map(p => p && typeof p === 'object' ? p.value : p);
-          const finite = values.filter(numeric);
-          if (finite.length) {
-            const reserved = py * 2 + (titleHtml || hintHtml ? titleSize : 0) + valueLine + (model.comparisonEnabled ? previousSize + 2 + labelSize + gap * 2 : 0) + gap * 2 + 12;
-            const sh = Math.max(34, Math.min(dense ? 52 : 82, height - reserved));
-            const sw = Math.max(120, width - px * 2), base = sh - 3;
-            const low = Math.min(0, ...finite), high = Math.max(1, ...finite), span = high - low;
-            const zero = base + low * (sh - 6) / span;
-            const times = points.map(p => p && p.timestamp);
-            const temporal = prepared.time_mode === 'temporal' && times.every(numeric);
-            const t0 = times[0], t1 = times[times.length - 1];
-            const segments = []; let segment = [];
-            values.forEach((v, i) => {
-              if (!numeric(v)) { if (segment.length) segments.push(segment); segment = []; return; }
-              segment.push({x: 3 + (values.length === 1 ? (sw - 6) / 2 : temporal && t1 !== t0 ? (times[i] - t0) * (sw - 6) / (t1 - t0) : i * (sw - 6) / (values.length - 1)), y: base - (v - low) * (sh - 6) / span, i: i});
+        const px = Number.isFinite(custom) && custom !== 8 ? Math.max(0, custom) : dense ?
+          12 : 14;
+        const py = Number.isFinite(custom) && custom !== 8 ? Math.max(0, custom) : dense ?
+          10 : 12;
+        const innerWidth = Math.max(1, width - px * 2);
+
+        // Сначала переносим сравнение под длинное число, затем подбираем размер шрифта.
+        const ideal = dense ? 32 : compact ? 40 : 48;
+        const characters = model.value.length + (model.unit ? model.unit.length + 1 : 0);
+        const valueSize = Math.max(18, Math.min(ideal, Math.floor(innerWidth / (characters *
+          0.59))));
+        const previousSize = Math.min(valueSize, dense ? 20 : compact ? 24 : 28);
+        const labelSize = dense ? 11 : 12;
+        const deltaSize = dense ? 16 : compact ? 20 : 24;
+        const titleSize = dense ? 18 : 20;
+        const estimate = characters * valueSize * 0.59 + model.deltaText.length *
+          deltaSize * 0.6;
+        const wrap = model.comparisonEnabled && estimate + 32 > innerWidth;
+        const title = presentation.visible_title || {};
+        const hint = presentation.hint || {};
+        const showTitle = title.visible && title.owner === 'body';
+        const showHint = hint.enabled && hint.owner === 'body' && hint.text;
+        let html = '';
+        if (showTitle || showHint) {
+          const style =
+            `font-size:${titleSize}px;color:${muted};font-weight:700;overflow-wrap:anywhere`;
+          html += '<div style="display:flex;align-items:center;gap:8px">' +
+            (showTitle ? `<div style="${style}">${escape(title.text)}</div>` : '') +
+            (showHint ? '<span data-id="kpi-hint" style="cursor:help">?</span>' : '') +
+            '</div>';
+        }
+
+        // Пропуск не получает единицу измерения. Процент уже включён в текст значения.
+        function unitFor(value) {
+          return model.unit && Number.isFinite(value) ? ' <small>' + escape(model.unit) +
+            '</small>' : '';
+        }
+        const row = 'display:flex;justify-content:space-between;align-items:flex-start;' +
+          'flex-wrap:wrap;gap:4px 10px;min-width:0';
+        const main =
+          `font-size:${valueSize}px;line-height:${valueSize + 2}px;font-weight:700;` +
+          'letter-spacing:-0.03em;overflow-wrap:anywhere;cursor:help';
+        html += `<div style="${row}"><div data-id="kpi-value" style="${main}">` +
+          escape(model.value) + unitFor(prepared.value) + '</div>';
+        if (model.comparisonEnabled) {
+          const positive = model.assessment > 0;
+          const negative = model.assessment < 0;
+          const bg = positive ? 'var(--g-color-base-positive-light,#E6F4EA)' :
+            negative ? 'var(--g-color-base-danger-light,#FDECEC)' :
+            'var(--g-color-base-generic,#F3F4F6)';
+          const fg = positive ? 'var(--g-color-text-positive,#0B8043)' :
+            negative ? 'var(--g-color-text-danger,#B3261E)' :
+            'var(--g-color-text-secondary,#5F6368)';
+          const style =
+            `font-size:${deltaSize}px;background:${bg};color:${fg};font-weight:700;` +
+            'padding:4px 8px;border-radius:6px;overflow-wrap:anywhere';
+          const label = escape(model.reason || model.deltaText);
+          html += `<div data-id="kpi-delta" aria-label="${label}" style="${style}">` +
+            escape(model.deltaText) + '</div>';
+        }
+        html += '</div>';
+        if (model.comparisonEnabled) {
+          const caption =
+            `font-size:${labelSize}px;color:${muted};text-transform:uppercase;` +
+            'letter-spacing:0.04em;font-weight:700';
+          const secondary = `color:${muted};font-size:${previousSize}px;font-weight:600;` +
+            'overflow-wrap:anywhere';
+          html += `<div style="${caption}">${escape(model.label)}</div>` +
+            `<div data-id="kpi-previous" style="${secondary}">` +
+            escape(model.previous) + unitFor(prepared.previous) + '</div>';
+        }
+
+        // Отделяем пропуски, чтобы линия не проходила через неизвестные даты.
+        const points = presentation.kpi.sparkline !== false && Array.isArray(prepared
+            .points) ?
+          prepared.points : [];
+        const values = points.map(point => point?.value ?? point);
+        const prior = points.map(point => point?.previous);
+        const previousVisible = model.comparisonEnabled && prior.some(Number.isFinite);
+        const finite = (previousVisible ? values.concat(prior) : values).filter(Number
+          .isFinite);
+        if (finite.length) {
+          const header = showTitle || showHint ? titleSize + gap : 0;
+          const comparison = model.comparisonEnabled ? previousSize + labelSize + gap * 2 :
+            0;
+          const extra = wrap ? deltaSize + 12 : 0;
+          const room = height - 2 * py - header - comparison - extra - valueSize - gap * 2;
+          const sh = Math.max(18, Math.min(96, room));
+          const sw = Math.max(10, innerWidth);
+          const low = Math.min(0, ...finite);
+          const high = Math.max(0, ...finite);
+          const span = high - low || 1;
+          const zero = sh - 3 + low * (sh - 6) / span;
+          const times = points.map(point => point?.timestamp);
+          const duration = times[times.length - 1] - times[0];
+          const temporal = prepared.time_mode === 'temporal' && times.every(Number
+              .isFinite) &&
+            duration > 0;
+
+          // Одна точка располагается в центре. Нерегулярные интервалы сохраняют длину.
+          function pathSegments(samples) {
+            const segments = [];
+            let segment = [];
+            samples.forEach((value, i) => {
+              if (!Number.isFinite(value)) {
+                if (segment.length) segments.push(segment);
+                segment = [];
+                return;
+              }
+              const fraction = samples.length === 1 ? 0.5 : temporal ?
+                (times[i] - times[0]) / duration : i / (samples.length - 1);
+              const x = 3 + fraction * (sw - 6);
+              const y = zero - value * (sh - 6) / span;
+              segment.push({
+                x: x.toFixed(2),
+                y: y.toFixed(2),
+                i
+              });
             });
             if (segment.length) segments.push(segment);
-            const marks = segments.map(seg => {
-              const coordinates = seg.map(p => p.x.toFixed(2) + ',' + p.y.toFixed(2)).join(' ');
-              return '<polyline data-id="sparkline-area" fill="' + accent + '" fill-opacity="' + (dense ? '.08' : '.10')
-                + '" stroke="none" points="' + seg[0].x + ',' + zero + ' ' + coordinates + ' ' + seg[seg.length - 1].x + ',' + zero + '" />'
-                + '<polyline fill="none" stroke="' + accent + '" stroke-width="' + (dense ? 2 : 2.5) + '" stroke-linecap="round" stroke-linejoin="round" points="' + coordinates + '" />'
-                + seg.map(p => '<circle data-id="sparkline-point-' + p.i + '" cx="' + p.x + '" cy="' + p.y + '" r="' + (seg.length === 1 ? 2 : 5) + '" fill="' + (seg.length === 1 ? accent : 'transparent') + '" />').join('');
-            }).join('');
-            html += '<div style="display:flex;flex:1 1 auto;align-items:flex-end;min-height:0"><svg width="' + sw + '" height="' + sh
-              + '" viewBox="0 0 ' + sw + ' ' + sh + '" aria-label="Trend" style="display:block;overflow:hidden">' + marks + '</svg></div>';
+            return segments;
           }
+
+          // Приглушённый предыдущий ряд использует ту же шкалу, без повторной заливки.
+          function drawSegment(segment, previous) {
+            const coords = segment.map(point => point.x + ',' + point.y).join(' ');
+            const first = segment[0];
+            const last = segment[segment.length - 1];
+            const shade = `${first.x},${zero} ${coords} ${last.x},${zero}`;
+            const stroke = previous ? 'opacity="0.45" stroke-dasharray="4 3"' : '';
+            const line = `<polyline fill="none" stroke="${accent}" stroke-width="2.2" ` +
+              `stroke-linecap="round" stroke-linejoin="round" ${stroke} points="${coords}" />`;
+            const area = previous || segment.length === 1 ? '' :
+              `<polyline data-id="sparkline-area" fill="${accent}" fill-opacity=".08" ` +
+              `stroke="none" points="${shade}" />`;
+            const markers = segment.map(point => {
+              const only = segment.length === 1;
+              if (previous && !only) return '';
+              const id = previous ? '' : `data-id="sparkline-point-${point.i}"`;
+              const opacity = only ? (previous ? 0.45 : 1) : 0.001;
+              return `<circle ${id} cx="${point.x}" cy="${point.y}" r="${only ? 2.5 : 5}" ` +
+                `fill="${accent}" opacity="${opacity}" />`;
+            });
+            return area + (segment.length === 1 ? '' : line) + markers.join('');
+          }
+          const marks = previousVisible ?
+            pathSegments(prior).map(segment => drawSegment(segment, true)) : [];
+          const current = pathSegments(values).map(segment => drawSegment(segment, false));
+          const trend = en ? 'Trend' : 'Динамика';
+          html +=
+            '<div style="display:flex;flex:1 1 auto;align-items:flex-end;min-height:0">' +
+            `<svg width="${sw}" height="${sh}" viewBox="0 0 ${sw} ${sh}" aria-label="${trend}" ` +
+            'style="display:block;max-width:100%;max-height:100%;overflow:hidden">' +
+            marks.join('') + current.join('') + '</svg></div>';
         }
-        return Editor.generateHtml('<div style="box-sizing:border-box;width:100%;height:' + height + 'px;padding:' + py + 'px ' + px
-          + 'px;background:transparent;border:none;border-radius:0;box-shadow:none;font-family:Inter,Arial,sans-serif;color:' + text
-          + ';display:flex;flex-direction:column;gap:' + gap + 'px;overflow:hidden">' + html + '</div>');
-      },
-      args: [data, config, model]
+        const style =
+          `box-sizing:border-box;width:100%;height:${height}px;padding:${py}px ${px}px;` +
+          'background:transparent;font-family:Inter,Arial,sans-serif;' +
+          `color:${text};display:flex;flex-direction:column;gap:${gap}px;overflow:hidden`;
+        return Editor.generateHtml(`<div style="${style}">${html}</div>`);
+      }
     }),
     tooltip: {
       renderer: Editor.wrapFn({
+        args: [data, config, model],
         fn: function(event, prepared, presentation, model) {
-          const escape = value => String(value == null ? '' : value)
+          // Экранируем текст из источника до вставки в разметку.
+          const escape = value => String(value ?? '')
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-          const numeric = value => typeof value === 'number' && Number.isFinite(value);
-          const precision = Number.isInteger(presentation.labels.precision)
-            ? Math.max(0, Math.min(10, presentation.labels.precision)) : 0;
-          const format = value => numeric(value) ? value.toFixed(precision).split('.').map((part, index) => index === 0 ? part.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : part).join('.') : '—';
-          const id = event && event.target && event.target.getAttribute
-            ? String(event.target.getAttribute('data-id') || '') : '';
-          const unit = model.unit;
-          const scale = presentation.kpi.value_scale === 'fraction' ? 100 : 1;
+          const id = event?.target?.getAttribute?.('data-id') || '';
+          const en = presentation.locale === 'en';
+          const style =
+            'max-width:min(300px,95vw);padding:10px 12px;box-sizing:border-box;' +
+            'background:var(--g-color-base-float,#FFFFFF);overflow-wrap:anywhere;' +
+            'color:var(--g-color-text-primary,#111827)';
+          const unit = model.unit ? ' ' + escape(model.unit) : '';
+          let body = '';
+          // Методика, точка графика и сводка за период имеют разный набор сведений.
           if (id === 'kpi-hint') {
-            const text = presentation.hint.text
-              || (Array.isArray(presentation.hint.content) ? presentation.hint.content.join(' · ') : '');
-            return Editor.generateHtml('<div style="padding:10px 12px;max-width:280px;border-radius:12px;background:rgba(17,24,39,.96);color:#F9FAFB;box-shadow:0 12px 28px rgba(15,23,42,.28)"><strong>'
-              + escape(presentation.visible_title.text) + '</strong><div>' + escape(text) + '</div></div>');
-          }
-          if (presentation.kpi.sparkline !== false && id.indexOf('sparkline-point-') === 0) {
+            body = '<strong>' + escape(presentation.visible_title.text) + '</strong>' +
+              '<div>' + escape(presentation.hint.text) + '</div>';
+          } else if (/^sparkline-point-\d+$/.test(id) && presentation.kpi.sparkline !==
+            false) {
             const index = Number(id.slice('sparkline-point-'.length));
-            const point = (prepared.points || [])[index];
-            const value = point && typeof point === 'object' ? point.value : point;
-            const period = point && typeof point === 'object' ? (point.date || point.period || '') : '';
-            return Editor.generateHtml('<div style="padding:10px"><strong>' + escape(period)
-              + '</strong><div>' + escape(format(numeric(value) ? value * scale : value)) + (unit ? ' ' + escape(unit) : '') + '</div></div>');
+            const point = prepared.points?.[index];
+            if (point == null) return '';
+            const period = point.date || point.period || '';
+            body =
+              `<strong>${escape(period)}</strong><div>${escape(model.points[index])}${unit}</div>`;
+          } else {
+            if (!['kpi-value', 'kpi-delta', 'kpi-previous'].includes(id)) return '';
+            if (!model.comparisonEnabled && id !== 'kpi-value') return '';
+            const label = model.comparisonEnabled ?
+              (en ? 'Current' : 'Текущий') : (en ? 'Period' : 'Период');
+            const previous = en ? 'Previous' : 'Предыдущий';
+            const change = en ? 'Change' : 'Изменение';
+            body = `<div><strong>${label}</strong> ${escape(prepared.current_period)} · ` +
+              escape(model.value) + (Number.isFinite(prepared.value) ? unit : '') +
+              '</div>';
+            if (model.comparisonEnabled) {
+              body +=
+                `<div><strong>${previous}</strong> ${escape(prepared.previous_period)} · ` +
+                escape(model.previous) + (Number.isFinite(prepared.previous) ? unit : '') +
+                '</div>' +
+                `<div><strong>${change}</strong> · ${escape(model.deltaText)}</div>`;
+              if (model.reason) body += '<div>' + escape(model.reason) + '</div>';
+            }
+            if (presentation.tooltip.raw_values) {
+              body +=
+                `<div>${en ? 'Raw value' : 'Без округления'} · ${escape(model.rawValue)}</div>`;
+              if (model.comparisonEnabled) {
+                body += `<div>${previous} · ${escape(model.rawPrevious)}</div>`;
+              }
+            }
           }
-          if (id !== 'kpi-value' && id !== 'kpi-delta' && id !== 'kpi-previous') return '';
-          if (!model.comparisonEnabled && id !== 'kpi-value') return '';
-          return Editor.generateHtml('<div style="padding:10px;min-width:220px">'
-            + '<div><strong>' + (model.comparisonEnabled ? 'Current' : 'Period') + '</strong> ' + escape(prepared.current_period || '') + ': '
-            + escape(model.value) + (unit ? ' ' + escape(unit) : '') + '</div>'
-            + (model.comparisonEnabled ? '<div><strong>Previous</strong> ' + escape(prepared.previous_period || '') + ': '
-            + escape(model.previous) + (unit ? ' ' + escape(unit) : '') + '</div>'
-            + '<div><strong>Change</strong>: ' + escape(model.deltaText) + '</div>'
-            + '<div>' + escape(model.reason) + '</div>' : '')
-            + (presentation.tooltip.raw_values ? '<div><strong>Raw value</strong>: ' + escape(model.rawValue) + '</div>' : '')
-            + (presentation.tooltip.raw_values && model.comparisonEnabled ? '<div><strong>Raw previous</strong>: ' + escape(model.rawPrevious) + '</div>' : '') + '</div>');
-        },
-        args: [data, config, model]
+          return Editor.generateHtml(`<div style="${style}">${body}</div>`);
+        }
       })
     }
   };

@@ -1,5 +1,10 @@
 # Проверка источников данных
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](../tools_en.md) or [русский справочник](../tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 Эта последовательность собирает read-only evidence перед изменением дашборда, SQL или датасета.
 
 ## Статусы
@@ -22,3 +27,5 @@
 Производственные probes перечисляют столбцы явно и используют ограничение строк. Усечённый aggregate inventory не подтверждает отсутствие таблицы; для этого нужен точечный table discovery.
 
 Сохраняйте только очищенные агрегаты и схемы внутри active project root. Токены, headers и raw private rows в отчёты не входят.
+
+</details>

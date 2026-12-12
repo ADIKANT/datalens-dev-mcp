@@ -15,7 +15,8 @@ GENERIC_DEFAULTS: dict[str, Any] = {
     "labels": {"visible": True},
     "axes_gridlines": {"x_grid": False, "y_grid": False},
     "dashboard": {"hide_dash_title": True},
-    "selector": {"title_placement": "left", "show_title": True},
+    "selector": {"title_placement": "left", "show_title": True, "apply": False, "reset": False},
+    "geometry": {"preserve_manual": True},
 }
 
 
@@ -37,6 +38,7 @@ def get_authoring_defaults(
 
     recipe = list_recipes().get(family, {})
     values = normalize_presentation(recipe.get("visual_contract", {}))
+    values.setdefault("locale", "ru")
     values["technology"] = recipe.get("technology", "wizard")
     sources = ["generic"]
     technology_source = "generic"
@@ -76,6 +78,8 @@ def get_authoring_defaults(
         for section, keys in (("axes_gridlines", ("x_labels", "y_labels")),
                               ("labels", ("percent_precision", "small_percent", "stack_totals"))):
             unsupported = set(keys).intersection(values.get(section, {}))
+            if family == "kpi_sparkline" and section == "labels":
+                unsupported -= {"percent_precision", "small_percent"}
             if unsupported:
                 raise ValueError(f"presentation/{section}/{min(unsupported)}: supported by period_series; "
                                  "preserve other chart technologies and use their explicit custom path")
@@ -182,6 +186,8 @@ def _validate_presentation(value: Mapping[str, Any]) -> None:
     known = set(_registry()["base_visual_contract"]) | {"theme", "spacing", "technology", "dashboard"}
     for key in set(value) - known:
         raise ValueError(f"presentation/{key}: unsupported visual field; allowed keys: {', '.join(sorted(known))}")
+    if value.get("locale", "ru") not in ("ru", "en"):
+        raise ValueError("presentation/locale: expected ru or en")
     shapes = {
         "visible_title": {"owner", "visible", "text"},
         "hint": {"owner", "enabled", "text", "content"},
@@ -209,7 +215,8 @@ def _validate_presentation(value: Mapping[str, Any]) -> None:
     for key, field in (("visible_title", "visible"), ("hint", "enabled"), ("labels", "visible"),
                        ("axes_gridlines", "x_grid"), ("axes_gridlines", "y_grid"), ("dashboard", "hide_dash_title"),
                        ("tooltip", "hide_null"), ("tooltip", "hide_zero_multi"), ("legend", "hide_empty_series"),
-                       ("kpi", "sparkline"), ("tooltip", "raw_values")):
+                       ("kpi", "sparkline"), ("tooltip", "raw_values"), ("geometry", "preserve_manual"),
+                       ("selector", "apply"), ("selector", "reset"), ("selector", "show_title")):
         if field in value.get(key, {}) and type(value[key][field]) is not bool:
             raise ValueError(f"presentation/{key}/{field}: expected a boolean")
     for key, field in (("axes_gridlines", "x_labels"), ("axes_gridlines", "y_labels"),
@@ -219,6 +226,8 @@ def _validate_presentation(value: Mapping[str, Any]) -> None:
     precision = value.get("labels", {}).get("percent_precision")
     if precision is not None and (type(precision) is not int or not 0 <= precision <= 6):
         raise ValueError("presentation/labels/percent_precision: expected integer from 0 to 6")
+    if value.get("selector", {}).get("title_placement", "left") not in ("left", "top"):
+        raise ValueError("presentation/selector/title_placement: expected left or top")
     enabled = value.get("comparison", {}).get("enabled")
     if enabled is not None and type(enabled) is not bool:
         raise ValueError("presentation/comparison/enabled: expected boolean or null")

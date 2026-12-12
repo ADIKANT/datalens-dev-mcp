@@ -1,5 +1,10 @@
 # Защищённое применение изменений
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](./tools_en.md) or [русский справочник](./tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 > Архивная документация runtime до 1.0. Описанный manifest/task lifecycle не является текущим контрактом. Используйте [прямые операции](usage-flow.md) и установленный `tools/list`.
 
 **Русский** · [English](safe-apply_en.md) · [Сценарии](usage-flow.md) · [Безопасность](local-only-safety-model.md)
@@ -172,3 +177,5 @@ smoke результат изменения помечается `runtime_smoke_
 не поддерживается.
 
 Удаление легенды, фильтра, колонки, вкладки или виджета внутри объекта является update и проходит обычные проверки записи.
+
+</details>

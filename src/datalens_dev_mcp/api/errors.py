@@ -26,7 +26,7 @@ def safe_error_text(error: BaseException) -> str:
         return "Provider returned an HTML response; inspect the configured API endpoint and authentication."
     text = re.sub(r"(?i)bearer\s+[^\s,;\"']+", "Bearer <redacted>", text)
     text = re.sub(
-        r"(?i)(DATALENS_IAM_TOKEN|YC_IAM_TOKEN|Authorization|x-dl-org-id)\s*[:=]\s*[^\s,;]+",
+        r"(?i)(DATALENS_IAM_TOKEN|DATALENS_TOKEN|YC_IAM_TOKEN|private_key|privateKey|saToken|accessToken|lockToken|Authorization|x-dl-org-id)\s*[:=]\s*[^\s,;]+",
         r"\1=<redacted>",
         text,
     )
@@ -135,7 +135,10 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
     not_dispatched = (isinstance(error, (InputContractError, DataLensSafetyError, WritePreconditionError))
                       or getattr(error, "dispatch_state", None) == "not_dispatched")
     effect_possible = effect_possible and not not_dispatched
-    if isinstance(error, InputContractError):
+    if not_dispatched and isinstance(error, DataLensApiError) and error.stage in {"compatibility", "enterprise_auth"}:
+        code = error.remote_code or "unverified"
+        action = "Check the active connection, credential and selected API contract before continuing."
+    elif isinstance(error, InputContractError):
         code = "input_error"
         action = "Correct the stated input contract; the request was rejected before provider dispatch."
     elif isinstance(error, DataLensSafetyError):
@@ -163,13 +166,14 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
     elif isinstance(error, DataLensApiError):
         code = ("identity_mismatch" if error.remote_code == "ENTRY_TYPE_MISMATCH" else
                 {401: "authentication_failed", 403: "permission_denied", 404: "not_found",
-                 409: "revision_conflict", 412: "revision_conflict", 429: "rate_limited"}.get(status))
-        code = code or (error.remote_code if error.remote_code in {"identity_mismatch", "response_too_large", "invalid_json", "invalid_response", "read_budget_exhausted", "operation_cancelled", "operation_budget_exhausted", "incomplete_relations"}
+                 409: "revision_conflict", 412: "revision_conflict", 423: "object_locked", 429: "rate_limited"}.get(status))
+        code = code or (error.remote_code if error.remote_code in {"identity_mismatch", "response_too_large", "data_limit_exceeded", "source_error", "invalid_json", "invalid_response", "read_budget_exhausted", "operation_cancelled", "operation_budget_exhausted", "incomplete_relations"}
                         else "provider_rejected" if is_confirmed_rejection(error) else "provider_error")
         action = {
             "authentication_failed": "The API rejected the credential. Use dl_auth_check and the configured authentication recovery; verify API access before resuming the original read.",
             "permission_denied": "The API denied this scope. Check access to the exact target; a 403 alone does not require login or credential refresh.",
-            "not_found": "Check the exact object type, ID and branch before continuing.",
+            "not_found": "Check the exact object, branch and visibility. A 404 alone does not prove absence.",
+            "object_locked": "Read the latest revision and wait for the owning editor. Do not release another user's lock.",
             "revision_conflict": "Read the current full target, preserve manual changes, then recompute the patch.",
             "provider_rejected": "Correct the rejected request using its reference contract before a new attempt.",
             "rate_limited": (
@@ -182,6 +186,8 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
                 "Do not stack retry loops or automatically replay a write; inspect its operation receipt and effect outcome."
             ),
             "provider_error": "Retry the scoped read when the provider is available.",
+            "data_limit_exceeded": "Narrow the query or use supported chart pagination. The response is not an empty table.",
+            "source_error": "Inspect the affected source, connection access and selected revision before interpreting values.",
             "response_too_large": "Use a smaller page or bounded query. For a required full object, configure a reviewed larger response limit; no truncated state is usable for writes.",
             "invalid_json": "Check the selected API endpoint and response contract; no response body is echoed.",
             "invalid_response": "Check the exact endpoint response contract; incomplete state cannot prove absence.",

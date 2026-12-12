@@ -40,9 +40,17 @@ def default_recipe_artifact_dir(recipe_id: str) -> Path:
     return Path(tempfile.mkdtemp(prefix=f"{safe_name}-", dir=root))
 
 
+def _check_scope(document: dict[str, Any]) -> dict[str, Any]:
+    from datalens_dev_mcp.config import DataLensConfig
+
+    if "provider_scope" in document and document["provider_scope"] != DataLensConfig.from_env().scope_id():
+        raise ValueError("scope_mismatch: reopen the original installation and account for this draft")
+    return document
+
+
 def resolve_artifact(value: dict[str, Any]) -> dict[str, Any]:
     if "artifact_path" not in value:
-        return deepcopy(value)
+        return _check_scope(deepcopy(value))
     if set(value) - {"artifact_path", "artifact_sha256", "client_ref", "depends_on"}:
         raise ValueError("artifact references allow only artifact_path, artifact_sha256, client_ref and depends_on")
     raw = value["artifact_path"]
@@ -57,6 +65,7 @@ def resolve_artifact(value: dict[str, Any]) -> dict[str, Any]:
     document = json.loads(content.decode("utf-8"))
     if not isinstance(document, dict) or "artifact_path" in document:
         raise ValueError("artifact must contain one concrete JSON object, not another reference")
+    _check_scope(document)
     for key in ("client_ref", "depends_on"):
         if key in value:
             document[key] = deepcopy(value[key])

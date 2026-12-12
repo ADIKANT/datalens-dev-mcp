@@ -1,38 +1,227 @@
+"""Versioned, read-only access to the packaged provider contracts."""
 from __future__ import annotations
 
 import json
+from copy import deepcopy
+from functools import lru_cache
 from importlib.resources import files
 from typing import Any
 
+from jsonschema import Draft202012Validator, validators
+
+from datalens_dev_mcp.api.contracts import REF, dependencies, digest
+from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError
+from datalens_dev_mcp.api.policy import policy
+
+JSON = dict[str, Any]
+
+
+def _provider_pattern(validator, pattern, instance, schema):
+    # The two metric comparison color definitions carry a JavaScript /i
+    # suffix. Keep the spec intact and adapt this exact pattern at validation.
+    if pattern == r"^#(?:[\da-f]{3}|[\da-f]{6})$/i":
+        pattern = r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\Z"
+    yield from Draft202012Validator.VALIDATORS["pattern"](validator, pattern, instance, schema)
+
+
+@lru_cache(maxsize=4)
+def _resource(name: str) -> JSON:
+    return json.loads(files("datalens_dev_mcp.schemas").joinpath(name).read_text(encoding="utf-8"))
+
+
+def resolve(schema: JSON, definitions: JSON) -> JSON:
+    if "$ref" in schema:
+        return definitions[schema["$ref"][len(REF):]]
+    return schema
+
+
+def _provider_fields(validator, allowed, instance, schema):
+    # Some generated wrappers have properties:{} and forbid *all* keys,
+    # including the discriminator. Field closure belongs to each subtype.
+    if allowed is False and not schema.get("properties") and schema.get("oneOf") and schema.get("discriminator"):
+        return
+    yield from Draft202012Validator.VALIDATORS["additionalProperties"](validator, allowed, instance, schema)
+
+
+ProviderValidator = validators.extend(Draft202012Validator, {
+    "pattern": _provider_pattern, "additionalProperties": _provider_fields,
+})
+
+
+def request_fields(schema: JSON, definitions: JSON, depth: int = 0) -> set[str]:
+    """Top-level keys only. Provider property bags below this boundary stay open."""
+    if depth > 16:
+        return set()
+    root = resolve(schema, definitions)
+    keys = set(root.get("properties", {}))
+    for kind in ("oneOf", "anyOf", "allOf"):
+        for part in root.get(kind, []):
+            keys.update(request_fields(part, definitions, depth + 1))
+    return keys
+
+
+def example(schema: JSON, definitions: JSON, depth: int = 0, *, variant: int = 0) -> Any:
+    """Build a minimal synthetic wire shape without using provider examples or object data."""
+    if depth > 32:
+        raise ValueError("Recursive required schema")
+    root = resolve(schema, definitions)
+
+    def child(part: JSON) -> Any:
+        return example(part, definitions, depth + 1)
+
+    if "const" in root:
+        return root["const"]
+    if root.get("enum"):
+        return root["enum"][0]
+    for keyword in ("oneOf", "anyOf"):
+        if branches := root.get(keyword):
+            branch = branches[variant]
+            value = child(branch)
+            discriminator = root.get("discriminator", {})
+            if isinstance(value, dict) and discriminator:
+                field = discriminator["propertyName"]
+                field_schema = resolve(branch, definitions).get("properties", {}).get(field, {})
+                if "const" in field_schema:
+                    value.setdefault(field, field_schema["const"])
+                for name, ref in discriminator.get("mapping", {}).items():
+                    if branch.get("$ref") == ref:
+                        value.setdefault(field, name)
+                        break
+            return value
+    if root.get("allOf"):
+        parts = [child(sub) for sub in root["allOf"]]
+        if all(isinstance(part, dict) for part in parts):
+            return {key: val for part in parts for key, val in part.items()}
+        return parts[0]
+    kind = root.get("type")
+    if isinstance(kind, list):
+        kind = next((name for name in kind if name != "null"), "null")
+    if kind == "object" or "properties" in root:
+        properties = root.get("properties", {})
+        keys = list(root.get("required", []))
+        if set(properties) == {"key", "name", "workbookId"}:
+            keys = ["name", "workbookId"]
+        return {key: child(properties.get(key, {})) for key in keys}
+    if kind == "array":
+        if root.get("prefixItems"):
+            return [child(item) for item in root["prefixItems"]]
+        count = max(root.get("minItems", 0), min(root.get("maxItems", 1), 1))
+        return [child(root.get("items", {})) for _ in range(count)]
+    if kind in ("integer", "number"):
+        return max(root.get("minimum", -1), root.get("exclusiveMinimum", -1) + 1,
+                   min(1, root.get("maximum", 1), root.get("exclusiveMaximum", 2) - 1))
+    if kind == "boolean":
+        return False
+    if kind == "string":
+        size = root.get("minLength", 0)
+        for base in ("synthetic", "1", "#ABC", 'name="synthetic"'):
+            value = base.ljust(size, base[-1])[:root.get("maxLength")]
+            if ProviderValidator(root).is_valid(value):
+                return value
+        raise ValueError("Missing synthetic string fixture")
+    return None
+
 
 class OperationRegistry:
-    def __init__(self, operations: list[dict[str, Any]]) -> None:
-        self._operations = {str(item["method"]): dict(item) for item in operations}
+    def __init__(self, operations: list[JSON], *, schemas: JSON | None = None, metadata: JSON | None = None) -> None:
+        self._operations = {item["method"]: {**item, **policy(item)} for item in operations}
+        self.schemas = schemas or {}
+        self.metadata = metadata or {}
+        if self.metadata.get("installation_verified"):
+            for item in self._operations.values():
+                item["installation_available"] = True
+        for item in self._operations.values():
+            if item.get("tested_digest") == item.get("schema_digest") and item.get("tested_digest"):
+                item.update(verification_status="contract_tested", contract_tested=True)
 
     @classmethod
-    def load(cls) -> OperationRegistry:
-        resource = files("datalens_dev_mcp.schemas").joinpath("supported-operations.json")
-        return cls(json.loads(resource.read_text(encoding="utf-8"))["operations"])
+    @lru_cache(maxsize=4)
+    def load(cls, installation: str = "yacloud", api_version: str = "3") -> OperationRegistry:
+        if installation not in {"yacloud", "enterprise"}:
+            raise ValueError("Unknown installation")
+        if str(api_version) == "2":
+            archive = _resource(f"{installation}-v2.json")
+            current = _resource(f"{installation}-schemas.json")["schemas"]
+            shared = {k: current[k] for k, checksum in archive["shared"].items()
+                      if k in current and digest(current[k]) == checksum}
+            if len(shared) != len(archive["shared"]):
+                raise ValueError("Legacy schema drift. Rebuild the pinned legacy catalog")
+            return cls(archive["operations"], schemas={**shared, **archive["schemas"]}, metadata=archive["metadata"])
+        index = _resource("supported-operations.json")
+        metadata = index["editions"][installation]
+        if str(api_version) != metadata["api_version"]:
+            raise ValueError("unsupported_version: no bundled contract for this API version")
+        rows = [row for row in index["operations"] if row["installation"] == installation]
+        return cls(rows, schemas=_resource(f"{installation}-schemas.json")["schemas"], metadata=metadata)
 
-    def get(self, method: str) -> dict[str, Any]:
+    def get(self, method: str) -> JSON:
         try:
-            result = dict(self._operations[method])
-            result.setdefault("contract_kind", "operation_metadata")
-            # Provider authorization markers do not describe effects or async
-            # completion. Keep unknown/unmarked scopes explicit.
-            result.setdefault("authorization_scope", None)
-            result.setdefault("completion", "response" if result.get("effect") == "read" else "readback_required")
-            return result
+            return deepcopy(self._operations[method])
         except KeyError as exc:
             raise KeyError(f"unsupported documented DataLens method: {method}") from exc
 
-    def list(self) -> list[dict[str, Any]]:
-        return [dict(item) for item in self._operations.values()]
+    def list(self) -> list[JSON]:
+        return [deepcopy(item) for item in self._operations.values()]
+
+    def catalog(self) -> JSON:
+        return {"api_version": self.metadata["api_version"], "operations": self._operations, "schemas": self.schemas}
+
+    def schema(self, method: str, *, detail: bool = False, section: str = "both") -> JSON:
+        row = self.get(method)
+        roots = []
+        for part in ("request", "response"):
+            key = f"{part}_schema"
+            schema = row.pop(key)
+            if section not in {part, "both"}:
+                continue
+            shape = resolve(schema, self.schemas)
+            roots.append(schema)
+            if part == "request":
+                row["required"] = list(shape.get("required", []))
+                for base in shape.get("allOf", []):
+                    row["required"].extend(resolve(base, self.schemas).get("required", []))
+                row["example"] = row.get("example") or example(schema, self.schemas)
+            if detail:
+                row[key] = schema
+            else:
+                row[key] = {k: v for k, v in schema.items() if k in {"$ref", "type"}}
+                row[key]["fields"] = sorted(request_fields(shape, self.schemas))
+                row[key]["variants"] = len(shape.get("oneOf", shape.get("anyOf", [])))
+        if detail:
+            row["components"] = {"schemas": deepcopy(dependencies(roots, self.schemas))}
+        return row
+
+    def validate(self, method: str, value: Any, *, response: bool = False) -> None:
+        op = self._operations[method]
+        schema = op["response_schema" if response else "request_schema"]
+        root = resolve(schema, self.schemas)
+        if not response:
+            if not isinstance(value, dict) or set(value) - request_fields(root, self.schemas):
+                raise InputContractError(f"{method}: unsupported request field")
+            if method == "createConnection":
+                allowed = root.get("discriminator", {}).get("mapping")
+                if allowed and (not isinstance(value.get("type"), str) or value["type"] not in allowed):
+                    raise InputContractError("Unsupported connection type in this edition")
+        elif not root and not isinstance(value, dict):
+            if value is None and method in {"updateConnection", "deleteConnection", "deleteDataset"}:
+                return
+            raise DataLensApiError(f"{method}: expected object result", method=method,
+                                   remote_code="invalid_response", response_received=True, stage="response_validation")
+        validator = ProviderValidator({"components": {"schemas": self.schemas}, "allOf": [schema]})
+        error = next(validator.iter_errors(value), None)
+        if error is None:
+            return
+        location = "/".join(str(i) for i in error.absolute_path)
+        if response:
+            raise DataLensApiError(f"{method}: response contract mismatch at /{location} ({error.validator})",
+                                   method=method, remote_code="invalid_response", response_received=True,
+                                   stage="response_validation")
+        raise InputContractError(f"{method}: request contract mismatch at /{location} ({error.validator})")
 
 
-def get_method_schema(method: str) -> dict[str, Any]:
-    return OperationRegistry.load().get(method)
+def get_method_schema(method: str, installation: str = "yacloud") -> JSON:
+    return OperationRegistry.load(installation).get(method)
 
 
-def list_methods() -> list[dict[str, Any]]:
-    return OperationRegistry.load().list()
+def list_methods(installation: str = "yacloud") -> list[JSON]:
+    return OperationRegistry.load(installation).list()

@@ -1,5 +1,10 @@
 # Жизненный цикл объектов DataLens
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](../tools_en.md) or [русский справочник](../tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 [Инструменты](../tools.md) · [Safe Apply](../safe-apply.md) · [API Reference](https://yandex.cloud/ru/docs/datalens/openapi-ref/)
 
 ## Чтение
@@ -45,3 +50,5 @@ GUID полей сохраняются. Изменение GUID должно б�
 `retire_legacy_objects` требует отдельного `confirm_delete=true` для
 неизменившегося плана с точными ID и связями. Удаление элемента внутри объекта
 выполняется как update. Перемещение и изменение прав доступа не поддерживаются.
+
+</details>

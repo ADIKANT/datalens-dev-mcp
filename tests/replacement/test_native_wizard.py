@@ -1,0 +1,177 @@
+"""Wire-level checks of SDK-backed creation without a DataLens connection."""
+
+from copy import deepcopy
+
+import pytest
+from datalens_sdk import DataLensClientEnterprise, DataLensClientYC, Dataset, EntryLocation
+from test_l04_dataset_wizard import FIELDS
+from test_validate_drafts import VALID_WIZARD
+
+from datalens_dev_mcp.authoring.validation import validate_drafts
+
+DATE = {"guid": "date-guid", "datasetId": "synthetic-dataset"}
+REVENUE = {"guid": "revenue-guid", "datasetId": DATE["datasetId"]}
+SECOND = {"guid": "orders-guid", "datasetId": DATE["datasetId"]}
+
+
+def draft(kind, **settings):
+    roles = {"x": [DATE["guid"]], "y": [REVENUE["guid"]]}
+    if kind == "indicator":
+        roles = {"measures": [REVENUE["guid"]]}
+    if kind in ("bar", "bar_100p"):
+        roles = {"x": [REVENUE["guid"]], "y": [DATE["guid"]]}
+    spec = {"dataset_id": DATE["datasetId"], "visualization": kind, "roles": roles, **settings}
+    return {**deepcopy(VALID_WIZARD), "wizard": spec, "dataset_fields": deepcopy(FIELDS)}
+
+
+def visual(kind, installation="yacloud", **settings):
+    from datalens_dev_mcp.wizard.authoring import prepare_wizard_create
+
+    obj = draft(kind, **settings)
+    client_type = DataLensClientEnterprise if installation == "enterprise" else DataLensClientYC
+    client = client_type(http_client=object())
+    dataset = Dataset(id=DATE["datasetId"], result_schema=tuple(obj["dataset_fields"]))
+    _, payload = prepare_wizard_create(client, dataset, obj["wizard"], name=obj["name"],
+                                       location=EntryLocation.workbook("synthetic"))
+    assert "entryId" not in payload and payload["name"] == obj["name"]
+    return payload["data"]["visualization"]
+
+
+def test_static_enterprise_validation_does_not_require_auth_or_swagger():
+    result = validate_drafts([draft("line")], installation="enterprise")
+    assert result["ok"], result
+
+
+def test_comparison_uses_exact_fields_and_semantic_colors():
+    opts = {"items": [SECOND], "settings": {
+        "dateField": DATE, "period": "days", "days": 7, "position": "bottom",
+        "comparisonType": "rolling", "valueMode": "absolute", "labelMode": "text",
+        "labelText": "Неделя", "arrow": True,
+    }}
+    obj = draft("indicator", metricComparison=opts, direction="lower_is_better")
+    assert validate_drafts([obj], installation="yacloud")["ok"]
+    result = visual("indicator", metricComparison=opts, direction="lower_is_better")
+    assert result["type"] == "metric" and result["measures"]["items"] == [
+        {**REVENUE, "formatting": {"showRankDelimiter": True}}]
+    settings = result["metricComparison"]["settings"]
+    assert settings["dateField"] == DATE and settings["days"] == 7 and not settings["background"]
+    assert settings["positiveColor"] == {"type": "negative"}
+    assert settings["negativeColor"] == {"type": "positive"}
+    assert result["metricComparison"]["items"] == [SECOND]
+    assert "background" not in opts["settings"]
+
+
+@pytest.mark.parametrize("settings", [
+    {"period": "days", "days": 0}, {"period": "week", "days": 7},
+    {"dateField": SECOND, "period": "week"}, {"position": "far"},
+    {"dateField": {**DATE, "datasetId": "other"}}, {"labelMode": "text"},
+    {"positiveColor": {"type": "custom", "color": "red"}}, {"period": "hour"}, {"typo": True},
+])
+def test_invalid_comparison(settings):
+    obj = draft("indicator", metricComparison={"settings": settings, "items": [SECOND]})
+    result = validate_drafts([obj])
+    assert not result["ok"] and "metricComparison" in str(result["items"][0]["errors"])
+
+
+def test_comparison_cannot_use_ungrouped_dimension_or_unsupported_edition():
+    obj = draft("indicator", metricComparison={"items": [DATE]})
+    assert not validate_drafts([obj])["ok"]
+    obj = draft("indicator", metricComparison={"items": [SECOND]})
+    result = validate_drafts([obj], installation="enterprise")
+    assert not result["ok"] and "native_feature_unavailable" in str(result)
+
+
+def test_line_legend_and_settings():
+    spec = {"lineWidth": 3, "interpolation": "step", "linejoin": "round", "linecap": "butt"}
+    result = visual("line", line_settings=spec, legendPosition="top")
+    assert result["shapes"]["settings"] == spec
+    assert result["chartSettings"]["legendPosition"] == "top"
+    assert result["chartSettings"]["legendMode"] == "hide"
+    assert visual("line")["shapes"]["settings"]["interpolation"] == "linear"
+    assert "interpolation" not in visual("line", "enterprise")["shapes"]["settings"]
+    assert visual("line", "enterprise", legendPosition="left")["chartSettings"]["legendPosition"] == "left"
+
+
+def test_native_totals_and_overlap():
+    overlap = {"enabled": True, "width": 67, "opacity": 20}
+    horizontal = {"x": ["revenue-guid", "orders-guid"], "y": ["date-guid"]}
+    result = visual("bar", roles=horizontal, bar_overlap=overlap, legend_position="right")
+    assert result["chartSettings"]["barSettings"]["overlap"] == overlap
+    assert result["chartSettings"]["legendPosition"] == "right"
+    assert result["labels"]["items"] and result["labels"]["items"][0]["guid"] == REVENUE["guid"]
+    assert visual("column", stack_totals="on")["labels"]["settings"]["totals"] == "on"
+    for bad in ({"width": 101}, {"enabled": 1}, {"opacity": 0}, {"unexpected": False}):
+        assert not validate_drafts([draft("bar", bar_overlap=bad)])["ok"]
+    assert not validate_drafts([draft("column_100p", stack_totals="on")])["ok"]
+
+
+@pytest.mark.parametrize("color", ["#efC", "#aaBBcc", "#000", "#abcd", "#a!b", "red"])
+def test_custom_metric_color_is_checked_as_hex(color):
+    opts = {"items": [SECOND], "settings": {"negativeColor": {"type": "custom", "color": color}}}
+    result = validate_drafts([draft("indicator", metricComparison=opts)])
+    assert result["ok"] is (color in {"#efC", "#aaBBcc", "#000"})
+
+
+def test_native_combination_preserves_layer_axes_and_settings():
+    result = visual("combined_chart", roles={"x": [DATE["guid"]]}, layers=[
+        {"type": "column", "y": REVENUE["guid"], "stack_totals": "on"},
+        {"type": "line", "y2": SECOND["guid"], "line_settings": {"interpolation": "step"}},
+    ])
+    left, right = result["layers"]
+    assert left["labels"]["settings"]["totals"] == "on"
+    assert right["shapes"]["settings"]["interpolation"] == "step"
+    assert right["y2"]["items"][0]["guid"] == SECOND["guid"]
+
+
+def test_native_gradient_and_percent_precision():
+    result = visual("line", gradient={"minimum": 0, "maximum": 1, "palette": "blue"},
+                    formats={REVENUE["guid"]: {"format": "percent"}})
+    colors = result["colors"]
+    assert colors["items"][0]["title"] == "Measure Values"
+    assert colors["settings"]["colorMode"] == "gradient"
+    assert colors["settings"]["rightThreshold"] == "1"
+    assert result["y"]["items"][0]["formatting"] == {
+        "precision": 0, "format": "percent", "showRankDelimiter": True}
+    pct = visual("line", presentation={"labels": {"unit": "%"}})["y"]["items"][0]["formatting"]
+    assert pct["postfix"] == "%" and "format" not in pct
+    assert not validate_drafts([draft("line", gradient={"minimum": 10, "maximum": 1})])["ok"]
+
+
+@pytest.mark.parametrize("kind", ["area", "area_100p", "column_100p", "bar_100p"])
+def test_normalized_labels_without_stack_totals(kind):
+    result = visual(kind)
+    assert result["labels"]["items"][0]["guid"] == REVENUE["guid"]
+    assert "totals" not in result["labels"].get("settings", {})
+
+
+def test_table_pagination_and_measure_filters():
+    for n, expected in [(12, False), (5000, True)]:
+        result = visual("flat_table", roles={"columns": [DATE["guid"], REVENUE["guid"]]},
+                        row_count=n, filters=[{"field_guid": DATE["guid"], "operation": "EQ",
+                                               "values": ["2025-05-01"]}])
+        assert result["chartSettings"]["pagination"] == ("on" if expected else "off")
+
+
+def test_unrelated_patch_preserves_legacy_and_unrecognized_fields():
+    from datalens_dev_mcp.api.schemas import OperationRegistry
+    from datalens_dev_mcp.wizard.native import validate_native_change
+
+    current = {"data": {"visualization": {"type": "line", "future": {"keep": True},
+                "shapes": {"settings": {"commonLineSettings": {"lineWidth": 2}}}}}}
+    target = deepcopy(current)
+    target["data"]["visualization"]["chartSettings"] = {"legendPosition": "bottom"}
+    validate_native_change(current, target, OperationRegistry.load("enterprise"))
+    assert target["data"]["visualization"]["shapes"] == current["data"]["visualization"]["shapes"]
+    assert target["data"]["visualization"]["future"]["keep"]
+    target["data"]["visualization"]["shapes"]["settings"]["interpolation"] = "step"
+    with pytest.raises(ValueError):
+        validate_native_change(current, target, OperationRegistry.load("enterprise"))
+    validate_native_change(current, target, OperationRegistry.load())
+
+
+def test_offline_dashboard_can_be_validated_for_enterprise():
+    obj = {"object_type": "dashboard", "client_ref": "dashboard", "name": "Synthetic",
+           "dashboard": {"tabs": [{"title": "Overview", "items": [
+               {"kind": "chart", "item_id": "c1", "title": "Weekly", "chart_id": "synthetic", "at": [0, 0, 12, 4]}]}]}}
+    result = validate_drafts([obj], installation="enterprise")
+    assert result["ok"], result

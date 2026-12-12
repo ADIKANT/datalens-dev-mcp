@@ -1,5 +1,10 @@
 # DataLens Dev MCP: runtime incident hardening addendum
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](./tools_en.md) or [русский справочник](./tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 **Date:** 2026-08-27  
 **Purpose:** extend the public autonomy hardening goal with public-safe defects reproduced from real MCP sessions.  
 **Execution:** complete these work packages after WP-09 and before freezing the final acceptance candidate.
@@ -245,3 +250,5 @@ python3 scripts/run_offline_acceptance.py
 - no private workbook names, object IDs, local paths, or raw rows in public artifacts;
 - no claim that fallback evidence is live typed data;
 - no browser automation for data proof.
+
+</details>

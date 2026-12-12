@@ -1,0 +1,141 @@
+"""Typed selectors are compiled by the same path for validation and transport."""
+import json
+from copy import deepcopy
+
+import pytest
+
+from datalens_dev_mcp.api.schemas import OperationRegistry
+from datalens_dev_mcp.api.sdk_adapter import prepare_dashboard_wire
+from datalens_dev_mcp.authoring.validation import validate_drafts
+
+
+def example(*members):
+    return {"object_type": "dashboard", "name": "Controls", "client_ref": "overview", "dashboard": {
+        "description": "Operational controls",
+        "tabs": [{"title": "Overview", "items": [{
+            "kind": "selector_group", "item_id": "controls", "at": [0, 0, 36], "reset_button": True,
+            "members": [dict({"item_id": f"item{i}", "param_name": f"filter{i}", "title": f"Filter {i}"},
+                             **spec) for i, spec in enumerate(members)]
+        }]}]}}
+
+
+def compiled(draft, edition):
+    wire = json.loads(prepare_dashboard_wire(draft, {"workbook_id": "synthetic"}, installation=edition))
+    OperationRegistry.load(edition).validate("createDashboard", wire)
+    entry = wire["entry"]
+    assert entry["annotation"]["description"] == "Operational controls"
+    assert "schemeVersion" not in entry
+    return entry["data"]["tabs"][0]["items"][0]["data"]
+
+
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+@pytest.mark.parametrize("state", [True, False, "true", "false"])
+def test_switch_uses_native_string_and_placement(edition, state):
+    draft = example({"element": "switch", "default_value": state, "hint": "Compare against last week"})
+    data = compiled(draft, edition)
+    member = data["group"][0]
+    assert data["buttonReset"] and not data["buttonApply"]
+    assert member["source"]["elementType"] == "switch"
+    assert member["source"]["defaultValue"] == member["defaults"]["filter0"] == str(state).lower()
+    assert member["source"]["showHint"] and member["source"]["titlePlacement"] == "left"
+    assert member["placementMode"] == "%"
+    assert validate_drafts([draft], installation=edition)["ok"]
+
+
+@pytest.mark.parametrize("state", [None, "0", "yes", 1, [], "True"])
+def test_switch_rejects_non_binary_default(state):
+    assert not validate_drafts([example({"element": "switch", "default_value": state})])["ok"]
+
+
+def test_switch_fallback_is_reported_and_compiled():
+    reg = deepcopy(OperationRegistry.load("enterprise"))
+    definition = reg.schemas["DashControlElementV2"]
+    union = "oneOf" if "oneOf" in definition else "anyOf"
+    definition[union] = [x for x in definition[union] if "switch" not in str(x)]
+    draft = example({"element": "switch", "default_value": False})
+    result = validate_drafts([draft], installation="enterprise", registry=reg)
+    assert result["ok"], result
+    assert "native_feature_unavailable" in {warning["code"] for warning in result["warnings"]}
+    raw = json.loads(prepare_dashboard_wire(draft, {"workbook_id": "synthetic"}, installation="enterprise", registry=reg))
+    reg.validate("createDashboard", raw)
+    assert raw["entry"]["data"]["tabs"][0]["items"][0]["data"]["group"][0]["source"]["elementType"] == "checkbox"
+
+
+def test_manual_date_only_retains_supported_type():
+    draft = example({"element": "date", "field_type": "date", "default_value": "2026-12-01"})
+    group = compiled(draft, "yacloud")["group"]
+    assert group[0]["source"]["fieldType"] == "date"
+    assert not validate_drafts([example({"element": "input", "field_type": "date"})])["ok"]
+
+
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_global_selectors_are_not_lost_when_placed_outside_items(edition):
+    draft = example({"element": "switch", "default_value": True, "width_percent": 37},
+                    {"element": "input", "width_percent": 30}, {"element": "input", "width_percent": 27})
+    draft["dashboard"]["tabs"][0]["items"][0]["show_on_tabs"] = "all"
+    tab = json.loads(prepare_dashboard_wire(draft, {"workbook_id": "synthetic"},
+                                          installation=edition))["entry"]["data"]["tabs"][0]
+    assert not tab["items"]
+    controls = tab["globalItems"][0]["data"]
+    assert controls["group"][0]["source"]["elementType"] == "switch"
+    assert [m["width"] for m in controls["group"]] == ["37", "30", "27"]
+
+
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_themed_groups_and_charts_limit_cross_filter_to_the_requested_target(edition):
+    theme = {"light": "#ffffff", "dark": "#222222"}
+    draft = example({"element": "input"})
+    spec = draft["dashboard"]
+    spec["settings"] = {"global_params": {"period": ["p"]}, "background": theme, "load_priority": "selectors",
+                        "max_concurrent_requests": 4, "autoupdate_interval": 300}
+    tab = spec["tabs"][0]
+    tab.update(aliases=[["field-guid", "filter0"]], fixed_header_collapsed_default=True)
+    tab["items"] += [
+        {"kind": "title", "title": "Overview", "item_id": "headline", "at": [0, 2, 24, 2],
+         "text_color": {"light": "#222222", "dark": "#ffffff"}, "background": theme, "pinned": "fixed"},
+        {"kind": "chart_group", "item_id": "show", "at": [0, 4, 24, 12], "background": theme, "charts": [
+            {"chart_id": "trend", "title": "Trend", "main": True, "hint": "Per day", "filter_targets": ["detail"]},
+            {"chart_id": "raw", "title": "Values", "hint": "Value per group"}]},
+        {"kind": "chart", "item_id": "detail", "at": [24, 4, 12, 12], "chart_id": "detail",
+         "title": "Detail", "hint": "Selected rows"},
+        {"kind": "chart", "item_id": "other", "at": [0, 16, 36, 8], "chart_id": "other",
+         "title": "Independent", "hint": "All rows", "border_radius": 6},
+    ]
+    wire = json.loads(prepare_dashboard_wire(draft, {"workbook_id": "synthetic"}, installation=edition))
+    OperationRegistry.load(edition).validate("createDashboard", wire)
+    data = wire["entry"]["data"]
+    assert data["settings"]["globalParams"] == {"period": ["p"]}
+    assert data["settings"]["backgroundSettings"]["color"] == theme
+    tab = data["tabs"][0]
+    assert tab["settings"]["fixedHeaderCollapsedDefault"] is True
+    assert tab["items"][1]["data"]["textSettings"]["color"]["light"] == "#222222"
+    assert tab["items"][2]["data"]["backgroundSettings"]["color"] == theme
+    first, second = tab["items"][2]["data"]["tabs"]
+    assert first["enableActionParams"] and not second.get("enableActionParams", False)
+    excluded = {row["from"] for row in tab["connections"] if row["kind"] == "ignore" and row["to"] == first["id"]}
+    assert tab["items"][4]["data"]["tabs"][0]["id"] in excluded
+    assert tab["items"][3]["data"]["tabs"][0]["id"] not in excluded
+    assert "item0" in excluded
+    assert "filter_targets" not in str(wire)
+    assert validate_drafts([draft], installation=edition)["ok"]
+    spec["tabs"][0]["items"][3]["filter_targets"] = ["show"]
+    assert "cycle" in str(validate_drafts([draft], installation=edition)).lower()
+
+
+def test_inner_tab_patch_keeps_neighbors_and_requires_one_default():
+    from datalens_dev_mcp.api.errors import InputContractError
+    from datalens_dev_mcp.dashboard.composition import apply_dashboard_patch
+
+    tabs = [{"id": "a", "chartId": "one", "title": "A", "params": {}, "isDefault": True, "future": [1]},
+            {"id": "b", "chartId": "two", "title": "B", "params": {}, "isDefault": False}]
+    before = {"entry": {"data": {"tabs": [{"id": "page", "items": [
+        {"type": "widget", "id": "widget", "data": {"tabs": deepcopy(tabs)}}]}]}}}
+    edits = [{"id": "b", "patch": {"hint": "Sum by day", "enableHint": True}}]
+    delta = {"tabs": [{"id": "page", "items": {"update": [{"id": "widget", "charts": {"update": edits}}]}}]}
+    after, _ = apply_dashboard_patch(before, delta)
+    changed = after["entry"]["data"]["tabs"][0]["items"][0]["data"]["tabs"]
+    assert changed[0] == tabs[0] and changed[1]["hint"] == "Sum by day"
+    assert before["entry"]["data"]["tabs"][0]["items"][0]["data"]["tabs"] == tabs
+    edits[0]["patch"]["isDefault"] = True
+    with pytest.raises(InputContractError):
+        apply_dashboard_patch(before, delta)

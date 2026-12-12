@@ -41,7 +41,7 @@ def test_native_table_recipe_produces_executable_typed_draft(tmp_path):
     assert visual["type"] == "flatTable"
     assert visual["columns"]["items"] == [
         {"guid": "date-guid", "datasetId": "synthetic-dataset", "fakeTitle": "Date"},
-        {"guid": "revenue-guid", "datasetId": "synthetic-dataset"},
+        {"guid": "revenue-guid", "datasetId": "synthetic-dataset", "formatting": {"showRankDelimiter": True}},
     ]
     settings = visual["chartSettings"]
     assert settings["pagination"] == "on"

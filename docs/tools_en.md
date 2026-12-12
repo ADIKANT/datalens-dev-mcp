@@ -1,24 +1,29 @@
-# MCP tools 1.0
+# MCP tools
 
 [Русский](tools.md) · **English** · [Documentation](README_en.md)
 
-The installed backend exposes a closed surface of 26 direct tools. `tools/list` returns the exact JSON Schema for every call; the server accepts no arbitrary prompt, Python, or RPC method.
+Read the installed `tools/list` for each tool's input schema and required fields. Provider contracts are separate. Arbitrary RPC execution is unavailable.
 
-| Group | Tools |
-|---|---|
-| Runtime and auth | `dl_server_info`, `dl_auth_check`, `dl_auth_refresh`, `dl_method_schema` |
-| Scoped reads | `dl_workbooks_list`, `dl_workbook_entries`, `dl_object_get`, `dl_object_relations`, `dl_object_revisions`, `dl_dashboard_snapshot` |
-| Dataset | `dl_dataset_validate`, `dl_dataset_preview` |
-| Authoring | `dl_authoring_defaults`, `dl_compile_recipe`, `dl_editor_validate`, `dl_object_diff` |
-| Object lifecycle | `dl_object_create`, `dl_object_update`, `dl_object_publish`, `dl_operation_get`, `dl_operation_reconcile` |
-| Maintenance | `dl_backup_export`, `dl_cleanup_preview`, `dl_cleanup_apply`, `dl_admin_inventory`, `dl_admin_assign_licenses` |
+| Task | Tools | Evidence |
+|---|---|---|
+| Active connection | `dl_server_info`, `dl_auth_check`, `dl_auth_refresh` | Running version, credential mode and API access |
+| Feature discovery | `dl_capabilities`, `dl_method_schema` | Edition, version, request and response schemas, implementation and installation availability |
+| Inventory | `dl_workbooks_list`, `dl_workbook_entries` | Page completeness and continuation in the same scope |
+| Object state | `dl_object_get`, `dl_object_revisions`, `dl_object_relations`, `dl_dashboard_snapshot` | Full revision, direction of relations and continuation |
+| Datasets | `dl_dataset_validate`, `dl_dataset_preview` | Field GUIDs, selected revision, stable order and extract freshness |
+| Chart data and images | `dl_chart_data`, `dl_screenshot` | All tables, rawData, completeness and display settings. S3 requires upload authorization |
+| Dashboard state | `dl_entry_state_get`, `dl_entry_state_create` | Hash and entry identity. Create only for a requested state |
+| Preparation | `dl_authoring_defaults`, `dl_compile_recipe`, `dl_editor_validate`, `dl_object_diff` | Local defaults, structure, scoped advice and a diff against a fresh read |
+| Save and release | `dl_object_create`, `dl_object_update`, `dl_object_publish` | Saved readback and separate publication from the verified revision |
+| Unknown outcome | `dl_operation_get`, `dl_operation_reconcile` | Receipt and observed state without replay |
+| Backup and deletion | `dl_backup_export`, `dl_cleanup_preview`, `dl_cleanup_apply` | Snapshot coverage, dependencies, exact confirmation and preservation checks |
+| Licenses | `dl_admin_inventory`, `dl_admin_assign_licenses` | Check authority and limits. Use `user_ids` or unambiguous legacy `assignments` |
 
-Create/update perform saved readback. Publish separately starts from a fresh saved revision and reads the published branch. Modifying calls return compact results by default, while the full technical record is available through `dl_operation_get(include_detail=true)`. Dataset preview, provider acceptance, and rendered Browser evidence are distinct proof levels.
+## Read examples
 
-`dl_object_revisions(entry_id=...)` reads one history page (default 25), preserving provider order, saved/published flags and opaque continuation. It can filter known `rev_ids`; limited history cannot prove a write did not apply.
+- Check `dl_capabilities(method="getChartData",refresh=true)` and `dl_method_schema(method="getChartData",detail=true,section="response")`. Inspecting another edition's catalog leaves the active installation unchanged.
+- Choose saved or published `branch` or a particular `revision_id` on supported methods. Use selected GUIDs for dataset columns and sorting. Pass the chart's own parameters for chart pagination. Verify saved and published values independently.
+- History returns provider-ordered pages. Use `rev_ids` to filter and follow the opaque `page_token`. Missing results on one page cannot prove non-application.
+- `dl_dataset_validate(provider=true)` checks saved state. `refresh_source_ids` updates the returned candidate only. A separate save needs the full candidate from `include_provider_state=true` and fresh revisions.
 
-`dl_dataset_validate(provider=true)` validates current saved state with the provider without saving. Optional `refresh_source_ids` refresh only those source schemas in the returned candidate. Persisting that candidate separately requires `include_provider_state=true`, fresh revisions and an authorized update. Write status and `dataset_validation` are independent.
-
-Errors retain available stage/method/status, safe provider code and Request-ID/Trace-ID. Missing IDs stay null. Error bodies, SQL, login HTML and full SDK exceptions are not exposed; effect certainty and unknown-write replay restrictions remain unchanged.
-
-HTTP 429: `rate_limited`; optional normalized `retry_after_sec` preserves a valid observed delay. See [rate-limit recovery](../skills/datalens-inspect/references/direct-reads.md#rate-limits) for read budgets and write-outcome precedence.
+Distinguish nonblocking `warnings` with code, path and message from contract errors or an unknown mutation outcome. Respect [read budgets](../skills/datalens-inspect/references/direct-reads.md#rate-limits). Use `dl_operation_get(include_detail=true)` for a known receipt.

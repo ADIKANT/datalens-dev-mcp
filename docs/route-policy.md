@@ -1,5 +1,10 @@
 # Выбор технологии чарта
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](./tools_en.md) or [русский справочник](./tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 **Русский** · [English](route-policy_en.md) · [Инструменты](tools.md) · [Источники](sources.md)
 
 Официальное описание технологий: [Wizard, QL и Editor](https://yandex.cloud/ru/docs/datalens/concepts/chart/). Канонические правила сервера находятся в `config/route_selection_policy.json`.
@@ -94,3 +99,5 @@ Editor-график использует `embedded_title`, KPI — `content_labe
 семантические строки, selectors и mount → tab → widget связи. Любая смена
 route, title, selector, runtime или layout после `dl_validate_project`
 инвалидирует final payload attestation.
+
+</details>

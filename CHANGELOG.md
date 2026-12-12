@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+- Add versioned Cloud and Enterprise contracts, per-installation Swagger comparison, capability discovery and a reproducible documentation and schema diff.
+- Support Enterprise service account exchange, private CAs and proxy paths. Keep credentials, cursors, changes and recovery bound to one selected installation.
+- Upgrade to the official SDK 3.3.1. Correct license assignment, root arrays, revision-aware dataset preview and readbacks. Add chart data, screenshots and dashboard states.
+- Preserve untouched JavaScript and manual layout. Add Russian code comments, scoped style advice, consistent numeric and temporal rendering, native Wizard options, selector widths and grouped chart views.
+- Update domain guidance and verify wire schemas independently from deployment-specific rights and visual acceptance.
+
 ## 1.2.36
 
 - Format JavaScript in compiled Editor recipes, new charts and supplied tabs of existing charts with two-space indentation and line wrapping.

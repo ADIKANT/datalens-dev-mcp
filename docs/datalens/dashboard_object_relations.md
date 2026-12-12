@@ -1,5 +1,10 @@
 # Dashboard Object Relations
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](../tools_en.md) or [русский справочник](../tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 `artifacts/dashboard_object_relations.json` is the implementation-plan and
 validation surface for dashboard object dependencies.
 
@@ -98,3 +103,5 @@ and deployment reports so manual checks can see what each selector affects.
 Chart creation should not drop selector relations. If a new chart or selector is
 created, update the relation file and the Markdown implementation plan in the
 same step.
+
+</details>

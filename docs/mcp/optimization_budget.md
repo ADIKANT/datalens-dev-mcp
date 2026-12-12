@@ -1,5 +1,10 @@
 # MCP Optimization Budget
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](../tools_en.md) or [русский справочник](../tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 Canonical budget rules now live in
 `docs/mcp/token_and_response_budget.md`. This page remains as a short redirect
 pointer for older references.
@@ -28,3 +33,5 @@ Budget rules:
 
 When a caller needs exact payloads, return artifact path, byte/character size,
 and SHA-256 instead of expanding the MCP response.
+
+</details>

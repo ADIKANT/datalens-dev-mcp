@@ -6,6 +6,10 @@
 
 ## Актуальный контракт
 
+- [Настройка Cloud и Enterprise](configuration.md) и [авторизация](access.md)
+- [Покрытие API](datalens/api_contract_coverage.md) и [сравнение версий](contract-updates.md)
+- [JavaScript, Wizard и визуальная приёмка](editor-authoring.md)
+
 - [Установка](installation.md) — wheel, plugin manifest и проверка вне checkout.
 - [MCP-инструменты](tools.md) — закрытая поверхность чтения, authoring, записи и maintenance.
 - [Карта visual consumers](authoring-property-consumers.md) — где именно применяются свойства рецептов и какая проверка ещё нужна.

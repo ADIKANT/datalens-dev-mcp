@@ -1,4 +1,25 @@
-# SDK 3.2.0 compatibility
+# SDK 3.3.1 compatibility
+
+Use the pinned [official SDK 3.3.1](https://github.com/datalens-tech/datalens-sdk/releases/tag/v3.3.1). The v3 provider contracts are reviewed separately from this dependency and from the Enterprise product release. See [contract updates](../contract-updates.md) and [installation profiles](../configuration_en.md).
+
+| Area | Current contract and verification |
+|---|---|
+| Transport | One credential provider, bounded reads, proxy prefix and corporate CA, no automatic write retry. Root arrays require an array response schema |
+| Enterprise | Static token or service account, no YC. PS256 exchange through the SDK where compatible, otherwise the same typed exchange under the selected endpoint and TLS policy |
+| Local validation | Edition-specific SDK clients without network, tests for 29 Cloud and 13 Enterprise connection types and 42 and 24 dataset sources respectively |
+| Dashboard | Native selector width, switch, grouped chart tabs, hints, chart actions, global items and addresses checked on the converted entry |
+| Wizard | SDK builder plus schema-validated native additions. Keep unknown fields in narrow edits. Legacy line settings remain readable |
+| Editor | Subtype-specific tabs including supported activities. AST-safe formatting, parameter detection with comments and preservation of unchanged bytes |
+| Dataset | Both revision guards and the narrow update adapter. A selected data revision uses the observed method fields. The default query retains its SDK route |
+| QL and HTML | Preserve the observed source contract and actual permissions. Source or contents require separate evidence |
+| Data | Multiple chart tables, rawData, state readback and private screenshots use the edition contract. No implicit S3 delivery |
+| Version 2 | Separate verified shapes, read adapters for legacy entries and per-route rejection of incompatible writes |
+
+Publication and delivery depend on fresh readback, revision identity, method-specific completion and the promised data or visual evidence. Local contract tests never establish provider or browser results. Record the old and new SDK and request digest separately if an earlier mutation outcome is unresolved.
+
+## Historical evidence for 3.2.0
+
+The rest of this page records previous migrations and their then-current constraints. Use the matrix above and the live capability response for today's installation.
 
 This change retains the typed public operations, mutation receipts, request digests,
 process claims, fresh saved-state merge, adapter preflight, and independent readback.

@@ -1,5 +1,10 @@
 # Сверка качества данных
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](../tools_en.md) or [русский справочник](../tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 Используйте этот процесс, когда значение дашборда нужно сверить с контрольным baseline без сохранения исходного контрольного файла.
 
 1. Подготовьте агрегированный summary baseline.
@@ -12,3 +17,5 @@
 Разделяйте business key и стабильный технический ключ: изменяемый номер заказа не подходит как единственная связь при анализе перенумерации.
 
 Исправление только на уровне дашборда выполняется после того, как evidence исключило проблему в source, history, current или mart. Raw контрольные строки, credentials, auth headers, cookies и token-like значения не записываются в artifacts.
+
+</details>

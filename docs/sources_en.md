@@ -1,5 +1,10 @@
 # Official sources
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](./tools_en.md) or [русский справочник](./tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 [Русский](sources.md) · **English** · [Project home](../README_en.md)
 
 [Quick start](../README_en.md#quick-start) · [DataLens access](access_en.md) · [Connect](codex_setup_en.md) · [Tools](tools_en.md) · [Workflows](usage-flow_en.md) · **Sources** · [Safety](local-only-safety-model_en.md) · [Русский](sources.md)
@@ -71,3 +76,5 @@ Project code, schemas, templates, tests, and original documentation are licensed
 See [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) for complete notices and [`source_provenance.md`](source_provenance.md) for the technical provenance description.
 
 Yandex Cloud, Yandex DataLens, and related trademarks belong to their respective owners.
+
+</details>

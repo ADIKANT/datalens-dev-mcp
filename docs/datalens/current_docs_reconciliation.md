@@ -1,5 +1,10 @@
 # Current DataLens Docs Reconciliation
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](../tools_en.md) or [русский справочник](../tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 Source update report: `reports/update_report.md` generated at `2026-08-26T06:47:15.895632Z`.
 Applied delta reports:
 - `reports/update_check_delta_2026-08-03.md` generated at `2026-08-03T04:22:02.049761Z`.
@@ -183,3 +188,5 @@ This file is a distilled policy matrix. It does not copy raw documentation pages
 - `audit_entry_scopes`: Neither scope enables a guessed direct reader or lifecycle route; artifact is not a generic MCP object type.
 - `datalens_limits`: Limit docs do not add new write routes.
 - `chart_inspector`: Missing inspector evidence is reported as timing_unavailable.
+
+</details>

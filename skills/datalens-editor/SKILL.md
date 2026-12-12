@@ -27,3 +27,5 @@ For a recipe argument failure, repair the single example from its field path and
 allowed keys before compiling the batch. Do not fan out the same unsupported
 `presentation/colors` field. Keep custom Sources/Prepare on narrow tab or metadata
 edits; compiler success does not establish source data or rendered correctness.
+
+For new or changed code read [JavaScript and SQL conventions](references/javascript.md). Keep nontrivial comments in Russian. Retain unchanged tabs byte for byte. For tables, matrices, heatmaps, scatter or timelines use the corresponding [specialized checks](references/javascript.md#specialized-views). Check the active variant before using `activities` or raw data export.

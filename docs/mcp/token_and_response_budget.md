@@ -1,5 +1,10 @@
 # MCP Token And Response Budget
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](../tools_en.md) or [русский справочник](../tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 Startup and default read responses stay bounded. The autonomous `tools/list`
 surface is the normal client surface, and default reads return summaries,
 short previews, hashes, counts, and artifact metadata instead of hydrated
@@ -94,3 +99,5 @@ instead of returning an oversized response.
 For `dl_read_object`, the supported minimum is 800 characters. The projection,
 method/object envelope, branch, and full or compact read-contract metadata all
 share that one budget; no metadata is appended after the size check.
+
+</details>

@@ -58,3 +58,20 @@ its own version/hash. Neither compatibility nor a dependency upgrade establishes
 the cause or outcome of an earlier unknown provider response. Do not replay it.
 
 Static, fixture, installed-stdio and native/live/UI evidence remain separate.
+
+## Contract acceptance from SDK 3.3.1
+
+For each release follow the [offline comparison and qualification instructions](../contract-updates.md) before freezing. Check both current specifications, active optional legacy inputs, documentation inventories, API histories and the published SDK. Record normalized diffs, rights and side effects. Update domain adapters, models, generators, validators, skills and regressions. Track installation-dependent candidates separately. An unhandled difference or stale evidence for a changed route needs review before publication.
+
+After targeted checks run the full suite and archive gates once on the frozen source.
+
+```bash
+python -m pytest tests/replacement -q
+python -m ruff check src/datalens_dev_mcp tests/replacement
+python -m build
+python -m twine check dist/*
+python scripts/check_public_release.py dist/*.whl dist/*.tar.gz
+git diff --check
+```
+
+Use an isolated wheel environment and `scripts/installed_smoke.py` outside the source import path. Compare the plugin stamp and actual selected skill files. Do not infer deployment rights from a public schema, synthetic provider checks or a read-only Cloud probe. Qualify Enterprise with documented and synthetic contracts when a target installation is unavailable. Always mark missing native or live evidence.

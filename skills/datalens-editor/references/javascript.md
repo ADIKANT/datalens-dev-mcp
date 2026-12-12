@@ -1,0 +1,72 @@
+# JavaScript, Sources and data acceptance
+
+Apply this to new code and the requested part of an existing chart. Read the actual subtype, allowed tabs and revision first. Verify `activities` with `dl_capabilities(editor_variant=...)` for Table, Gravity UI Charts, JS selectors and any other advertised variant. Keep all existing tabs, custom keys and links, including tabs unknown to a recipe. Only send the changed source tabs for an update. Re-read their exact bytes after saving. A metadata change or a publish must leave JavaScript alone.
+
+## Authoring
+
+Use two spaces and aim for 100 characters per line. Group constants, data access, transformation and rendering. Name business quantities, split long SVG and SQL at safe boundaries and pass prepared values to isolated render callbacks. Leave an indivisible literal intact. Preserve escaping, regexes, Unicode, template whitespace, line-sensitive returns and existing comments. The formatter verifies syntax and tree equivalence. Also execute the before/after code on a controlled sample and compare the actual SQL, calculations and rendered nodes. Avoid `eval`, embedded credentials, unbounded queries, external scripts and ad-hoc HTML in restricted nodes.
+
+Use short Russian comments to explain *why* a block exists, in the project's vocabulary. Keep unconditional empty exports simple. Explain a non-obvious helper immediately above it. A label copied from an identifier cannot explain a denominator. Do not invent business meaning or repeat every statement.
+
+| Tab | What the next editor needs |
+|---|---|
+| `params.js` | Parameter meaning, initial values and clearing behavior |
+| `sources.js` | Link used by each `Editor.getId`, source alias, query grain, filter target, bounds and empty values |
+| `prepare.js` | Failed and empty sources, normalization, joins, formulas, missing values and rendering |
+| `controls.js` | Dependencies of choices, application and reset |
+| `config.js` | Scale, sort keys, axes, column widths and presentation units |
+| `activities.js` | Trigger, emitted value, receiving widgets and selection clearing |
+
+For example, a dataset exposed under the link `dataset` can supply selected categories to a chart. The actual dataset field titles and link must come from readback. In `params.js` use an object export. A leading comment is safe.
+
+```javascript
+// При первом открытии и после очистки показываем все доступные категории.
+module.exports = {
+  category: []
+};
+```
+
+In `sources.js` keep the same parameter name and explain the filter next to the query.
+
+```javascript
+// Связанный датасет содержит число событий по категориям с учетом прав пользователя.
+const {buildSource} = require('libs/dataset/v2');
+const datasetId = Editor.getId('dataset');
+
+// Фильтр category применяется до агрегации. Пустой выбор снимает только это ограничение.
+const selected = Editor.getParams().category || [];
+const values = Array.isArray(selected) ? selected : [selected];
+const where = values.length ? [{
+  column: 'Категория',
+  type: 'title',
+  operation: 'IN',
+  values
+}] : [];
+
+module.exports = {
+  events: buildSource({
+    id: datasetId,
+    columns: ['Категория', 'События'],
+    where,
+    limit: 100
+  })
+};
+```
+
+In `prepare.js`, check `Editor.getLoadedData()` for an absent alias or error event before extracting rows. Preserve zero, empty result and unavailable value separately. Reconcile the limit against the expected grain. In a supported variant, expose the display dimensions and *raw numeric values* through `Editor.setRawData(rows)` with a header row. Verify the result with `dl_chart_data`. Avoid double-counting totals and omit diagnostic keys or restricted details. Report truncation, access errors and missing export data explicitly.
+
+For direct SQL use the verified engine, permissions, parameter binding and source role. Write multiline expressions with one select item per line, explicit joins, grouping and aliases. Add short Russian comments to explain CTE roles, grain, filters, time zone, deduplication and nontrivial aggregates. Restrict fields and rows before a heavy join. Do not build SQL from untrusted selector strings. Preserve the exact text of a supplied query, including line comments and newlines. Compare reconstructed SQL to it byte for byte. A save alone cannot verify a query. See [dataset checks](../../datalens-dataset-wizard/references/dataset-wizard-contracts.md).
+
+Run `dl_editor_validate` on the complete relevant draft. Resolve syntax, binding, safety, shape and revision errors. Review the exact paths of `js_connector_comment_missing`, `js_filter_comment_missing`, `js_function_comment_missing` and `js_long_expression`. These are nonblocking. Update comments and structure of generated code. Preserve unrelated user code. Use a scoped diff, save/readback and the [interactive checklist](../../datalens-dashboard/references/decision-quality.md).
+
+## Specialized views
+
+- Prefer a native table or `table_node`. Left-align headers, right-align numeric values, measure widths, wrap at words and freeze only useful, opaque headers and key columns. Start with the primary entity link, move secondary IDs to the end and test actual destinations in this installation. Keep the agreed column order for a reference spreadsheet. Group by real parent ID, leave child events separate. Keep native numeric sort and export. Use a separate scale per bar column. Give formulas, units, windows, denominators and exceptions in header hints for computed or ambiguous fields, or every column when requested. Use pagination for large tables and check the last cell on every page. Preserve significant seconds, handle the actual Excel date system and avoid multiplying records while expanding JSON.
+- Timelines, Gantt and roadmaps need a shared row height for the pinned hierarchy and the scrollable time axis. Pin the header too. Allow wrapping, hierarchy toggles, real source links and a compact status key. Check local start/end edges and inclusivity at day boundaries. Place undated rows explicitly. Keep typed dependencies attached to their actual endpoints. Highlight active links and dim others. Test a synthetic pair overlapping on one included day, a cancelled third row and an undated fourth row. Only active overlaps count. Hover should include meaningful details, including allowed comments. Verify long scroll on both axes. Use an addressed implementation for this task.
+- Heatmaps need the full ordered axes, including all 24 hours for hourly data, numeric labels and an intelligible common intensity scale. Missing cells must differ from observed zeros. Allow horizontal scrolling when narrow.
+- Matrix headers can span levels. Preserve versions and alphanumeric IDs as strings. Distinguish NA, dash, missing, unknown and configuration errors. Keep manual classifications in one editable layer separate from computed statuses. Compare snapshots independently. Match colors to the status key.
+- Scatter and bubble plots need both numeric scales with units. Document one point's grain, color and area. Include a parity line only for comparable quantities. Avoid label overlap and keep details accessible on hover. Correlation alone cannot establish causation.
+
+### Data status
+
+When the source provides explicit evidence, set the prepared `state` to `loading`, `source_missing`, `permission_denied`, `source_empty`, `stale`, `extract_stale`, `missing_fields`, `no_data`, `limit_exceeded`, `unsupported_version` or `error`. The renderer shows a localized state instead of a fabricated measurement. Do not infer the reason from an empty array. An observed zero belongs in the actual value. Verify the source status, the HTML and any raw export independently.

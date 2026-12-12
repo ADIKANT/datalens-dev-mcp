@@ -16,6 +16,10 @@ If the API endpoint or target organization remains unresolved after scoped confi
 
 ## Authentication recovery
 
+Confirm the edition first. On Enterprise the configured service account renews access locally through the installation's token exchange. Use `dl_auth_refresh` for an explicit renewal. Static tokens require replacement in the protected profile. Check system time, key rotation, account status and licensing where relevant. Enterprise never calls YC. See [one active installation](../../datalens-maintenance/references/boundaries.md#one-active-installation) for Swagger, CA and profile selection.
+
+### Cloud only
+
 `DATALENS_YC_PROFILE` pins the existing authorized CLI profile; optional
 `DATALENS_YC_IMPERSONATE_SERVICE_ACCOUNT_ID` pins its impersonation context.
 The helper passes arguments without activating a global profile or falling back

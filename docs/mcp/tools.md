@@ -1,5 +1,10 @@
 # Технический каталог MCP
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](../tools_en.md) or [русский справочник](../tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 [Пользовательский справочник на русском](../tools.md) · [User guide in English](../tools_en.md) · [Контракты ответов](response_contracts.md)
 
 Источник точной схемы установленной версии — ответ MCP `tools/list`. Профиль по умолчанию `autonomous-v2` содержит восемь task-level инструментов. `legacy-v1` сохраняет прежние 39 lifecycle-инструментов, а `expert` включает полный внутренний registry только по локальной настройке процесса. Все аргументы передаются как JSON-объект; неизвестные поля отклоняются схемой инструмента.
@@ -395,3 +400,5 @@ Plan-only не вызывает executor. Save-only останавливаетс
 Произвольное удаление целого объекта недоступно; manifest action
 `retire_legacy_objects` требует `confirm_delete=true` для неизменившегося plan
 с точными IDs.
+
+</details>

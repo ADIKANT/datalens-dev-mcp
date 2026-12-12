@@ -47,7 +47,7 @@ def test_assembled_prepare_calls_renderer_without_unsupported_config_tab(tmp_pat
     script = "const Editor = {wrapFn: x => x, generateHtml: x => x};\n" + draft["tabs"]["prepare.js"]
     script += "\nconsole.log(module.exports.render.fn({height:200}, ...module.exports.render.args));"
     html = subprocess.check_output(["node", "-e", script], text=True)
-    assert "Synthetic row" in html and "100.00%" in html
+    assert "Synthetic row" in html and "100%" in html
 
 
 def test_advanced_compile_does_not_invent_source(tmp_path):

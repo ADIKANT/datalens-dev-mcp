@@ -58,6 +58,15 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
                        "value_mode": {"enum": ["last", "sum", "aggregate"]}},
     }
     schema["properties"].update(deepcopy(recipe.get("binding_properties", {})))
+    if recipe["technology"] == "wizard":
+        from datalens_dev_mcp.wizard.native import NATIVE_SETTINGS
+
+        schema["properties"]["native"] = {
+            "type": "object", "additionalProperties": False,
+            "properties": {key: {} for key in sorted(NATIVE_SETTINGS)},
+        }
+        if recipe_id in {"native_detail_table", "cross_tab_totals"}:
+            schema["properties"]["row_count"] = {"type": "integer", "minimum": 0}
     schema["properties"].update({
         "selectors": {"type": "array", "items": {"$ref": "#/$defs/dataset_selector"}},
         "periods": {"type": "object", "required": ["current"], "additionalProperties": False,
@@ -232,6 +241,7 @@ def compile_recipe(
     if recipe_id == "time_comparison" and technology == "wizard":
         draft.update(_time_comparison_draft(bindings, contract))
     if "wizard" in draft:
+        _wizard_options(draft["wizard"], bindings, contract)
         draft["wizard"]["family"] = recipe_id
         draft["wizard"]["presentation"] = deepcopy(contract)
         if project_root is not None:
@@ -241,9 +251,9 @@ def compile_recipe(
     renderer_name = recipe.get("renderer")
     renderer_text = ""
     if renderer_name:
-        renderer_text = (
-            files("datalens_dev_mcp.assets.recipes").joinpath(str(renderer_name)).read_text(encoding="utf-8")
-        )
+        from datalens_dev_mcp.assets.recipes import renderer_source
+
+        renderer_text = renderer_source(str(renderer_name))
         variant = draft["object_type"]
         draft["variant"] = variant
         renderer_contract = contract
@@ -261,12 +271,18 @@ def compile_recipe(
             (bindings.get("parameter") or {}).get("name") or recipe_id
         )
         draft["client_ref"] = str(bindings.get("client_ref") or recipe_id)
+    from datalens_dev_mcp.authoring.advice import advice
+
     file_map: dict[str, str] = {}
     if output_dir is not None:
+        from datalens_dev_mcp.authoring.artifacts import write_private_json
+        from datalens_dev_mcp.config import DataLensConfig
+
+        draft["provider_scope"] = DataLensConfig.from_env().scope_id()
         destination = Path(output_dir).expanduser().resolve()
         destination.mkdir(parents=True, exist_ok=True)
         bundle_path = destination / "draft.json"
-        bundle_path.write_text(json.dumps(draft, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        write_private_json(bundle_path, draft)
         file_map["draft.json"] = str(bundle_path)
         if renderer_text:
             renderer_path = destination / "renderer.js"
@@ -276,6 +292,7 @@ def compile_recipe(
         "ok": True,
         "recipe_id": recipe_id,
         "draft": draft,
+        "warnings": advice(draft),
         "files": file_map,
         "summary": {
             "technology": technology,
@@ -292,6 +309,44 @@ def compile_recipe(
         },
         "defaults": defaults,
     }
+
+
+_NON_ADDITIVE = frozenset({
+    "ratio", "share", "average", "avg", "count_distinct", "distinct", "unique", "uniq", "uniqexact",
+    "percent", "median", "quantile", "percentile", "nonadditive",
+})
+
+
+def _wizard_options(wizard: dict, bindings: Mapping, contract: Mapping) -> None:
+    """Propagate only declared native options and explicit measure semantics."""
+    wizard.update(deepcopy(bindings.get("native", {})))
+    fields = [bindings.get("metric"), bindings.get("comparison"), *bindings.get("measures", []),
+              *bindings.get("columns", [])]
+    additive = True
+    for item in fields:
+        if not isinstance(item, Mapping) or not item.get("field_guid"):
+            continue
+        if item.get("additive") is False or str(item.get("aggregation", "")).lower() in _NON_ADDITIVE:
+            additive = False
+        scale = item.get("value_scale")
+        if scale is None and item is bindings.get("comparison"):
+            scale = (bindings.get("metric") or {}).get("value_scale")
+        if scale is not None:
+            if scale not in {"fraction", "percent"}:
+                raise ValueError("value_scale must identify fraction or percent")
+            fmt = {"format": "percent"} if scale == "fraction" else {"postfix": "%"}
+            fmt["precision"] = item.get("precision", contract["labels"].get("percent_precision", 0))
+            wizard.setdefault("formats", {}).setdefault(item["field_guid"], fmt)
+            additive = False
+    if "table" in wizard:
+        if "row_count" in bindings:
+            wizard["row_count"] = bindings["row_count"]
+            wizard["table"]["pagination"] = bindings["row_count"] > wizard["table"]["page_size"]
+        if not additive:
+            if "totals" in wizard["table"]:
+                wizard["table"]["totals"] = False
+            if "subtotals" in wizard:
+                wizard["subtotals"] = []
 
 
 def _time_comparison_draft(bindings: Mapping[str, Any], contract: Mapping[str, Any]) -> dict[str, Any]:
@@ -448,6 +503,7 @@ def _apply_profile(contract: Mapping[str, Any], values: Mapping[str, Any]) -> di
         result["visible_title"] = _deep_merge(result["visible_title"], values["visible_title"])
     if isinstance(values.get("hint"), Mapping):
         result["hint"] = _deep_merge(result["hint"], values["hint"])
+    result["locale"] = values["locale"]
     if values.get("theme"):
         result["states_theme"]["theme"] = values["theme"]
     if values.get("spacing") is not None:
@@ -493,23 +549,26 @@ def _bind_contract(contract: Mapping[str, Any], bindings: Mapping[str, Any],
         if "unit" not in overrides.get("labels", {}):
             result["labels"]["unit"] = metric.get("unit") or result["labels"].get("unit")
         result["tooltip"]["unit"] = metric.get("unit") or True
-    if isinstance(metric.get("precision"), int) and "precision" not in overrides.get("labels", {}):
-        result["labels"]["precision"] = max(0, min(10, metric["precision"]))
+    if type(metric.get("precision")) is int:
+        if "precision" not in overrides.get("labels", {}):
+            result["labels"]["precision"] = max(0, min(10, metric["precision"]))
+        if "percent_precision" in result["labels"] and "percent_precision" not in overrides.get("labels", {}):
+            result["labels"]["percent_precision"] = max(0, min(6, metric["precision"]))
     if isinstance(bindings.get("hint"), str) and not result["hint"].get("text"):
         result["hint"]["text"] = bindings["hint"]
     group = bindings.get("group")
     if isinstance(group, Mapping) and group.get("label") and "first_column_label" not in overrides.get("table", {}):
         result["table"]["first_column_label"] = str(group["label"])
     semantics = str(metric.get("aggregation") or metric.get("role") or "sum").lower()
-    result["table"]["totals_additive"] = semantics not in {
-        "ratio", "average", "avg", "count_distinct", "unique", "uniq", "uniqexact"
-    }
+    result["table"]["totals_additive"] = semantics not in _NON_ADDITIVE and metric.get("additive") is not False
     comparison = bindings.get("comparison") if isinstance(bindings.get("comparison"), Mapping) else {}
     if comparison:
         result["comparison"] = _deep_merge(result["comparison"], comparison)
         result["comparison"] = _deep_merge(result["comparison"], overrides.get("comparison", {}))
     parameter = bindings.get("parameter") if isinstance(bindings.get("parameter"), Mapping) else {}
     if parameter:
+        if not result["visible_title"].get("text"):
+            result["visible_title"]["text"] = str(parameter.get("label") or parameter.get("title") or "")
         result["selector"] = _deep_merge(
             result["selector"],
             {
@@ -556,7 +615,12 @@ def _editor_tabs(
         name = parameter.get("name")
         if not isinstance(name, str) or not name:
             raise ValueError("selector requires a parameter name")
+        switch = parameter.get("type") == "switch"
         options = bindings.get("options")
+        if switch:
+            if options is not None or contract["selector"]["mode"] == "multi":
+                raise ValueError("selector switch requires two boolean states without options or multi")
+            options = ["true", "false"]
         if not isinstance(options, list):
             raise ValueError("selector requires explicit options; dynamic sources need a source-backed draft")
         normalized = []
@@ -573,7 +637,13 @@ def _editor_tabs(
             raise ValueError("selector option values must be unique")
         default = parameter.get("default")
         defaults = default if isinstance(default, list) else ([] if default is None else [default])
-        defaults = [str(value) for value in defaults]
+        if switch:
+            defaults = defaults or [False]
+            if any(type(value) is not bool and value not in ("true", "false") for value in defaults):
+                raise ValueError("selector switch requires a boolean default")
+            defaults = [str(value).lower() for value in defaults]
+        else:
+            defaults = [str(value) for value in defaults]
         if any(value not in {option["value"] for option in normalized} for value in defaults):
             raise ValueError("selector default must be present in options")
         if contract["selector"]["mode"] != "multi" and len(defaults) > 1:
@@ -581,7 +651,7 @@ def _editor_tabs(
         if not contract["selector"]["clear"] and not defaults:
             raise ValueError("required selector needs a default")
         tabs["meta.json"] = "{}"
-        tabs["params.js"] = "module.exports = " + json.dumps({name: defaults}, ensure_ascii=False, sort_keys=True) + ";\n"
+        tabs["params.js"] = "// Начальное значение селектора до выбора на дашборде.\nmodule.exports = " + json.dumps({name: defaults}, ensure_ascii=False, sort_keys=True) + ";\n"
         tabs["controls.js"] = (
             renderer
             + "\nmodule.exports = module.exports("
@@ -600,11 +670,13 @@ def _editor_tabs(
                 or not isinstance(source.get("prepare_js"), str)
             ):
                 raise TypeError("source requires meta object, sources_js and prepare_js strings")
-            tabs["meta.json"] = json.dumps(source["meta"], ensure_ascii=False, sort_keys=True)
+            tabs["meta.json"] = json.dumps(source["meta"], ensure_ascii=False, sort_keys=True, indent=2)
             source_params = source.get("params") or {}
             if not isinstance(source_params, Mapping):
                 raise TypeError("source params must be an object")
-            tabs["params.js"] = "module.exports = " + json.dumps(dict(source_params), ensure_ascii=False, sort_keys=True) + ";\n"
+            tabs["params.js"] = ("// Объявляем параметры фильтрации, доступные источникам чарта.\n"
+                                 if source_params else "") + "module.exports = " + json.dumps(
+                                     dict(source_params), ensure_ascii=False, sort_keys=True) + ";\n"
             tabs["sources.js"] = source["sources_js"]
             prepared = (
                 "(() => { const module = {exports: {}};\n" + source["prepare_js"] + "\nreturn module.exports; })()"
@@ -627,13 +699,14 @@ def _editor_tabs(
                 + "\nreturn module.exports(" + prepared + ", " + json.dumps(date, sort_keys=True)
                 + ", " + json.dumps(recipe_id) + "); })()"
             )
+        exporter = files("datalens_dev_mcp.assets.recipes").joinpath("raw_data.js").read_text(encoding="utf-8")
         tabs["prepare.js"] = (
-            renderer
-            + "\nmodule.exports = module.exports("
-            + prepared
-            + ", "
-            + json.dumps(contract, ensure_ascii=False, sort_keys=True)
-            + ");\n"
+            renderer + "\n" + exporter
+            + "\n// Одну и ту же выборку используем для проверки данных и для визуализации.\n"
+            + "const chartData = " + prepared + ";\n"
+            + "const presentation = " + json.dumps(contract, ensure_ascii=False, sort_keys=True) + ";\n"
+            + "publishChartData(chartData, presentation, " + json.dumps(recipe_id) + ");\n"
+            + "module.exports = module.exports(chartData, presentation);\n"
         )
         tabs["controls.js"] = "module.exports = {controls: []};\n"
     return tabs
@@ -654,7 +727,7 @@ def _validate_prepared_data(recipe_id: str, bindings: Mapping[str, Any],
     if recipe_id == "weekly_totals_table":
         metric = bindings.get("metric") or {}
         semantics = str(metric.get("aggregation") or metric.get("role") or "sum").lower()
-        if semantics in {"ratio", "average", "avg", "count_distinct", "unique", "uniq", "uniqexact"} and (
+        if (semantics in _NON_ADDITIVE or metric.get("additive") is False) and (
             "total_values" not in prepared or "grand_total" not in prepared or any(
                 "total" not in row for row in prepared.get("rows", [])
             )

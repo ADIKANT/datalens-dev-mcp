@@ -1,5 +1,10 @@
 # Работа с проектной папкой
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](./tools_en.md) or [русский справочник](./tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 [Сценарии](usage-flow.md) · [Инструменты](tools.md) · [Safe Apply](safe-apply.md)
 
 `--project-root` задаёт папку для требований, снимков, планов, проверок и отчётов. Live-объект DataLens определяется отдельным типом и ID.
@@ -90,3 +95,5 @@ project → family → object. Генерация записывает hash ledg
 ## Итоговый отчёт
 
 После выполнения отдельно фиксируются saved readback, published readback и проверка интерфейса. Статическая валидация подтверждает форму запроса, API-readback — структуру объекта, проверка DataLens — отображение.
+
+</details>

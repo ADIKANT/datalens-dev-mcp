@@ -6,6 +6,10 @@
 
 ## Current contract
 
+- [Cloud and Enterprise configuration](configuration_en.md) and [authentication](access_en.md)
+- [API coverage](datalens/api_contract_coverage.md) and [version comparison](contract-updates.md)
+- [JavaScript, Wizard and visual acceptance](editor-authoring.md)
+
 - [Installation](installation.md) — wheel, plugin manifest, and checkout-independent verification.
 - [MCP tools](tools_en.md) — the closed read, authoring, write, and maintenance surface.
 - [Visual property consumers](authoring-property-consumers.md) — where recipe properties are applied and what still needs runtime evidence.
