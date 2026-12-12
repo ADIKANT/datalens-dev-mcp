@@ -114,7 +114,7 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
                               if recipe_id == "period_series" else
                               {"required": ["rows"],
                                "rows": "Prepared objects with current/previous values or cells:[{value, status?}]; label is optional. An empty array is valid. Not Dataset field bindings.",
-                               "columns": "Optional version/status columns: [{key, headers:[...]}]; see the renderer contract for the six header levels."}
+                               "columns": "Optional version/status columns with key and ordered headers for the actual levels."}
                               if recipe_id == "comparison_matrix" else
                               {"validation": "Selected recipe's prepared-data validation applies before materialization"}),
             "dataset_binding": {"fields": "Saved Dataset field readback, including every selected/filter GUID",

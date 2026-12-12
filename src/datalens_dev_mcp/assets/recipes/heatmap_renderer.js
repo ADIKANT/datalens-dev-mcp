@@ -61,18 +61,20 @@ module.exports = function renderHeatmap(data, presentation) {
         const characters = Math.max(1, ...labels.map(x => String(x).length),
           ...observed.map(x => text(x).length));
         const cellWidth = characters * size * 0.6 + 8;
-        const rowWidth = Math.max(...rows.map(x => String(x).length), 1) * size * 0.6 + 8;
+        const maxRowWidth = Math.max(52, Math.floor((options.width || 420) * 0.38));
+        const rowWidth = Math.min(maxRowWidth, Math.max(...rows.map(x =>
+          String(x).length), 1) * size * 0.65 + 8);
         const minimum = rowWidth + labels.length * cellWidth + (labels.length + 2) * 3;
         const width = Math.max(Number(presentation.geometry.minimum_width) || 0, minimum);
         const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : '#4E79A7';
         const channels = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
         const rgb = channels.join(',');
-        const dark = (channels[0] * 299 + channels[1] * 587 + channels[2] * 114) < 140000;
         const ink = 'var(--g-color-text-primary,#111827)';
         const base = 'var(--g-color-base-background,#FFFFFF)';
-        const head = 'position:sticky;top:0;font-weight:500;background:' + base;
-        const side = 'position:sticky;left:0;font-weight:500;text-align:left;background:' +
-          base;
+        const head = 'position:sticky;top:0;z-index:2;font-weight:500;background:' + base;
+        const side = 'position:sticky;left:0;z-index:1;font-weight:500;text-align:left;' +
+          'overflow-wrap:anywhere;background:' + base;
+        const corner = 'position:sticky;top:0;left:0;z-index:3;background:' + base;
         const header = labels.map(label =>
           `<th scope="col" style="${head}">${esc(label)}</th>`);
 
@@ -80,13 +82,12 @@ module.exports = function renderHeatmap(data, presentation) {
         function renderRow(label, row) {
           const cells = indices.map((source, column) => {
             const value = number(values[row][source]);
-            const alpha = value === null ? 0 : 0.12 + 0.8 * Math.sqrt(Math.abs(value) /
-              (max || 1));
+            const alpha = value === null ? 0 : 0.12 + 0.58 * Math.sqrt(Math.abs(value) /
+              max);
             const title = esc(label + ' · ' + labels[column] + ' · ' + text(value));
-            const foreground = alpha > 0.58 ? (dark ? '#FFFFFF' : '#111827') : ink;
             const style = 'border-radius:4px;text-align:center;white-space:nowrap;' +
               `height:calc((100% - 22px)/${rows.length});background:rgba(${rgb},${alpha});` +
-              'color:' + foreground;
+              'color:' + ink;
             const body = presentation.labels.visible && value !== null ? esc(text(
               value)) : '';
             const key = `heat-${row}-${column}`;
@@ -95,12 +96,13 @@ module.exports = function renderHeatmap(data, presentation) {
           return `<tr><th scope="row" style="${side}">${esc(label)}</th>${cells.join('')}</tr>`;
         }
         const outer =
-          `font:11px Inter,Arial,sans-serif;overflow:auto;padding:4px 6px;color:${ink};` +
-          'height:100%;box-sizing:border-box';
+          `font:11px Inter,Arial,sans-serif;overflow:auto;isolation:isolate;color:${ink};` +
+          `height:100%;box-sizing:border-box;background:${base}`;
         const table =
           `width:100%;min-width:${width}px;height:100%;border-spacing:3px;table-layout:fixed`;
         return Editor.generateHtml(`<div style="${outer}"><table style="${table}">` +
-          `<thead><tr><th style="width:${rowWidth}px"></th>${header.join('')}</tr></thead>` +
+          `<thead><tr><th style="${corner};width:${rowWidth}px"></th>` +
+          `${header.join('')}</tr></thead>` +
           `<tbody>${rows.map(renderRow).join('')}</tbody></table></div>`);
       }
     }),

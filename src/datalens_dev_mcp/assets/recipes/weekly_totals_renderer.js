@@ -73,9 +73,10 @@ module.exports = function renderWeeklyTotals(data, config) {
         const ink = dark ? '#f1f3f5' : 'var(--g-color-text-primary,#101828)';
         const line = 'var(--g-color-line-generic,#d0d5dd)';
         const header = dark ? '#303134' : 'var(--g-color-base-generic,#f8fafc)';
-        const total = dark ? '#26364f' : 'var(--g-color-base-info-light,#eef4ff)';
+        const total = dark ? '#26364f' :
+          'var(--g-color-base-info-light,rgba(60,120,214,.12))';
         const alternate = dark ? '#292a2d' :
-          'var(--g-color-base-generic-ultralight,#f9fafb)';
+          'var(--g-color-base-generic-ultralight,rgba(124,136,160,.06))';
 
         // Непрозрачная подложка защищает закреплённые ячейки при горизонтальной прокрутке.
         // Правую колонку освобождаем на узком экране, если она перекроет поле периода.
@@ -90,14 +91,14 @@ module.exports = function renderWeeklyTotals(data, config) {
           const alignment = heading || key ? 'flex-start' : 'flex-end';
           const weight = heading || key || edge ? 700 : 400;
           const fill = `linear-gradient(${tint},${tint}),${surface}`;
-          const whiteSpace = heading ? 'normal' : 'nowrap';
+          const whiteSpace = heading || key ? 'normal' : 'nowrap';
           const style =
             'box-sizing:border-box;display:flex;align-items:center;min-width:0;' +
-            `${sticky}flex:0 0 ${width}px;justify-content:${alignment};padding:0 10px;` +
+            `${sticky}flex:0 0 ${width}px;justify-content:${alignment};padding:6px 10px;` +
             `background:${fill};border-bottom:1px solid ${line};border-right:1px solid ${line};` +
             `color:${ink};font-weight:${weight};font-size:${heading ? 12 : 13}px;` +
             'font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;' +
-            `white-space:${whiteSpace};cursor:help;overflow-wrap:anywhere`;
+            `white-space:${whiteSpace};cursor:help;line-height:16px;overflow-wrap:anywhere`;
           const text = escape(value);
           const keyAttr = id ? ` data-id="${id}"` : '';
           const info = `title="${text}" aria-label="${text}"`;

@@ -1,0 +1,351 @@
+"""Exercise the shipped Editor templates locally, isolated from DataLens and user profiles."""
+
+import argparse
+import json
+import math
+import tempfile
+from datetime import date, timedelta
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+from datalens_dev_mcp.authoring.recipes import compile_recipe, list_recipes
+
+
+def gallery(root: Path):
+    rows = {}
+    recipes = list_recipes()
+
+    def register(key, name, data, height, custom=None):
+        bindings = {field: [] if field in ("rows", "columns") else {} for field in recipes[name]["required_bindings"]}
+        bindings["prepared_data"] = data
+        config = compile_recipe(name, bindings, custom, project_root=root, user_config_path=root / "absent.json")
+        rows[key] = [config["draft"]["tabs"]["prepare.js"], height]
+
+    start = date(2026, 1, 1)
+
+    def dates(n):
+        return [(start + timedelta(days=i)).isoformat() for i in range(n)]
+
+    def curve(n, a=100, b=26, k=0.8, f=0):
+        return [round(a + b * math.sin(i * k + f) + math.sin(i * 0.4) * b * 0.6) for i in range(n)]
+
+    def series(n, dense=False):
+        a, b = curve(n, k=0.123 if dense else 0.5), curve(n, a=99, k=0.136 if dense else 0.52, f=0.2)
+        c = curve(n, a=93, k=0.13 if dense else 0.56, f=0.25)
+        return {
+            "categories": dates(n),
+            "grain": "day",
+            "series": [
+                {"type": "line", "name": "Заявки", "values": a, "color": "#3976DB"},
+                {"type": "line", "name": "Обработаны", "values": b, "color": "#00978C"},
+                {"type": "line", "name": "Результаты", "values": c, "color": "#AC62C8"},
+            ],
+        }
+
+    def stacked(n):
+        return {
+            "categories": dates(n),
+            "grain": "day",
+            "stacked": True,
+            "series": [
+                {
+                    "type": "bar",
+                    "name": "Переходы из поиска",
+                    "values": curve(n, a=20, b=10, k=0.8),
+                    "color": "#3976DB",
+                },
+                {
+                    "type": "bar",
+                    "name": "Прямые переходы",
+                    "values": curve(n, a=30, b=12, k=0.5, f=2),
+                    "color": "#308175",
+                },
+                {
+                    "type": "bar",
+                    "name": "Корректировка расчёта",
+                    "values": [-10 - i for i in range(n)],
+                    "color": "#A463B8",
+                },
+            ],
+        }
+
+    def kpi(amount=1234567, previous=1200311):
+        points = [
+            {"value": v if i != 15 else None, "date": day} for i, (v, day) in enumerate(zip(curve(34), dates(34)))
+        ]
+        return {"value": amount, "previous": previous, "points": points}
+
+    register("kpi", "kpi_sparkline", kpi(), 160)
+    register(
+        "small",
+        "kpi_sparkline",
+        kpi(0.0061, 0.0042),
+        157,
+        {"kpi": {"value_scale": "fraction", "delta_kind": "percentage_points"}, "labels": {"unit": "%"}},
+    )
+    register("line", "period_series", series(15), 355)
+    register("bar", "period_series", stacked(12), 337)
+    register("daily", "period_series", series(365, True), 360)
+    matrix = ["noChange", "hwChange", "swChange", "blChange", "missing", "manual_not_applicable", "config_error"]
+    columns = [{"key": str(i), "headers": ["Релиз " + str(i // 5 + 1), "Компонент", str(i + 1)]} for i in range(12)]
+    register(
+        "matrix",
+        "comparison_matrix",
+        {
+            "columns": columns,
+            "rows": [
+                {
+                    "label": "Основной компонент " + str(i + 1),
+                    "cells": [{"value": "v10." + str(j) + ".2", "status": matrix[(j + i) % 7]} for j in range(12)],
+                }
+                for i in range(10)
+            ],
+        },
+        350,
+    )
+    register(
+        "weekly",
+        "weekly_totals_table",
+        {
+            "weeks": [{"label": f"Неделя {i + 1}"} for i in range(11)],
+            "rows": [
+                {"label": "Длинное название подразделения " + str(i + 1), "values": curve(11, i * 1000 + 10)}
+                for i in range(10)
+            ],
+        },
+        335,
+    )
+    register(
+        "heat",
+        "heatmap",
+        {
+            "grain": "hour",
+            "row_labels": ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"],
+            "column_labels": [f"{i:02}:00" for i in range(24)],
+            "values": [[None if (i + j) % 15 == 0 else (i * j + i * i) % 111 for i in range(24)] for j in range(7)],
+        },
+        348,
+    )
+    return rows
+
+
+CSS = """
+* {
+  box-sizing:border-box
+}
+body  {
+  font-family:Arial,sans-serif;
+  background:#e9ecf1;
+  color:#212024;
+  padding:0;
+  margin:0;
+
+}
+main {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px;
+  padding:12px
+}
+section {
+  min-width:0;
+  background:white;
+  border-radius:8px;
+  padding:10px
+}
+:root {
+  --g-color-base-background:white;
+  --g-color-base-float:white;
+  --g-color-base-generic:#eff1f5;
+  --g-color-base-generic-ultralight:#fbfcfd;
+  --g-color-base-generic-medium:#d7dbe0;
+  --g-color-text-primary:#252528;
+  --g-color-text-secondary:#5c5c63;
+  --g-color-text-hint:#6c707d;
+  --g-color-line-generic:#dfe0e5;
+  --g-color-base-danger-light:#ffdfdf;
+  --g-color-base-warning-light:#fff0c3;
+  --g-color-base-positive-light:#d0f7d9;
+  --g-color-text-positive:#138340;
+  --g-color-text-danger:#da3834
+}
+.dark {
+  background:#28292d;
+  --g-color-base-background:#15171a;
+  --g-color-base-float:#26282b;
+  --g-color-base-generic:#2e3137;
+  --g-color-base-generic-ultralight:#191a21;
+  --g-color-base-generic-medium:#363939;
+  --g-color-text-primary:#eeeef1;
+  --g-color-text-secondary:#acafb7;
+  --g-color-text-hint:#9da2af;
+  --g-color-line-generic:#36383d;
+  --g-color-base-danger-light:#4f2534;
+  --g-color-base-warning-light:#4e3d24;
+  --g-color-base-positive-light:#223527;
+  --g-color-text-positive:#40ca86;
+  --g-color-text-danger:#f87875
+}
+.dark section  {
+  background:var(--g-color-base-background);
+  color:var(--g-color-text-primary)
+}
+@media(max-width:780px) {
+  main {
+  grid-template-columns:minmax(0,1fr)
+}
+
+}
+"""
+
+RENDER = """
+rows => {
+  const Editor = {
+    generateHtml: x => x,
+    wrapFn: x => x,
+    setRawData: () => {}
+  };
+  for (const [key, [source, h]] of Object.entries(rows)) {
+    const shell = document.createElement('section');
+    shell.id = key;
+    document.querySelector('main').append(shell);
+    const module = {};
+    Function('module', 'Editor', source)(module, Editor);
+    const out = module.exports;
+    const size = {
+      width: shell.clientWidth - 20,
+      height: h
+    };
+    const fn = x => Function('Editor', 'return (' + x.fn.toString() + ')')(Editor);
+    const output = fn(out.render)(size, ...out.render.args);
+    shell.style.height = h + 20 + 'px';
+    shell.innerHTML = output;
+    if (out.tooltip?.renderer) {
+      const wrap = out.tooltip.renderer;
+      shell.addEventListener('mouseover', ev => {
+        const txt = fn(wrap)(ev, ...wrap.args);
+        window.lastTooltip = {
+          key,
+          id: ev.target.getAttribute('data-id'),
+          text: txt
+        };
+      });
+    }
+  }
+}
+"""
+CHECK = """
+() => {
+  const r = t => t.getBoundingClientRect();
+  return [...document.querySelectorAll('section')].map(el => {
+    const texts = [...el.querySelectorAll('svg text')];
+    const overflowing = texts.filter(t => r(t).bottom > r(t.ownerSVGElement).bottom + 1 || r(
+        t).top < r(t.ownerSVGElement).top - 1 || r(t).left < r(t.ownerSVGElement).left -
+      1 || r(t).right > r(t.ownerSVGElement).right + 1);
+    let cl = [];
+    texts.forEach((t, i) => texts.slice(i + 1).forEach(s => {
+      const a = r(t),
+        b = r(s);
+      if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a
+          .bottom, b.bottom) - Math.max(a.top, b.top) > 1) cl.push([t.textContent, s
+        .textContent
+      ]);
+    }));
+    return [el.id, el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight,
+      overflowing.length, cl.length, cl.slice(0, 2), [...el.querySelectorAll('*')].filter(
+        x => x.clientWidth > 0 && x.scrollWidth > x.clientWidth + 2 && getComputedStyle(x)
+        .overflowX === 'auto').length
+    ]
+  })
+}
+"""
+
+SCROLL = """
+s => {
+  const panels = [...s.querySelectorAll('*')].filter(e => getComputedStyle(e).overflowX ===
+    'auto');
+  return panels.map(el => {
+    el.scrollLeft = el.scrollWidth;
+    el.scrollTop = el.scrollHeight;
+    const delta = el.scrollWidth - el.scrollLeft - el.clientWidth;
+    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    return Math.abs(delta) <= 1 && Math.abs(bottom) <= 1;
+  });
+}
+"""
+
+
+def inspect(page, rows, output, width, skin):
+    errors = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)[:135]))
+    page.route("**/*", lambda route: route.abort())
+    page.set_content(f'<!doctype html><html><style>{CSS}</style><body class="{skin}"><main></main></body></html>')
+    page.evaluate(RENDER, rows)
+    state = page.evaluate(CHECK)
+    failures = [item for item in state if any(item[1:5])]
+    if failures:
+        raise RuntimeError(f"Unexpected overflow or intersecting labels: {failures}")
+    if output:
+        page.screenshot(path=output / f"{width}-{skin}.png", full_page=True)
+    hovers = 0
+    for key in rows:
+        section = page.locator("#" + key)
+        section.scroll_into_view_if_needed()
+        targets = section.locator("[data-id]")
+        if targets.count() == 0:
+            raise RuntimeError(f"Missing points in {key}")
+        ids = set()
+        for target in (targets.first, targets.last):
+            page.evaluate("window.lastTooltip=null")
+            target.hover(timeout=2500, force=True)
+            tip = page.evaluate("window.lastTooltip")
+            if not tip or tip["key"] != key or not tip.get("text") or "undefined" in tip["text"]:
+                raise RuntimeError(f"Missing tooltip at {target.get_attribute('data-id')} in {key}")
+            ids.add(tip["id"])
+            hovers += 1
+        if len(ids) != 2:
+            raise RuntimeError(f"Unreachable edge in {key}")
+        clipped = section.evaluate(SCROLL)
+        if not all(clipped) or (key in {"heat", "weekly", "matrix"} and not clipped):
+            raise RuntimeError(f"Unreachable last column or row in {key}")
+    page.evaluate("window.scrollTo(0,document.documentElement.scrollHeight)")
+    if errors or not page.evaluate("window.scrollY+innerHeight>=document.documentElement.scrollHeight-1"):
+        raise RuntimeError(f"Rendering or scroll failure: {errors}")
+    if output:
+        page.screenshot(path=output / f"end-{width}-{skin}.png", full_page=True)
+    print(json.dumps({"width": width, "theme": skin, "widgets": len(state), "hovers": hovers, "end": True}))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--executable", help="Optional local Chromium executable")
+    parser.add_argument("--output", type=Path, help="New directory for synthetic screenshots")
+    args = parser.parse_args()
+    if args.output:
+        args.output.mkdir(parents=True, exist_ok=False)
+    with tempfile.TemporaryDirectory() as tmp:
+        rows = gallery(Path(tmp))
+    with sync_playwright() as api:
+        browser = api.chromium.launch(
+            headless=True,
+            executable_path=args.executable,
+            chromium_sandbox=True,
+            args=["--disable-background-networking", "--no-first-run"],
+        )
+        try:
+            for width in [420, 1440, 1920]:
+                for skin in ("light", "dark"):
+                    page = browser.new_page(
+                        viewport={"width": width, "height": 870}, color_scheme=skin, service_workers="block"
+                    )
+                    try:
+                        inspect(page, rows, args.output, width, skin)
+                    finally:
+                        page.close()
+        finally:
+            browser.close()
+
+
+if __name__ == "__main__":
+    main()

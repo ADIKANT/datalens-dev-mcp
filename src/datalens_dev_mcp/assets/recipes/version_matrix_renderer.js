@@ -53,6 +53,10 @@ module.exports = function renderVersionMatrix(data, config) {
     rows: (data?.rows || []).map(comparison)
   } : data;
   const descriptions = {
+    noChange: en ? 'No change' : 'Без изменений',
+    hwChange: en ? 'Hardware change' : 'Изменение оборудования',
+    swChange: en ? 'Software change' : 'Изменение ПО',
+    blChange: en ? 'Bootloader change' : 'Изменение загрузчика',
     missing: en ? 'Missing' : 'Нет значения',
     manual_not_applicable: en ? 'Not applicable' : 'Неприменимо',
     config_error: en ? 'Configuration error' : 'Ошибка настройки',
@@ -97,21 +101,22 @@ module.exports = function renderVersionMatrix(data, config) {
         const statusPalette = {
           noChange: 'var(--g-color-base-positive-light,#B8F6D6)',
           hwChange: 'var(--g-color-base-warning-light,#FFF2B8)',
-          swChange: 'var(--g-color-base-info-light,#BBD8FF)',
+          swChange: 'var(--g-color-base-info-light,var(--g-color-base-generic,#BBD8FF))',
           blChange: 'var(--g-color-base-danger-light,#FFE1D6)',
           config_error: 'var(--g-color-base-danger-light,#FFE1D6)',
           increase: 'var(--g-color-base-positive-light,#d9f2e6)',
           unchanged: 'var(--g-color-base-generic,#eef2f6)',
           decrease: 'var(--g-color-base-danger-light,#fde3e1)',
           missing: 'transparent',
-          manual_not_applicable: 'var(--g-color-base-neutral-light,#f8fafc)'
+          manual_not_applicable: 'var(--g-color-base-neutral-light,' +
+            'var(--g-color-base-generic-ultralight,#f8fafc))'
         };
         const floating = theme === 'auto' ? 'var(--g-color-base-float,#ffffff)' : palette
           .surface;
         const statusText = {
           noChange: 'var(--g-color-text-positive,#237A57)',
-          hwChange: 'var(--g-color-text-warning,#8A5A00)',
-          swChange: 'var(--g-color-text-info,#0054B8)',
+          hwChange: 'var(--g-color-text-warning,var(--g-color-text-primary,#8A5A00))',
+          swChange: 'var(--g-color-text-info,var(--g-color-text-primary,#0054B8))',
           blChange: 'var(--g-color-text-danger,#B42318)',
           config_error: 'var(--g-color-text-danger,#B42318)',
           missing: palette.muted,
@@ -146,12 +151,20 @@ module.exports = function renderVersionMatrix(data, config) {
             'px;background:' + palette.surface + ';color:' + palette.muted + '">' +
             outer + messages[state] + '</div>');
         }
+        // Размер шапки задают фактические уровни. Сохраняем заданные имена.
+        const levels = columns.reduce((n, col) => Math.max(n, col.headers?.length || 1), 1);
         const headerLabels = numericComparison ? [en ? 'Metric' : 'Показатель'] :
-          table.header_rows?.length ? table.header_rows : [en ? 'Column' : 'Столбец'];
+          Array.from({
+              length: Math.max(levels, table.header_rows?.length || 0)
+            }, (_, i) =>
+            table.header_rows?.[i] || (i === levels - 1 ?
+              table.first_column_label || (en ? 'Item' : 'Объект') :
+              (en ? 'Level ' : 'Уровень ') + (i + 1)));
         const headerHeights = Array.isArray(table.header_heights) && table.header_heights
           .length === headerLabels.length ?
           table.header_heights : headerLabels.map(() => Number(table.header_height) > 0 ?
             Number(table.header_height) : 32);
+        const pinned = headerHeights.reduce((a, b) => a + b, 0) + 112 < options.height;
         const headerTops = headerHeights.map((_, level) => headerHeights.slice(0, level)
           .reduce((a, b) => a + b, 0));
         const firstWidth = Number(table.first_column_width) > 0 ? Number(table
@@ -160,6 +173,8 @@ module.exports = function renderVersionMatrix(data, config) {
           .value_column_width) : 112;
         const gridColumns = firstWidth + 'px repeat(' + columns.length + ', ' + valueWidth +
           'px)';
+        // В низком виджете шапка прокручивается вместе со строками, освобождая место данным.
+        const pinnedTop = level => pinned ? 'top:' + headerTops[level] + 'px;' : '';
         // Склеиваем заголовки только при совпадении всех вышестоящих уровней.
         const headerRows = [];
         for (let level = 0; level < headerLabels.length; level += 1) {
@@ -175,59 +190,35 @@ module.exports = function renderVersionMatrix(data, config) {
                 const parent = columns[start].headers?.[ancestor] ?? '—';
                 return String(columns[end].headers?.[ancestor] ?? '—') === String(parent);
               })) end += 1;
-            let tint = numericComparison ? palette.header : level === 0 ? statusPalette
-              .manual_not_applicable :
-              level === 1 ? palette.header : null;
-            let textColor = palette.text;
-            if (!numericComparison && level === 3) {
-              const positive = ['approved', 'released'].includes(value.toLowerCase());
-              tint = positive ? statusPalette.noChange : statusPalette
-                .manual_not_applicable;
-              textColor = positive ? statusText.noChange : palette.text;
-            }
-            if (!numericComparison && level === 4) {
-              const positive = value.toUpperCase().startsWith('Y');
-              const warning = value.toUpperCase() === 'N';
-              tint = positive ? statusPalette.noChange : warning ? statusPalette.hwChange :
-                statusPalette.manual_not_applicable;
-              textColor = positive ? statusText.noChange : warning ? statusText.hwChange :
-                palette.text;
-            }
-            let content = escape(value);
-            if (!numericComparison && level === 2) content = value.split(/\s*\/\s*|\n/).map(
-              part => '<div>' + escape(part) + '</div>').join('');
-            if (!numericComparison && level === 5 && ['HW', 'SW', 'BL'].includes(value))
-              content += ' version';
-            if (tint) content = tinted(tint, content);
-            headerRows.push('<div role="columnheader" style="position:sticky;top:' +
-              headerTops[level] +
-              'px;z-index:' + (20 - level) + ';grid-column:' + (start + 2) + ' / span ' +
+            const tint = numericComparison || level % 2 ? palette.header :
+              statusPalette.manual_not_applicable;
+            const content = tinted(tint, escape(value));
+            headerRows.push('<div role="columnheader" title="' + escape(value) +
+              '" style="position:sticky;' + pinnedTop(level) +
+              'z-index:' + (20 - level) + ';grid-column:' + (start + 2) + ' / span ' +
               (end - start) +
               ';grid-row:' + (level + 1) + ';box-sizing:border-box;height:' +
               headerHeight +
               'px;padding:6px 10px;background-color:' + floating +
               ';border-right:1px solid ' + palette.line +
-              ';border-bottom:1px solid ' + palette.line + ';color:' + textColor +
-              ';font-size:' + (level === 2 ? 13 : 12) + 'px;line-height:' + (level === 2 ?
-                18 : 16) +
-              'px;font-weight:' + (level >= 2 ? 800 : 700) +
-              ';overflow:hidden;display:flex;' +
-              (level === 2 ?
-                'flex-direction:column;justify-content:center;align-items:flex-start' :
-                'align-items:center') +
+              ';border-bottom:1px solid ' + palette.line + ';color:' + palette.text +
+              ';font-size:12px;line-height:16px;font-weight:700;overflow-wrap:anywhere;' +
+              'overflow:hidden;display:flex;align-items:center' +
               '">' + content + '</div>');
             start = end;
           }
         }
         const firstHeader = headerLabels.map((label, level) =>
-          '<div role="rowheader" style="position:sticky;left:0;top:' +
-          headerTops[level] + 'px;z-index:30;grid-column:1;grid-row:' + (level + 1) +
+          '<div role="rowheader" title="' + escape(label) +
+          '" style="position:sticky;left:0;' + pinnedTop(level) +
+          'z-index:30;grid-column:1;grid-row:' + (level + 1) +
           ';box-sizing:border-box;padding:7px 12px;background:' + floating +
           ';border-right:1px solid ' + palette.line + ';border-bottom:1px solid ' +
           palette.line +
           ';color:' + palette.text +
           ';font-size:12px;line-height:16px;font-weight:800;overflow:hidden;white-space:nowrap">' +
           escape(label) + '</div>').join('');
+        const used = new Set();
         const body = rows.map((row, rowIndex) => {
           const rowNumber = headerLabels.length + rowIndex + 1;
           const label =
@@ -238,18 +229,19 @@ module.exports = function renderVersionMatrix(data, config) {
             palette.line + ';border-bottom:1px solid ' + palette.line + ';color:' +
             palette.text +
             ';font-size:12px;line-height:16px;font-weight:700;' +
-            'color:var(--g-color-text-link,#0054B8);overflow-wrap:anywhere">' + escape(
-              row.label) + '</div>';
+            'overflow-wrap:anywhere">' + escape(row.label) + '</div>';
           const cells = columns.map((column, columnIndex) => {
             const cell = (row.cells || [])[columnIndex] || {};
             // Ручная классификация не перезаписывает найденное автоматически состояние.
             const status = cell.manual_status || cell.status ||
               (cell.value == null ? 'missing' : 'unknown');
+            used.add(Object.hasOwn(descriptions, status) ? status : 'unknown');
             const display = status === 'manual_not_applicable' ? 'NA' :
               status === 'config_error' ? 'CONFIG ERROR' :
               status === 'missing' && !numericComparison ? '-' : String(cell
                 .value ?? '—');
-            return '<div data-id="matrix-cell-' + rowIndex + '-' + columnIndex +
+            return '<div title="' + escape(display) + '" data-id="matrix-cell-' +
+              rowIndex + '-' + columnIndex +
               '" style="grid-column:' +
               (columnIndex + 2) + ';grid-row:' + rowNumber +
               ';box-sizing:border-box;min-width:0;padding:7px 10px;background:' +
@@ -261,19 +253,18 @@ module.exports = function renderVersionMatrix(data, config) {
               (numericComparison ? 'text-align:right;' :
                 'font-family:ui-monospace,SFMono-Regular,monospace;') +
               (numericComparison ? 'overflow-wrap:anywhere;' :
-                'white-space:nowrap;overflow:hidden;') + 'cursor:help">' + escape(
+                'text-overflow:ellipsis;white-space:nowrap;overflow:hidden;') +
+              'cursor:help">' + escape(
                 display) + '</div>';
           }).join('');
           return label + cells;
         }).join('');
-        const legendItems = numericComparison ? ['increase', 'unchanged', 'decrease',
-            'missing'
-          ].map(status =>
-            ({
-              status,
-              label: descriptions[status]
-            })) :
-          presentation.legend.items || [];
+        // В стандартной легенде остаются только состояния из видимой выборки.
+        const legendItems = presentation.legend.items?.length ? presentation.legend.items :
+          Object.keys(descriptions).filter(status => used.has(status)).map(status => ({
+            status,
+            label: descriptions[status]
+          }));
         const legendStyle = 'flex:0 0 auto;display:flex;gap:6px;flex-wrap:wrap;' +
           'font-size:12px;line-height:16px;color:' + palette.text;
         const legend = presentation.legend.mode === 'hidden' ? '' :
@@ -324,7 +315,8 @@ module.exports = function renderVersionMatrix(data, config) {
           const text = status === 'manual_not_applicable' ? 'NA' :
             status === 'config_error' ? 'CONFIG ERROR' :
             status === 'missing' && !numeric ? '-' : String(cell.value ?? '—');
-          const description = descriptions[status] || descriptions.unknown;
+          const description = Object.hasOwn(descriptions, status) ?
+            descriptions[status] : descriptions.unknown;
           const context = cell.tooltip || cell.provenance || '';
           return Editor.generateHtml('<div style="padding:10px"><strong>' + escape(row
               .label) +

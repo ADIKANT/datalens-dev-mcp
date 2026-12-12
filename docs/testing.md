@@ -11,6 +11,8 @@ python -m ruff check src/datalens_dev_mcp tests/replacement
 
 Флаг `--verify-domain-coverage` сверяет вызовы публичных инструментов с обоими реестрами v3. Он нужен для полного запуска. При проверке отдельных файлов опустите его. Уровни проверки описаны в [справке по покрытию API](datalens/api_contract_coverage.md).
 
+При изменении шаблонов Editor проверьте [отрисовку в Chromium](testing/golden_runtime_gallery.md) до общего запуска.
+
 После стабилизации поведения выполните один полный запуск каждого контура. Не
 выдавайте число тестов, конфигурацию или deterministic fixture за live/readback
 доказательство.
