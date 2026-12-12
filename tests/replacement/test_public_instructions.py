@@ -10,7 +10,7 @@ from datalens_dev_mcp.server import list_tools
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = {tool["name"] for tool in list_tools()}
-BASIC = {"datalens-inspect", "datalens-dashboard", "datalens-editor", "datalens-dataset-wizard", "datalens-maintenance"}
+BASIC = {"datalens-inspect", "datalens-dashboard", "datalens-editor", "datalens-dataset-wizard", "datalens-maintenance", "datalens-access-admin"}
 CATALOG = ROOT / "skills"
 NAMES = re.compile(r"\bdl_[a-z][a-z0-9_]+\b")
 LINK = re.compile(r"\]\((?!https?://|mailto:|#)([^ )#]+)(?:#[^ )]+)?\)")
@@ -25,7 +25,7 @@ def test_tool_reference_mentions_every_public_tool(name):
 def test_current_documentation_contains_only_real_tool_names():
     for filename in ["README.md", "README_en.md", "docs/installation.md", "docs/configuration.md",
                      "docs/configuration_en.md", "docs/datalens/api_contract_coverage.md",
-                     "docs/access.md", "docs/access_en.md", "docs/editor-authoring.md", "docs/contract-updates.md"]:
+                     "docs/access.md", "docs/access_en.md", "docs/editor-authoring.md", "docs/contract-updates.md", "docs/administration.md"]:
         doc = (ROOT / filename).read_text()
         assert not set(NAMES.findall(doc)) - TOOLS, filename
     for filename in ["README.md", "README_en.md", "docs/installation.md"]:
@@ -48,6 +48,8 @@ def test_bundled_skill_references_resolve_without_repository():
         "datalens-dataset-wizard/references/dataset-wizard-contracts.md": ["metricComparison", "legendPosition",
                                                                          "AMONG", "_sys.today", "revId"],
         "datalens-inspect/references/direct-reads.md": ["dl_capabilities", "dl_chart_data", "rawData"],
+        "datalens-access-admin/SKILL.md": ["dl_access_preview", "DATALENS_SECRET_DIR", "dl_shared", "dl_admin_license_preview"],
+        "datalens-access-admin/references/delivery.md": ["allow_delivery", "RLS", "dl_subscription_preview"],
         "datalens-maintenance/references/boundaries.md": ["DATALENS_ENV_FILE", "DATALENS_OPENAPI_FILE",
                                                          "DATALENS_SERVICE_ACCOUNT_KEY_FILE"],
     }

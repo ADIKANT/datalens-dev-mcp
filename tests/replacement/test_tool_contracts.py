@@ -78,10 +78,14 @@ def test_provider_errors_are_tool_results_not_protocol_errors(monkeypatch, http_
     assert response["result"]["structuredContent"]["status"] == expected
 
 
-def test_post_dispatch_value_error_is_unknown(monkeypatch):
-    transport = runtime(monkeypatch, ValueError("bad provider decode"))
+def test_post_dispatch_value_error_is_unknown(installation):
+    from test_license_limits import licenses
+
+    transport = installation()
+    licenses(transport)
+    transport.routes["assignLicenses"] = ValueError("bad provider decode")
     result = server.call_tool("dl_admin_assign_licenses", {"assignments": [{"subjectId": "synthetic-user"}]})
-    assert len(transport.calls) == 1
+    assert [body for method, body in transport.calls if method == "assignLicenses"] == [{"userIds": ["synthetic-user"]}]
     assert result["isError"]
     assert result["structuredContent"]["status"] == "write_outcome_unknown"
     assert "reconcil" in result["structuredContent"]["next_action"]

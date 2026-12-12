@@ -21,6 +21,12 @@
 | Каталог | `dl_tenant_details`, `dl_navigation`, `dl_collections` | Доступность папок, настройки установки, поиск, избранное, содержимое и родительская цепочка |
 | Изменение структуры | `dl_container_preview`, `dl_container_apply`, `dl_entry_lock` | Точный состав, конфликты имён, наследуемые права и владение блокировкой |
 | Перенос воркбуков | `dl_workbook_transfer_preview`, `dl_workbook_export`, `dl_workbook_import`, `dl_workbook_transfer_status` | [Порядок переноса и восстановления](workbook-transfer.md), состояние процесса, возможные пропуски, соответствие объектов и настроек |
+| Права | `dl_access`, `dl_access_preview`, `dl_access_apply` | Прямые и наследуемые роли, получатель и риск потери доступа |
+| Общие объекты | `dl_shared`, `dl_shared_preview`, `dl_shared_apply` | Исходный объект, получатель, ссылка и делегирование |
+| Аудит | `dl_audit` | Разрешённый период, страницы, явное право на доступ к метаданным |
+| Встраивание | `dl_embed`, `dl_embed_preview`, `dl_embed_apply`, `dl_embed_url` | Локальное хранение ключа, экспорт и защищённые параметры |
+| Рассылки | `dl_subscription`, `dl_subscription_preview`, `dl_subscription_apply` | Состояние дашборда или отчёта, получатели, расписание и условия доставки |
+| Лимиты | `dl_admin_license_preview`, `dl_admin_set_license_limit` | [Оценка последствий](administration.md) для текущего и следующего периода |
 | Лицензии | `dl_admin_inventory`, `dl_admin_assign_licenses` | Сначала права и лимиты. Передайте `user_ids` или однозначные прежние `assignments` |
 
 ## Примеры чтения

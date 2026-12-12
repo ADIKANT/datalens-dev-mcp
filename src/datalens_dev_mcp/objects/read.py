@@ -268,6 +268,14 @@ class ObjectReadService:
             # Preserve v1 document coordinates, schemeVersion and legacy chart data.
             # Passing this object through a v3 SDK converter would silently migrate it.
             payload = raw.get("entry", raw)
+        elif requested_type == "datalens_skill":
+            request = {"entryId": object_id, "includePermissions": True,
+                       **({"revId": revision_id} if revision_id else {"branch": branch})}
+            payload = self.api.read("getSkill", request)
+            pointer = revision_id or payload.get("savedId" if branch == "saved" else "publishedId")
+            if not pointer or payload.get("revId") != pointer:
+                raise DataLensApiError("Skill revision is missing or differs from the selected branch",
+                                       remote_code="identity_mismatch", stage="response_validation")
         elif requested_type == "report":
             from datalens_dev_mcp.authoring.reports import read_report
 
@@ -302,7 +310,7 @@ class ObjectReadService:
         # envelope so existing operation receipts can reconcile without replay.
         requested_subtype = "advanced-chart_node" if object_type == "advanced_chart" else object_type
         if ((requested_type == "chart" and observed_type not in CHART_TYPES)
-                or (observed_type in CHART_TYPES | {"dashboard", "dataset", "connection", "html_page", "workbook", "report"}
+                or (observed_type in CHART_TYPES | {"dashboard", "dataset", "connection", "html_page", "workbook", "report", "datalens_skill"}
                     and requested_type != "chart" and observed_type != requested_type)):
             raise ResponseIdentityError("object_type", requested, observed)
         if (requested_subtype in EDITOR_SUBTYPES and observed_subtype in EDITOR_SUBTYPES
@@ -323,6 +331,8 @@ class ObjectReadService:
             "object": payload,
             "observed_identity": observed,
         }
+        if requested_type == "datalens_skill":
+            result["untrusted_content"] = True
         if object_type == "html_page":
             result["metadata_verified"] = bool(actual_revision)
             result["content_status"] = "unavailable"

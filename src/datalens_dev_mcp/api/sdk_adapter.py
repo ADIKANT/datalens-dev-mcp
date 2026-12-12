@@ -736,6 +736,8 @@ class SdkAdapter:
         return self._replace(object_type, object_id, snapshot, publish=True)
 
     def delete(self, object_type: str, object_id: str) -> dict[str, Any]:
+        if object_type == "datalens_skill":
+            return self._direct_api().write("deleteSkill", {"entryId": object_id})
         if object_type == "report":
             return self._direct_api().write("deleteReport", {"entryId": object_id})
         if object_type == "html_page":

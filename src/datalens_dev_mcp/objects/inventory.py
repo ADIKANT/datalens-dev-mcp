@@ -48,7 +48,10 @@ def structure(runtime, kind, identifier):
 
 
 def permission(row, required: str) -> None:
-    rights = row.get("permissions", {})
+    require_right(row.get("permissions", {}), required)
+
+
+def require_right(rights: dict, required: str) -> None:
     if rights.get(required) is not True or rights.get("limitedView") is True:
         raise DataLensSafetyError("A complete view and explicit provider permission are required for " + required)
 

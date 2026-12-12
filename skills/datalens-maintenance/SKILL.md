@@ -1,6 +1,6 @@
 ---
 name: datalens-maintenance
-description: Use for DataLens collections, folder and workbook moves, entry locks, native export and import, backup and recovery, inspecting administrative capabilities, previewing or applying dependency-safe cleanup, or working on standalone HTML Pages. Not for Editor HTML cells, ordinary chart authoring, or RLS identity lookup.
+description: Use for DataLens collections, folder and workbook moves, entry locks, native export and import, backup and recovery, previewing or applying dependency-safe cleanup, or working on standalone HTML Pages. Not for Editor HTML cells, ordinary chart authoring, or RLS identity lookup.
 ---
 
 # DataLens Maintenance
@@ -9,7 +9,7 @@ Read [maintenance boundaries](references/boundaries.md) for backup completeness,
 
 Work from the exact project/subproject. Inventory the requested scope completely when discovering a set or claiming a workbook-wide backup/cleanup; retain partial/unresolved results. Exact known backup targets need only their addressed readbacks. Exact known cleanup candidates need a fresh complete dependency preview and preserve checks, not an additional workbook inventory. A partial listing cannot prove absence; reuse sufficient current evidence. An administration inventory or exact Page metadata question needs only the corresponding addressed reads; it does not start a cleanup or visual cycle. Do not repeat completed cleanup merely to validate another change.
 
-Follow [authorized scope and delivery](../datalens-dashboard/references/authorized-scope.md) for effects and multi-object completion. Route ordinary reads and cloud RLS subject resolution to `datalens-inspect`, dashboard composition to `datalens-dashboard`, native fields/charts to `datalens-dataset-wizard`, and HTML inside JavaScript charts to `datalens-editor`.
+Follow [authorized scope and delivery](../datalens-dashboard/references/authorized-scope.md) for effects and multi-object completion. Route licenses, permissions, delegation, metadata audit, embedding and subscriptions to `datalens-access-admin`. Route ordinary reads and cloud RLS subject resolution to `datalens-inspect`, dashboard composition to `datalens-dashboard`, native fields/charts to `datalens-dataset-wizard`, and HTML inside JavaScript charts to `datalens-editor`.
 
 For unknown effects follow [repeat-effect recovery](../datalens-dashboard/references/authorized-scope.md#unknown-outcomes-and-repeat-effects): only proven non-application or separate informed repeat authorization permits another attempt. Failed reconciliation, absent inventory and a new operation_id do not make a retry safe.
 

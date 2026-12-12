@@ -13,7 +13,7 @@ python3 -m venv .venv
 
 Smoke проверяет импорт из `site-packages` без `PYTHONPATH`, совпадение версии, инициализацию stdio и закрытый набор из 25 инструментов из временной папки. Это offline-доказательство установки, а не проверка live-доступа или отображения.
 
-Установите или включите repository plugin поддержанным способом клиента. Его [manifest](../.codex-plugin/plugin.json) подключает пять domain skills и [.mcp.json](../.mcp.json). Bundled stdio-конфигурация:
+Установите или включите repository plugin поддержанным способом клиента. Его [manifest](../.codex-plugin/plugin.json) подключает предметные инструкции и [.mcp.json](../.mcp.json). Bundled stdio-конфигурация:
 
 ```json
 {

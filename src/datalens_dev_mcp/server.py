@@ -32,16 +32,31 @@ from datalens_dev_mcp.config import DataLensConfig
 from datalens_dev_mcp.dataset.contracts import extract_dataset_fields, validate_dataset_fields
 from datalens_dev_mcp.dataset.preview import DatasetPreviewService
 from datalens_dev_mcp.editor.validation import validate_editor_draft
-from datalens_dev_mcp.maintenance import admin_capabilities
-from datalens_dev_mcp.objects import containers, locks, navigation, transfer
+from datalens_dev_mcp.objects import (
+    access,
+    audit,
+    containers,
+    embedding,
+    licensing,
+    locks,
+    navigation,
+    shared,
+    subscriptions,
+    transfer,
+)
 from datalens_dev_mcp.objects.backup import BackupService
 from datalens_dev_mcp.objects.cleanup import CleanupService
 from datalens_dev_mcp.objects.read import ObjectReadService
 from datalens_dev_mcp.objects.write import default_mutation_service
 from datalens_dev_mcp.operation_store import OperationStore, compact_operation, normalize_operation
 from datalens_dev_mcp.runtime_identity import runtime_identity
-from datalens_dev_mcp.schemas.domain import BOOL, EDITION, EVIDENCE_TOOLS, IDS, REVISION, STR, VERSION
+from datalens_dev_mcp.schemas.access import ACCESS_TOOLS
+from datalens_dev_mcp.schemas.audit import AUDIT_TOOLS
+from datalens_dev_mcp.schemas.domain import BOOL, EDITION, EVIDENCE_TOOLS, REVISION, STR, VERSION
+from datalens_dev_mcp.schemas.embedding import EMBEDDING_TOOLS
+from datalens_dev_mcp.schemas.licensing import LICENSING_TOOLS
 from datalens_dev_mcp.schemas.navigation import BOOK_FILTERS, ENTRY_FILTERS, NAVIGATION_TOOLS
+from datalens_dev_mcp.schemas.subscriptions import SUBSCRIPTIONS_TOOLS
 from datalens_dev_mcp.schemas.tool_inputs import (
     CHANGE,
     DASHBOARD_PATCH,
@@ -60,10 +75,52 @@ from datalens_dev_mcp.schemas.tool_inputs import (
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
 ToolHandler = Callable[..., dict[str, Any]]
-BOUNDED_MUTATIONS = {"dl_workbook_export", "dl_workbook_import", "dl_container_apply", "dl_object_create", "dl_object_update", "dl_object_publish", "dl_entry_lock"}
-BOUNDED_READ_TOOLS = {"dl_tenant_details", "dl_workbook_transfer_preview", "dl_workbook_transfer_status",
-                      "dl_container_preview", "dl_collections", "dl_navigation", "dl_html_page_preview", "dl_chart_data", "dl_entry_state_get", "dl_object_get", "dl_object_relations", "dl_object_revisions", "dl_workbooks_list",
-                      "dl_workbook_entries", "dl_dashboard_snapshot", "dl_dataset_preview", "dl_operation_reconcile"}
+BOUNDED_MUTATIONS = {
+    "dl_access_apply",
+    "dl_admin_assign_licenses",
+    "dl_admin_set_license_limit",
+    "dl_container_apply",
+    "dl_embed_apply",
+    "dl_entry_lock",
+    "dl_object_create",
+    "dl_object_publish",
+    "dl_object_update",
+    "dl_shared_apply",
+    "dl_subscription_apply",
+    "dl_workbook_export",
+    "dl_workbook_import",
+}
+BOUNDED_READ_TOOLS = {
+    "dl_access",
+    "dl_access_preview",
+    "dl_admin_inventory",
+    "dl_admin_license_preview",
+    "dl_audit",
+    "dl_chart_data",
+    "dl_collections",
+    "dl_container_preview",
+    "dl_dashboard_snapshot",
+    "dl_dataset_preview",
+    "dl_embed",
+    "dl_embed_preview",
+    "dl_embed_url",
+    "dl_entry_state_get",
+    "dl_html_page_preview",
+    "dl_navigation",
+    "dl_object_get",
+    "dl_object_relations",
+    "dl_object_revisions",
+    "dl_operation_reconcile",
+    "dl_shared",
+    "dl_shared_preview",
+    "dl_subscription",
+    "dl_subscription_preview",
+    "dl_tenant_details",
+    "dl_workbook_entries",
+    "dl_workbook_transfer_preview",
+    "dl_workbook_transfer_status",
+    "dl_workbooks_list",
+}
 
 
 def dl_server_info() -> dict[str, Any]:
@@ -149,6 +206,78 @@ def dl_entry_state_create(**arguments: Any) -> dict:
 def _read_service() -> ObjectReadService:
     runtime = get_runtime()
     return ObjectReadService(api=runtime.api, sdk=runtime.sdk)
+
+
+def dl_access(**arguments: Any) -> dict:
+    return access.access(get_runtime(), **arguments)
+
+
+def dl_access_preview(**arguments: Any) -> dict:
+    return access.preview(get_runtime(), **arguments)
+
+
+def dl_access_apply(**arguments: Any) -> dict:
+    return access.apply(get_runtime(), **arguments)
+
+
+def dl_shared(**arguments: Any) -> dict:
+    return shared.read(get_runtime(), **arguments)
+
+
+def dl_shared_preview(**arguments: Any) -> dict:
+    return shared.preview(get_runtime(), **arguments)
+
+
+def dl_shared_apply(**arguments: Any) -> dict:
+    return shared.apply(get_runtime(), **arguments)
+
+
+def dl_audit(**arguments: Any) -> dict:
+    return audit.read(get_runtime(), **arguments)
+
+
+def dl_admin_inventory(**arguments: Any) -> dict:
+    return licensing.inventory(get_runtime(), **arguments)
+
+
+def dl_admin_assign_licenses(**arguments: Any) -> dict:
+    return licensing.assign(get_runtime(), **arguments)
+
+
+def dl_admin_license_preview(**arguments: Any) -> dict:
+    return licensing.preview(get_runtime(), **arguments)
+
+
+def dl_admin_set_license_limit(**arguments: Any) -> dict:
+    return licensing.set_limit(get_runtime(), **arguments)
+
+
+def dl_embed(**arguments: Any) -> dict:
+    return embedding.read(get_runtime(), **arguments)
+
+
+def dl_embed_preview(**arguments: Any) -> dict:
+    return embedding.preview(get_runtime(), **arguments)
+
+
+def dl_embed_apply(**arguments: Any) -> dict:
+    return embedding.apply(get_runtime(), **arguments)
+
+
+def dl_embed_url(**arguments: Any) -> dict:
+    return embedding.url(get_runtime(), **arguments)
+
+
+def dl_subscription(**arguments: Any) -> dict:
+    return subscriptions.read(get_runtime(), **arguments)
+
+
+def dl_subscription_preview(**arguments: Any) -> dict:
+    return subscriptions.preview(get_runtime(), **arguments)
+
+
+def dl_subscription_apply(**arguments: Any) -> dict:
+    return subscriptions.apply(get_runtime(), **arguments)
 
 
 def dl_tenant_details() -> dict:
@@ -532,41 +661,6 @@ def dl_cleanup_apply(preview: dict[str, Any], confirmed_delete: list[dict[str, A
                                         repeat_of=repeat_of)
 
 
-def dl_admin_inventory() -> dict[str, Any]:
-    api = get_runtime().api
-    return {
-        **admin_capabilities(),
-        "licenses": api.read("getLicenses", {}),
-        "limits": api.read("getLicensesLimit", {}),
-    }
-
-
-def dl_admin_assign_licenses(assignments: list[dict[str, Any]] | None = None,
-                             user_ids: list[str] | None = None) -> dict[str, Any]:
-    if (assignments is None) == (user_ids is None):
-        raise InputContractError("Choose user_ids or unambiguous legacy assignments")
-    if assignments is not None:
-        user_ids = []
-        for index, item in enumerate(assignments):
-            if len(item) != 1 or next(iter(item)) not in {"userId", "user_id", "subjectId"}:
-                raise InputContractError(f"assignments/{index}: expected one user identifier without role or license overrides")
-            user_ids.append(next(iter(item.values())))
-    if (not user_ids or len(user_ids) > 1000 or not all(isinstance(i, str) and i.strip() == i and i for i in user_ids)
-            or len(set(user_ids)) != len(user_ids)):
-        raise InputContractError("user_ids requires 1..1000 distinct nonempty identifiers")
-    runtime = get_runtime()
-    registry = evidence.contracts_for(runtime, "assignLicenses")
-    request = {"userIds": user_ids}
-    registry.validate("assignLicenses", request)
-    result = runtime.api.write("assignLicenses", request)
-    if not isinstance(result, list) or not all(isinstance(row, dict) and row.get("userId") in user_ids for row in result):
-        raise DataLensApiError("License response does not match assignment", remote_code="invalid_response", response_received=True)
-    if {item.get("userId") for item in result} != set(user_ids):
-        return {"ok": False, "status": "partial_success", "result": result,
-                "next_action": "Inspect license inventory for each requested user before continuing."}
-    return {"ok": True, "operation": "assign", "revoke_supported": False, "result": result}
-
-
 TOOLS: dict[str, ToolHandler] = {
     "dl_capabilities": dl_capabilities,
     "dl_chart_data": dl_chart_data,
@@ -578,6 +672,24 @@ TOOLS: dict[str, ToolHandler] = {
     "dl_auth_check": dl_auth_check,
     "dl_auth_refresh": dl_auth_refresh,
     "dl_method_schema": dl_method_schema,
+    "dl_access": dl_access,
+    "dl_access_preview": dl_access_preview,
+    "dl_access_apply": dl_access_apply,
+    "dl_shared": dl_shared,
+    "dl_shared_preview": dl_shared_preview,
+    "dl_shared_apply": dl_shared_apply,
+    "dl_audit": dl_audit,
+    "dl_admin_inventory": dl_admin_inventory,
+    "dl_admin_assign_licenses": dl_admin_assign_licenses,
+    "dl_admin_license_preview": dl_admin_license_preview,
+    "dl_admin_set_license_limit": dl_admin_set_license_limit,
+    "dl_embed": dl_embed,
+    "dl_embed_preview": dl_embed_preview,
+    "dl_embed_apply": dl_embed_apply,
+    "dl_embed_url": dl_embed_url,
+    "dl_subscription": dl_subscription,
+    "dl_subscription_preview": dl_subscription_preview,
+    "dl_subscription_apply": dl_subscription_apply,
     "dl_tenant_details": dl_tenant_details,
     "dl_workbook_transfer_status": dl_workbook_transfer_status,
     "dl_workbook_transfer_preview": dl_workbook_transfer_preview,
@@ -608,12 +720,15 @@ TOOLS: dict[str, ToolHandler] = {
     "dl_backup_export": dl_backup_export,
     "dl_cleanup_preview": dl_cleanup_preview,
     "dl_cleanup_apply": dl_cleanup_apply,
-    "dl_admin_inventory": dl_admin_inventory,
-    "dl_admin_assign_licenses": dl_admin_assign_licenses,
 }
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
     *EVIDENCE_TOOLS,
+    *ACCESS_TOOLS,
+    *AUDIT_TOOLS,
+    *LICENSING_TOOLS,
+    *EMBEDDING_TOOLS,
+    *SUBSCRIPTIONS_TOOLS,
     *NAVIGATION_TOOLS,
     {
         "name": "dl_server_info",
@@ -697,7 +812,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "object_type": {"type": "string", "enum": ["chart", "widget", "editor_chart", "wizard_chart", "ql_chart", "dashboard", "dash", "dataset", "connection", "workbook", "html_page", "report", "advanced_chart", "advanced-chart_node", "table_node", "d3_node", "markdown_node", "control_node"]},
+                "object_type": {"type": "string", "enum": ["chart", "widget", "editor_chart", "wizard_chart", "ql_chart", "dashboard", "dash", "dataset", "connection", "workbook", "html_page", "report", "datalens_skill", "advanced_chart", "advanced-chart_node", "table_node", "d3_node", "markdown_node", "control_node"]},
                 "object_id": {"type": "string", "minLength": 1},
                 "branch": {"type": "string", "enum": ["saved", "published"], "default": "saved"},
                 "revision_id": {"type": ["string", "null"]},
@@ -1036,29 +1151,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         },
         "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": True},
     },
-    {
-        "name": "dl_admin_inventory",
-        "description": "Read documented license inventory and limits; report that license revoke is unsupported.",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True},
-    },
-    {
-        "name": "dl_admin_assign_licenses",
-        "description": "Apply explicit documented license assignments; this operation does not support revoke.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {"assignments": {"type": "array", "minItems": 1, "maxItems": 1000, "items": {"type": "object"}},
-                           "user_ids": IDS},
-            "oneOf": [{"required": ["assignments"]}, {"required": ["user_ids"]}],
-            "additionalProperties": False,
-        },
-        "annotations": {
-            "readOnlyHint": False,
-            "destructiveHint": False,
-            "idempotentHint": False,
-            "openWorldHint": True,
-        },
-    },
+
 ]
 
 
@@ -1137,7 +1230,7 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
                 result = handler(**supplied)
         except Exception as exc:  # noqa: BLE001 - failures belong to CallToolResult, not JSON-RPC parsing.
             effect_possible = name in {"dl_object_create", "dl_object_update", "dl_object_publish",
-                                       "dl_cleanup_apply", "dl_admin_assign_licenses", "dl_entry_state_create"} or (
+                                       "dl_cleanup_apply", "dl_entry_state_create"} or (
                                            name == "dl_screenshot" and supplied.get("s3") is True)
             result = error_response(exc, effect_possible=effect_possible)
         if not result.get("ok", True) and "issues" in result and "status" not in result:

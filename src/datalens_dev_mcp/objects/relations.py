@@ -33,7 +33,7 @@ def canonical_object_type(value: str) -> str:
     aliases = {**dict.fromkeys(EDITOR_SUBTYPES, "editor_chart"),
                "advanced_chart": "editor_chart", "dash": "dashboard", "widget": "chart"}
     canonical = aliases.get(value, value)
-    if canonical not in CHART_TYPES | {"workbook", "connection", "dataset", "chart", "dashboard", "html_page", "report"}:
+    if canonical not in CHART_TYPES | {"workbook", "connection", "dataset", "chart", "dashboard", "html_page", "report", "datalens_skill"}:
         raise InputContractError("unsupported object_type; use a documented object family or subtype")
     return canonical
 

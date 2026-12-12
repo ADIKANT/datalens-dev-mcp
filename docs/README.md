@@ -2,7 +2,7 @@
 
 **Русский** · [English](README_en.md) · [Главная](../README.md)
 
-`datalens-dev-mcp` — локальный Codex plugin и Python stdio backend для прямых типизированных операций Yandex DataLens. Модель выбирает одну из пяти предметных skills; сервер не содержит task compiler, journal или workflow engine.
+`datalens-dev-mcp` — локальный Codex plugin и Python stdio backend для прямых типизированных операций Yandex DataLens. Модель выбирает инструкцию по задаче и вызывает соответствующие инструменты.
 
 ## Актуальный контракт
 
@@ -22,6 +22,7 @@
 - [Dataset и Wizard](../skills/datalens-dataset-wizard/SKILL.md)
 - [Editor](../skills/datalens-editor/SKILL.md)
 - [Dashboard](../skills/datalens-dashboard/SKILL.md)
+- [Access and administration](../skills/datalens-access-admin/SKILL.md)
 - [Maintenance](../skills/datalens-maintenance/SKILL.md)
 
 Canonical runtime contract — `tools/list` установленного backend. Старые документы, не перечисленные в этом индексе, относятся к версиям до 1.0 и не определяют текущую поверхность или lifecycle.

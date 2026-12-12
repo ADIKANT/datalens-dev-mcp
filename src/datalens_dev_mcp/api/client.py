@@ -254,8 +254,17 @@ class DataLensApiClient:
         registry.validate(method, payload)
         return registry
 
-    def read(self, method: str, payload: dict[str, Any] | None = None, *, allow_auth_refresh: bool = True) -> dict | list:
+    def read(self, method: str, payload: dict[str, Any] | None = None, *, allow_auth_refresh: bool = True,
+             audit_mode: bool = False) -> dict | list:
         contract = self._contract(method, dict(payload or {}), readonly=True)
+        audit = {}
+        if audit_mode:
+            from datalens_dev_mcp.api.audit import audit_header
+
+            if self.capabilities:
+                self.capabilities.require(method)
+            contract = self.capabilities.registry if self.capabilities else self.operation_registry
+            audit = audit_header(contract, method, dict(payload or {}))
         auth_refreshed = False
         transient_attempts = 0
         deadline = time.monotonic() + self.config.read_budget_sec
@@ -269,7 +278,7 @@ class DataLensApiClient:
                 raise DataLensApiError(f"{method} exhausted its safe read budget", method=method,
                                        remote_code="read_budget_exhausted")
             try:
-                headers = self._headers(method)
+                headers = {**self._headers(method), **audit}
                 if isinstance(self.transport, HttpJsonTransport):
                     result = self.transport.call(method, dict(payload or {}), headers, deadline=deadline)
                 else:
