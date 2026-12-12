@@ -48,6 +48,8 @@ python3 -m venv .venv
 
 Сервер использует официальный `datalens-sdk==3.3.1` и типизированные адаптеры Public API. На 12 декабря 2026 года каталог v3 содержит 179 операций Cloud и 128 контрактов Enterprise с учётом кандидатов SDK. Наличие записи в каталоге, реализация, доступность в установке и права проверяются отдельно. Запросите `dl_method_schema(method="getChartData",detail=true)` для схемы провайдера. Схемы вызовов MCP возвращает `tools/list`.
 
+Для прежних установок доступны проверяемые отдельно контракты v2. Работа с дашбордом и Wizard требует согласованных схем чтения и записи. Проверьте ограничения через `dl_method_schema` до правки.
+
 [Покрытие и ограничения](docs/datalens/api_contract_coverage.md) · [Обновление контрактов](docs/contract-updates.md) · [Проверки выпуска](docs/testing/stable-releases.md)
 
 Для разработки установите `python -m pip install -e '.[test,dev]'` и выполните `python -m pytest tests/replacement -q`.

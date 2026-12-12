@@ -15,7 +15,7 @@ import datalens_sdk
 from datalens_dev_mcp import __version__
 from datalens_dev_mcp.provenance import PACKAGE_EXCLUDES, content_digest
 
-CAPABILITY_REVISION = "2026-12-12.9"
+CAPABILITY_REVISION = "2026-12-12.10"
 _ACTIVE_SDK_VERSION = datalens_sdk.__version__
 _PACKAGE_ROOT = Path(__file__).resolve().parent
 

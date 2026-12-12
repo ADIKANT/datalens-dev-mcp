@@ -48,6 +48,8 @@ The [Platform guide](skills/datalens-platform/SKILL.md) covers environments, sto
 
 The official `datalens-sdk==3.3.1` and typed Public API adapters share one runtime. The December 12, 2026 v3 catalog covers 179 Cloud contracts and 128 Enterprise contracts including SDK candidates. Documentation, implementation, installation availability and user permissions are independent. Use `dl_method_schema(method="getChartData",detail=true)` for the provider schema and `tools/list` for the MCP input contract.
 
+Legacy v2 installations use separate contracts. Dashboard and Wizard authoring requires matching read and write generations. Inspect the adapter notes in `dl_method_schema` before editing.
+
 [Coverage](docs/datalens/api_contract_coverage.md) · [Contract updates](docs/contract-updates.md) · [Release checks](docs/testing/stable-releases.md)
 
 For development run `python -m pip install -e '.[test,dev]'` and `python -m pytest tests/replacement -q`.

@@ -280,9 +280,6 @@ class InstallationCapabilities:
             return "not_available_in_installation"
         if method not in self.registry.catalog()["operations"]:
             return "unreviewed"
-        if self.registry.get(method).get("legacy_format") and method in {
-                "createDashboard", "updateDashboard", "createWizardChart", "updateWizardChart"}:
-            return "unsupported_version"
         return "available"
 
     def require(self, method: str) -> dict:

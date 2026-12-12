@@ -31,7 +31,10 @@ def test_reviewed_header_allowlist_and_no_leak_into_ordinary_reads(installation,
         site.routes[method] = site.sample(method)
         if method == "getQLChart":
             site.routes[method] = {"entry": {"entryId": "test", "scope": "widget", "type": "ql"}}
-        site.runtime.api.read(method, site.sample(method, response=False), audit_mode=True)
+        body = site.sample(method, response=False)
+        if method == "getDataset":
+            site.routes[method]["id"] = body["datasetId"]
+        site.runtime.api.read(method, body, audit_mode=True)
     assert all(value == "true" for _, value in originals)
     assert {method for method, _ in originals} == allowed
     with pytest.raises((DataLensApiError, ValueError)):
@@ -58,6 +61,7 @@ def test_audit_requires_explicit_scope_and_avoids_credential_slots(installation)
     )
 
 
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_updates_are_scoped_per_page_and_user_audit_is_enterprise_only(installation):
     site = installation()
     row = site.sample("getAuditEntriesUpdates")["entries"][0]

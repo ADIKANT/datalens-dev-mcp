@@ -23,6 +23,10 @@ def wizard_builder(client: Any, dataset: Dataset, specification: Mapping[str, An
     Role names are deliberately not arbitrary SDK method names.
     """
     specification, profile = resolve_wizard_presentation(specification)
+    return _configure_wizard(client, dataset, specification, profile, name=name, location=location)
+
+
+def _configure_wizard(client, dataset, specification, profile, *, name, location):
     visualization = str(specification.get("visualization") or "")
     if visualization not in WIZARD_VARIANTS:
         raise ValueError(f"unsupported Wizard visualization: {visualization}")
@@ -194,7 +198,7 @@ def resolve_wizard_presentation(specification: Mapping[str, Any]) -> tuple[dict[
     title = values["visible_title"]
     result.setdefault("title", title.get("text", ""))
     result.setdefault("title_mode", "show" if title.get("visible") and title.get("owner") == "chart" else "hide")
-    if visualization not in {"flat_table", "pivot_table", "indicator"}:
+    if visualization not in {"flat_table", "pivot_table", "indicator", "treemap"}:
         mode = values.get("legend", {}).get("mode", "dynamic_series")
         roles = result.get("roles") or {}
         axis = "x" if visualization in {"bar", "bar_100p"} else "y"
@@ -343,10 +347,22 @@ def prepare_wizard_create(client: Any, dataset: Dataset, specification: Mapping[
         registry = capabilities.registry
     elif registry is None:
         registry = OperationRegistry.load(client.INSTALLATION)
-    builder = wizard_builder(client, dataset, specification, name=name, location=location)
+    resolved, profile = resolve_wizard_presentation(specification)
+    legacy = registry.get("createWizardChart").get("legacy_format")
+    projected = resolved
+    if legacy and resolved["visualization"] == "treemap":
+        projected = {k: v for k, v in resolved.items() if k != "legend"}
+    builder = _configure_wizard(client, dataset, projected, profile, name=name, location=location)
     payload = WizardChartConverter.from_domain_create(builder.to_spec()).to_payload()
     visual = payload["data"]["visualization"]
     fields = {field["guid"]: field for field in dataset.result_schema}
+    if legacy:
+        from datalens_dev_mcp.wizard.legacy import legacy_wizard_payload
+
+        wire = legacy_wizard_payload(payload, dataset, resolved)
+        registry.validate("createWizardChart", wire)
+        # Only the historical adapter may dispatch this request.
+        return None, wire
     if not apply_native(specification, registry, visual, fields=fields):
         return builder, payload
     # Raw creation accepts a complete, converted v3 document. The synthetic source

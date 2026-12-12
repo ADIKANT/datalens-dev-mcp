@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.5
+
+- Bind dataset reads to both the requested ID and selected revision before querying. Reject mismatched branch pointers and changes to provider-owned identity fields during diff and update.
+- Verify schema-valid round trips through each designated MCP tool for 179 Cloud and 128 Enterprise contracts on v3, plus 95 Cloud and 88 Enterprise contracts on v2, using offline providers.
+- Author DashboardV1 and 15 version-15 Wizard visualizations on confirmed v2 installations. Guard generation mismatches, preserve native layout and unknown fields, and publish verified saved revisions. Restrict legacy HTML publishing to the verified revision.
+- Check the actual SDK and HTTP envelopes against the active version. Request workbook permissions explicitly and preserve future dataset sources as read-only metadata. Keep the published schemas and strict coverage tests intact.
+
 ## 1.7.4
 
 - Add edition-specific operating checks for Enterprise upgrades, Cloud connectors, AI restrictions, usage analytics and workspace storage.

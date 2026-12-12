@@ -98,3 +98,13 @@ Modifications narrow interface routing and capabilities, preserve typed mutation
 Exact source paths, commit/tag identities, applicability and deliberate exclusions are recorded in [upstream provenance](skills/datalens-inspect/references/upstream-provenance.md).
 
 The MIT-licensed `datalens-tech/datalens-mcp` README at commit `3638be038284484de8c7320901f745d0c00a0a6f` supplied architectural inspiration for selective schema discovery only; no code, text or bundled dependencies were copied from it.
+
+## DataLens SDK interoperability data
+
+The normalized Public API v2 Wizard settings and synthetic request checksums
+in `src/datalens_dev_mcp/schemas/wizard-v2-templates.json` are derived from
+the output of the [DataLens SDK 0.9.0](https://github.com/datalens-tech/datalens-sdk/tree/v0.9.0)
+converter. Copyright YANDEX LLC. [Apache License 2.0](LICENSE).
+The generator removes example fields and stores only the reusable defaults and
+checksums. Runtime conversion is implemented by this project. The archived SDK
+is excluded from the distribution.

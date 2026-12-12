@@ -44,9 +44,10 @@ def test_provider_exchange_and_probe_share_one_token_without_exposing_it(install
 
 
 @pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_visible_collections_do_not_change_folder_or_workbook_scope(installation, edition):
     site = installation(edition)
-    if edition == "yacloud":
+    if edition == "yacloud" and site.config.api_version == "3":
         ready(site)
         site.routes["getTenantDetails"]["foldersEnabled"] = True
         assert site.invoke("tenant_details")["ok"]
@@ -90,3 +91,18 @@ def test_discovery_and_audit_do_not_expand_the_effect(installation, edition):
     )
     assert audit["ok"] and audit["items"] == [], audit
     assert all(m.startswith(("get", "list")) for m, _ in site.calls)
+
+
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_archived_metadata_and_audit(installation, edition):
+    site = installation(edition, api_version="2")
+    site.routes.update(
+        getEntriesRelations={"relations": []},
+        listEmbeds=[{**site.sample("listEmbeds")[0], "entryId": "target"}],
+        getAuditEntriesUpdates={"entries": []},
+    )
+    assert site.invoke("object_relations", object_id="board", direction="to")["ok"]
+    assert site.invoke("embed", action="list", entry_id="target")["items"][0]["entryId"] == "target"
+    assert site.invoke(
+        "audit", action="updates", start="2026-01-01T00:00:00Z", end="2026-01-02T00:00:00Z", entry_ids=["target"]
+    )["ok"]

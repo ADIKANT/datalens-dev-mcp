@@ -82,6 +82,7 @@ EMBED = {
 
 
 @pytest.mark.parametrize("edition", ["enterprise", "yacloud"])
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_one_time_key_does_not_escape_and_signed_url_is_edition_scoped(installation, tmp_path, edition):
     vault = tmp_path / "private"
     vault.mkdir(mode=0o700)

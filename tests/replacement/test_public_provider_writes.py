@@ -3,7 +3,7 @@
 from copy import deepcopy
 
 import pytest
-from test_public_provider_objects import BOTH, FAMILIES, _install
+from test_public_provider_objects import BOTH, _install, supported_objects
 from test_typed_dashboard_graph import DATASET_SPEC, _dataset_validation
 
 from datalens_dev_mcp.api.policy import OBJECTS
@@ -62,7 +62,7 @@ def _stub(site, family, creating, monkeypatch):
     state = _install(site, family)
     row = state.get("entry", state)
     source = ["<html><body>Original</body></html>"]
-    if family == "HtmlPage":
+    if family == "HtmlPage" and site.config.api_version == "3":
         site.routes["getHtmlPagePreviewUrl"] = {"url": "https://synthetic.invalid/content"}
         monkeypatch.setattr("datalens_dev_mcp.maintenance.read_html_preview", lambda url: source[0])
     if family == "QLChart" and not creating:
@@ -93,6 +93,8 @@ def _stub(site, family, creating, monkeypatch):
             row.update(dataset=deepcopy(dataset), name=data.get("name", row["name"]))
         elif family == "HtmlPage":
             source[0] = data["content"]
+            if site.config.api_version == "2":
+                row["data"] = {"content": data["content"]}
         else:
             for key in ("data", "annotation", "meta", "links"):
                 if key in data:
@@ -130,8 +132,7 @@ def _assert_success(site, result, method):
     assert result["status"] == "completed"
 
 
-@pytest.mark.parametrize("edition", BOTH)
-@pytest.mark.parametrize("family", FAMILIES)
+@pytest.mark.parametrize("edition,family,installation", supported_objects(writes=True), indirect=["installation"])
 def test_create_with_registered_provider_contract(installation, edition, family, monkeypatch):
     site = installation(edition)
     _stub(site, family, True, monkeypatch)
@@ -142,8 +143,9 @@ def test_create_with_registered_provider_contract(installation, edition, family,
     _assert_success(site, result, "create" + family)
 
 
-@pytest.mark.parametrize("edition", BOTH)
-@pytest.mark.parametrize("family", FAMILIES)
+@pytest.mark.parametrize(
+    "edition,family,installation", supported_objects(writes=True, update=True), indirect=["installation"]
+)
 def test_update_with_registered_provider_contract(installation, edition, family, monkeypatch):
     site = installation(edition)
     _stub(site, family, False, monkeypatch)
@@ -166,6 +168,7 @@ def test_update_with_registered_provider_contract(installation, edition, family,
 
 
 @pytest.mark.parametrize("edition", BOTH)
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_public_rename_accepts_acknowledgment_array_and_checks_name(installation, edition, monkeypatch):
     site = installation(edition)
     _stub(site, "EditorChart", False, monkeypatch)
@@ -301,3 +304,48 @@ def test_connection_drift_between_preparation_and_dispatch_blocks_write(installa
     result = site.invoke("object_update", changes=[change], operation_id="one")
     assert not result["ok"]
     assert all(m != "updateConnection" for m, _ in site.calls)
+
+
+def test_archived_publication_can_select_but_not_overwrite_an_unreadable_html_revision(installation):
+    site = installation("yacloud", api_version="2")
+    row = _install(site, "HtmlPage")
+    target = {"object_type": "html_page", "object_id": "html_page"}
+    result = site.invoke("object_get", **target)
+    assert result["ok"] and result["metadata_verified"] and not result["full_state"]
+    assert [m for m, _ in site.calls] == ["getHtmlPage"]
+    change = {**target, "patch": {"content": "<p>Other</p>"}, "expected_revision": "saved"}
+    assert not site.invoke("object_update", changes=[change], operation_id="replace")["ok"]
+    assert not any(m.startswith("update") for m, _ in site.calls)
+
+    def promote(p):
+        assert p == {"entryId": "html_page", "mode": "publish", "revId": "saved"}
+        row.update(publishedId="saved")
+        return {"entry": row, "warnings": []}
+
+    site.routes["updateHtmlPage"] = promote
+    result = site.invoke(
+        "object_publish", targets=[{**target, "expected_saved_revision": "saved"}], operation_id="select"
+    )
+    _assert_success(site, result, "updateHtmlPage")
+    assert result["results"][0]["evidence"] == "published_revision_pointer"
+
+
+@pytest.mark.parametrize("source", [None, "<html><body>Changed</body></html>"])
+def test_v2_missing_or_changed_created_source_is_inconclusive(installation, monkeypatch, source):
+    site = installation("yacloud", api_version="2")
+    state = _stub(site, "HtmlPage", True, monkeypatch)
+
+    def read(_):
+        return {**state, "data": {"content": source} if source else {}}
+
+    site.routes["getHtmlPage"] = read
+    for _ in range(2):
+        result = site.invoke(
+            "object_create",
+            drafts=[_draft("HtmlPage")],
+            destination={"workbook_id": "book"},
+            operation_id="create-html",
+        )
+        assert not result["ok"] and result["results"][0]["status"] == "uncertain", result
+    assert [m for m, _ in site.calls].count("createHtmlPage") == 1
+    assert "getHtmlPagePreviewUrl" not in [m for m, _ in site.calls]

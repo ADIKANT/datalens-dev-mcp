@@ -12,6 +12,7 @@ import pytest
 from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError
 from datalens_dev_mcp.api.runtime import DataLensRuntime
 from datalens_dev_mcp.api.schemas import OperationRegistry, example
+from datalens_dev_mcp.api.sdk_adapter import _ConfiguredHTTPClient
 from datalens_dev_mcp.config import DataLensConfig
 from datalens_dev_mcp.server import call_tool
 
@@ -32,8 +33,43 @@ class SyntheticInstallation:
             **config,
         )
         cls = datalens_sdk.DataLensClientYC if edition == "yacloud" else datalens_sdk.DataLensClientEnterprise
-        client = cls(auth=None, base_url=self.config.base_url, transport=httpx.MockTransport(self.http))
+        self.http_client = _ConfiguredHTTPClient(
+            self.config,
+            auth=None,
+            installation=edition,
+            sdk_version=datalens_sdk.__version__,
+            base_url=self.config.base_url,
+            transport=httpx.MockTransport(self.http),
+        )
+        client = cls(http_client=self.http_client)
         self.runtime = DataLensRuntime(self.config, api_transport=self, sdk_client=client)
+
+    def verify_export(self, routes, *, drift=None):
+        registry = self.registry
+        paths = {}
+        for name in routes:
+            op = registry.get(name)
+            req = deepcopy(op["request_schema"])
+            if drift == name:
+                req = {"type": "object", "required": ["unknown"], "properties": {"unknown": {"type": "string"}}}
+            paths[op["endpoint"]] = {
+                "post": {
+                    "parameters": op["parameters"],
+                    "security": op["security"],
+                    "tags": [op["group"]],
+                    "x-mcp-scope": op["authorization_scope"],
+                    "x-experimental": op["experimental"],
+                    "x-mcp-disabled": op["provider_mcp_disabled"],
+                    "requestBody": {"content": {"application/json": {"schema": req}}},
+                    "responses": {"200": {"content": {"application/json": {"schema": op["response_schema"]}}}},
+                }
+            }
+        caps = self.runtime.capabilities
+        caps.apply(
+            {"info": {"version": self.config.api_version}, "paths": paths, "components": {"schemas": registry.schemas}}
+        )
+        assert not caps.incompatible - {drift}
+        self.runtime.api.capabilities = self.runtime.sdk.capabilities = self.http_client.capabilities = caps
 
     def sample(self, method, *, response=True, variant=0):
         return example(
@@ -59,7 +95,7 @@ class SyntheticInstallation:
             self.connector_types[value["id"]] = value.get("type")
         # Partial providers and deliberate negative fixtures remain useful for error
         # tests but never count as contract evidence. No values leave the fixture.
-        if self.config.api_version == "3" and method in self.registry.catalog()["operations"]:
+        if method in self.registry.catalog()["operations"]:
             try:
                 self.check_request(method, payload)
                 self.registry.validate(method, value, response=True)
@@ -74,6 +110,7 @@ class SyntheticInstallation:
         self.registry.validate(method, payload, connector_type=kind)
 
     def http(self, request):
+        assert request.headers["x-dl-api-version"] == self.config.api_version
         method = request.url.path.rsplit("/", 1)[-1]
         payload = json.loads(request.content)
         self.calls.append((method, payload))
@@ -86,16 +123,19 @@ class SyntheticInstallation:
         if result.get("ok") is True:
             for method in self.validated:
                 if self.registry.get(method)["tool"] == name:
-                    _observed.add((self.config.installation, method, name))
+                    _observed.add((self.config.installation, self.config.api_version, method, name))
         return result
 
 
 @pytest.fixture
-def installation(tmp_path, monkeypatch):
+def installation(tmp_path, monkeypatch, request):
     instances = []
 
     def install(edition="yacloud", **config):
+        config.setdefault("api_version", getattr(request, "param", "3"))
         site = SyntheticInstallation(edition, **config)
+        if config["api_version"] == "2":
+            site.verify_export(site.registry.catalog()["operations"])
         instances.append(site)
         monkeypatch.setattr("datalens_dev_mcp.api.runtime.get_runtime", lambda *args: site.runtime)
         monkeypatch.setattr("datalens_dev_mcp.server.get_runtime", lambda *args: site.runtime)
@@ -125,7 +165,7 @@ def pytest_addoption(parser):
     parser.addoption(
         "--verify-domain-coverage",
         action="store_true",
-        help="Require a successful, schema-valid public-tool exercise for each v3 contract",
+        help="Require a successful, schema-valid public-tool exercise for each v3 and v2 contract",
     )
 
 
@@ -135,15 +175,15 @@ def pytest_sessionfinish(session, exitstatus):
     reporter = session.config.pluginmanager.get_plugin("terminalreporter")
     if reporter:
         reporter.write_line("")
-    for edition in ("yacloud", "enterprise"):
-        registry = OperationRegistry.load(edition)
-        expected = {(edition, op["method"], op["tool"]) for op in registry.list()}
+    for edition, version in (("yacloud", "3"), ("enterprise", "3"), ("yacloud", "2"), ("enterprise", "2")):
+        registry = OperationRegistry.load(edition, version)
+        expected = {(edition, version, op["method"], op["tool"]) for op in registry.list()}
         missing = expected - _observed
         if reporter:
             reporter.write_line(
-                f"{edition} offline public-tool round trips: {len(expected) - len(missing)}/{len(expected)}"
+                f"{edition} v{version} offline public-tool round trips: {len(expected) - len(missing)}/{len(expected)}"
             )
-            for _, method, tool in sorted(missing):
+            for _, _, method, tool in sorted(missing):
                 reporter.write_line(f"  No valid {tool} round trip for {method}")
         if missing:
             session.exitstatus = pytest.ExitCode.TESTS_FAILED

@@ -62,6 +62,7 @@ def submit(site, review, tool="access_apply", **opts):
         ("shared_entry", "entries", "entryId", "SharedEntry"),
     ],
 )
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_role_replacement_is_exact_and_readback_is_independent(installation, edition, kind, group, field, prefix):
     site = installation(edition)
     claims = rights(
@@ -109,7 +110,7 @@ def test_role_replacement_is_exact_and_readback_is_independent(installation, edi
     assert listing_result["ok"], listing_result
     site.calls.clear()
     plan = site.invoke("access_preview", **change)
-    if kind == "shared_entry" and edition == "enterprise":
+    if kind == "shared_entry" and (edition == "enterprise" or site.config.api_version == "2"):
         assert not plan["ok"] and not site.calls
         return
     assert plan["ok"] and plan["inherited_roles"] == [base + "viewer"], plan
@@ -156,6 +157,7 @@ def test_direct_acl_does_not_remove_inherited_rights_or_other_roles(installation
 
 
 @pytest.mark.parametrize("edition", ["enterprise", "yacloud"])
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_folder_acl_single_entry_diff(installation, edition):
     site = installation(edition)
     access = {"editable": True, "permissions": {}, "pendingPermissions": {}}
@@ -194,6 +196,7 @@ def test_folder_acl_single_entry_diff(installation, edition):
 
 
 @pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_members_bulk_and_hidden_entries_and_denied_role(installation, edition):
     site = installation(edition)
     user = site.sample("batchListMembers")["members"][0]

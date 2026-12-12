@@ -113,11 +113,33 @@ def _by_ids(rows: list[dict], field: str, requested: list[str]) -> dict:
     }
 
 
+def _scope_filters(api, method, request):
+    from datalens_dev_mcp.api.schemas import resolve
+
+    caps = api.capabilities
+    if caps:
+        caps.require(method)
+    registry = caps.registry if caps else api.operation_registry
+    props = resolve(registry.get(method)["request_schema"], registry.schemas).get("properties", {})
+    if "scopes" in request and "scopes" not in props and "scope" in props:
+        if len(request["scopes"]) != 1 or "scope" in request:
+            raise unavailable("unsupported_version", f"{method} accepts only one scope", method)
+        request["scope"] = request.pop("scopes")[0]
+    if (
+        isinstance(request.get("type"), list)
+        and resolve(props.get("type", {}), registry.schemas).get("type") == "string"
+    ):
+        if len(request["type"]) != 1:
+            raise unavailable("unsupported_version", f"{method} accepts only one type", method)
+        request["type"] = request["type"][0]
+    return request
+
+
 def navigation(runtime: Any, action: str, **options) -> dict:
     api = runtime.api
     if action == "entries":
         request = {**inventory_filters(options, entries=True), **_paging(options)}
-        raw = api.read("getEntries", request)
+        raw = api.read("getEntries", _scope_filters(api, "getEntries", request))
         if "ids" in request and not {item["entryId"] for item in raw["entries"]} <= set(request["ids"]):
             raise invalid("getEntries returned an unrequested entry ID")
         result = _page(raw, "entries", options)
@@ -131,7 +153,9 @@ def navigation(runtime: Any, action: str, **options) -> dict:
         request = {**inventory_filters(options, entries=True), "page": page, **_paging(options)}
         if path:
             request["path"] = path
-        return _page(api.read("listDirectory", request), "entries", options, page=page)
+        return _page(
+            api.read("listDirectory", _scope_filters(api, "listDirectory", request)), "entries", options, page=page
+        )
     if action == "suggest":
         rows = api.read("dlsSuggest", {"searchText": options["search_text"]})
         return {

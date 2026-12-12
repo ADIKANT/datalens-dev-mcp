@@ -11,7 +11,7 @@ python -m pytest tests/replacement -q --verify-domain-coverage
 python -m ruff check src/datalens_dev_mcp tests/replacement
 ```
 
-Флаг `--verify-domain-coverage` сверяет вызовы публичных инструментов с обоими реестрами v3. Он нужен для полного запуска. При проверке отдельных файлов опустите его. Уровни проверки описаны в [справке по покрытию API](datalens/api_contract_coverage.md).
+Флаг `--verify-domain-coverage` сверяет вызовы публичных инструментов с четырьмя реестрами Cloud и Enterprise для Public API v3 и v2. Всего проверяется 490 сочетаний редакции, версии и метода. Он нужен для полного запуска. При проверке отдельных файлов опустите его. Уровни проверки описаны в [справке по покрытию API](datalens/api_contract_coverage.md).
 
 При изменении шаблонов Editor проверьте [отрисовку в Chromium](testing/golden_runtime_gallery.md) до общего запуска.
 
