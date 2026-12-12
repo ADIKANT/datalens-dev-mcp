@@ -41,6 +41,8 @@ from datalens_dev_mcp.objects import (
     locks,
     navigation,
     shared,
+    sql_execution,
+    sql_queries,
     subscriptions,
     transfer,
 )
@@ -56,6 +58,7 @@ from datalens_dev_mcp.schemas.domain import BOOL, EDITION, EVIDENCE_TOOLS, REVIS
 from datalens_dev_mcp.schemas.embedding import EMBEDDING_TOOLS
 from datalens_dev_mcp.schemas.licensing import LICENSING_TOOLS
 from datalens_dev_mcp.schemas.navigation import BOOK_FILTERS, ENTRY_FILTERS, NAVIGATION_TOOLS
+from datalens_dev_mcp.schemas.sql import SQL_TOOLS
 from datalens_dev_mcp.schemas.subscriptions import SUBSCRIPTIONS_TOOLS
 from datalens_dev_mcp.schemas.tool_inputs import (
     CHANGE,
@@ -86,6 +89,9 @@ BOUNDED_MUTATIONS = {
     "dl_object_publish",
     "dl_object_update",
     "dl_shared_apply",
+    "dl_sql_cancel",
+    "dl_sql_query_apply",
+    "dl_sql_run",
     "dl_subscription_apply",
     "dl_workbook_export",
     "dl_workbook_import",
@@ -113,6 +119,11 @@ BOUNDED_READ_TOOLS = {
     "dl_operation_reconcile",
     "dl_shared",
     "dl_shared_preview",
+    "dl_sql_preview",
+    "dl_sql_query",
+    "dl_sql_query_preview",
+    "dl_sql_result",
+    "dl_sql_status",
     "dl_subscription",
     "dl_subscription_preview",
     "dl_tenant_details",
@@ -278,6 +289,38 @@ def dl_subscription_preview(**arguments: Any) -> dict:
 
 def dl_subscription_apply(**arguments: Any) -> dict:
     return subscriptions.apply(get_runtime(), **arguments)
+
+
+def dl_sql_query(**arguments: Any) -> dict:
+    return sql_queries.read(get_runtime(), **arguments)
+
+
+def dl_sql_query_preview(**arguments: Any) -> dict:
+    return sql_queries.preview(get_runtime(), **arguments)
+
+
+def dl_sql_query_apply(**arguments: Any) -> dict:
+    return sql_queries.apply(get_runtime(), **arguments)
+
+
+def dl_sql_preview(**arguments: Any) -> dict:
+    return sql_execution.preview(get_runtime(), **arguments)
+
+
+def dl_sql_run(**arguments: Any) -> dict:
+    return sql_execution.run(get_runtime(), **arguments)
+
+
+def dl_sql_status(**arguments: Any) -> dict:
+    return sql_execution.status(get_runtime(), **arguments)
+
+
+def dl_sql_result(**arguments: Any) -> dict:
+    return sql_execution.result(get_runtime(), **arguments)
+
+
+def dl_sql_cancel(**arguments: Any) -> dict:
+    return sql_execution.cancel(get_runtime(), **arguments)
 
 
 def dl_tenant_details() -> dict:
@@ -626,6 +669,9 @@ def dl_operation_reconcile(operation_id: str, investigate_create: bool = False) 
     if mismatch := _scope_mismatch(record, operation_id):
         return mismatch
     if record is not None and record.get("semantic_contract") == "domain_v1":
+        if (record.get("effect") in {"sql_run","sql_cancel"} and
+                record.get("progress",{}).get("mode")=="async" and record["progress"].get("executed_query_id")):
+            return sql_execution.reconcile(get_runtime(),record)
         return OperationStore.domain_result(record, reused=True)
     if record is not None and record.get("effect") == "cleanup":
         with operation_budget():
@@ -690,6 +736,14 @@ TOOLS: dict[str, ToolHandler] = {
     "dl_subscription": dl_subscription,
     "dl_subscription_preview": dl_subscription_preview,
     "dl_subscription_apply": dl_subscription_apply,
+    "dl_sql_query": dl_sql_query,
+    "dl_sql_query_preview": dl_sql_query_preview,
+    "dl_sql_query_apply": dl_sql_query_apply,
+    "dl_sql_preview": dl_sql_preview,
+    "dl_sql_run": dl_sql_run,
+    "dl_sql_status": dl_sql_status,
+    "dl_sql_result": dl_sql_result,
+    "dl_sql_cancel": dl_sql_cancel,
     "dl_tenant_details": dl_tenant_details,
     "dl_workbook_transfer_status": dl_workbook_transfer_status,
     "dl_workbook_transfer_preview": dl_workbook_transfer_preview,
@@ -729,6 +783,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     *LICENSING_TOOLS,
     *EMBEDDING_TOOLS,
     *SUBSCRIPTIONS_TOOLS,
+    *SQL_TOOLS,
     *NAVIGATION_TOOLS,
     {
         "name": "dl_server_info",
@@ -1224,7 +1279,10 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
                 with read_budget(DataLensConfig.from_env().read_budget_sec):
                     result = handler(**supplied)
             elif name in BOUNDED_MUTATIONS:
-                with operation_budget(DataLensConfig.from_env().operation_budget_sec):
+                config = DataLensConfig.from_env()
+                synchronous_sql = name == "dl_sql_run" and supplied["change"]["mode"] == "sync"
+                seconds = config.sql_timeout_sec if synchronous_sql else config.operation_budget_sec
+                with operation_budget(seconds, synchronous_sql=synchronous_sql):
                     result = handler(**supplied)
             else:
                 result = handler(**supplied)
@@ -1315,13 +1373,16 @@ def _run_domain_request(request: dict[str, Any], cancellation: Event,
             args = {**args, "operation_id": str(uuid4())}
             request = {**request, "params": {**params, "arguments": args}}
         config = DataLensConfig.from_env()
-        seconds = (config.read_budget_sec if ordinary_read else config.operation_budget_sec if mutation
+        synchronous_sql = name == "dl_sql_run" and args["change"]["mode"] == "sync"
+        seconds = (config.sql_timeout_sec if synchronous_sql else
+                   config.read_budget_sec if ordinary_read else config.operation_budget_sec if mutation
                    else args.get("budget_sec", 120))
         # Leave time to encode/flush the response. This is within, not added to,
         # the caller's budget; OS scheduling/host delivery cannot be guaranteed.
         reserve = min(0.25, seconds * 0.1)
         context = (read_budget(seconds, response_reserve_sec=reserve) if ordinary_read else
-                   operation_budget(seconds, args.get("max_provider_calls", 200), response_reserve_sec=reserve))
+                   operation_budget(seconds, args.get("max_provider_calls", 200), response_reserve_sec=reserve,
+                                    synchronous_sql=synchronous_sql))
         with context as budget:
             if availability is not None:
                 availability["budget"] = budget

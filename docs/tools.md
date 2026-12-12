@@ -27,6 +27,9 @@
 | Встраивание | `dl_embed`, `dl_embed_preview`, `dl_embed_apply`, `dl_embed_url` | Локальное хранение ключа, экспорт и защищённые параметры |
 | Рассылки | `dl_subscription`, `dl_subscription_preview`, `dl_subscription_apply` | Состояние дашборда или отчёта, получатели, расписание и условия доставки |
 | Лимиты | `dl_admin_license_preview`, `dl_admin_set_license_limit` | [Оценка последствий](administration.md) для текущего и следующего периода |
+| Сохранённый SQL | `dl_sql_query`, `dl_sql_query_preview`, `dl_sql_query_apply` | Чтение ревизии и сохранение определения без запуска |
+| Запуск SQL | `dl_sql_preview`, `dl_sql_run` | [Проверка запроса](sql.md), прав и реальных последствий каждого оператора |
+| Асинхронный SQL | `dl_sql_status`, `dl_sql_result`, `dl_sql_cancel` | Trino, страницы результата, частичный успех и проверка отмены |
 | Лицензии | `dl_admin_inventory`, `dl_admin_assign_licenses` | Сначала права и лимиты. Передайте `user_ids` или однозначные прежние `assignments` |
 
 ## Примеры чтения

@@ -219,7 +219,11 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
             result["operation_id"] = error.operation_id
         result.update(response_received=error.response_received, stage=error.stage, method=error.method, provider_code=error.remote_code or None,
                       request_id=error.request_id, trace_id=error.trace_id)
-        if error.provider_diagnostics is not None:
+        if "SqlQuery" in (error.method or "") and not not_dispatched:
+            # Database error messages can include a query, parameter values and source credentials.
+            result["error"] = "SQL request failed. Use the status and provider code to check the source."
+            result["provider_code"] = safe_diagnostic_id(error.remote_code)
+        elif error.provider_diagnostics is not None:
             result["provider_diagnostics"] = error.provider_diagnostics
         if error.retry_after_sec is not None:
             result["retry_after_sec"] = error.retry_after_sec

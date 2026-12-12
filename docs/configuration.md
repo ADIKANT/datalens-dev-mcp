@@ -37,6 +37,7 @@ DATALENS_SERVICE_ACCOUNT_KEY_FILE=/secure/keys/datalens-sa.json
 | `DATALENS_ENTERPRISE_VERSION` | Необязательный номер продукта для диагностики |
 | `DATALENS_SCHEMA_URL` | Явный HTTPS-адрес схемы на том же сервере |
 | `DATALENS_OPENAPI_FILE` | Альтернатива URL для закрытого контура, локальный экспорт Swagger выбранной версии |
+| `DATALENS_SQL_TIMEOUT_SEC` | От 1 до 1800 секунд, по умолчанию 120. Отдельное ожидание синхронного [SQL](sql.md) |
 | `DATALENS_SECRET_DIR` | Для [ключей встраивания](administration.md). Закрытый каталог владельца вне Git с правами 0700. Файлы 0600 содержат ключ в открытом виде на локальном диске |
 | `DATALENS_CA_BUNDLE` | Доверенный сертификат или набор сертификатов PEM для корпоративной сети. TLS остаётся включённым |
 | `DATALENS_PRINCIPAL_ID`, `DATALENS_TENANT_ID` | Дополнительные значения для изоляции состояния при известной идентичности |

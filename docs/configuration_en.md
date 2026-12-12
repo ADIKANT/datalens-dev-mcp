@@ -37,6 +37,7 @@ DATALENS_SERVICE_ACCOUNT_KEY_FILE=/secure/keys/datalens-sa.json
 | `DATALENS_ENTERPRISE_VERSION` | Optional product version hint |
 | `DATALENS_SCHEMA_URL` | Explicit same-origin HTTPS OpenAPI URL |
 | `DATALENS_OPENAPI_FILE` | Local Swagger export of that installation and API version instead of a URL |
+| `DATALENS_SQL_TIMEOUT_SEC` | Synchronous [SQL](../skills/datalens-sql/SKILL.md) timeout in seconds, 1–1800, default 120 |
 | `DATALENS_SECRET_DIR` | For one-time embedding keys. Use an existing absolute 0700 directory owned by this account outside Git on a protected volume. Files are 0600 and contain the private key without application-level encryption |
 | `DATALENS_CA_BUNDLE` | Trusted corporate PEM file. TLS verification remains enabled |
 | `DATALENS_PRINCIPAL_ID`, `DATALENS_TENANT_ID` | Additional scope identifiers when known |
