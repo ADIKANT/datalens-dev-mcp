@@ -500,7 +500,15 @@ def _validate_supported_draft(draft: Mapping[str, Any], object_type: str, *, ins
     dashboard = draft.get("dashboard")
     if not isinstance(dashboard, Mapping):
         snapshot = draft.get("snapshot")
-        dashboard = snapshot.get("data", snapshot) if isinstance(snapshot, Mapping) else None
+        if isinstance(snapshot, Mapping):
+            from datalens_dev_mcp.api.schemas import OperationRegistry
+            from datalens_dev_mcp.api.sdk_adapter import prepare_dashboard_import
+
+            try:
+                prepare_dashboard_import(dict(snapshot), registry or OperationRegistry.load(installation or "yacloud"))
+            except (ValueError, TypeError, KeyError, AttributeError) as exc:
+                errors.append(_error("dashboard_compilation_invalid", "snapshot", _compact_error(exc)))
+            return errors, ["dashboard_static_contract"]
     if not isinstance(dashboard, Mapping):
         errors.append(
             _error("dashboard_contract_missing", "dashboard", "Dashboard draft requires dashboard or snapshot content")

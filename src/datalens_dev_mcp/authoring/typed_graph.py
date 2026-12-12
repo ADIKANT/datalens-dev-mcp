@@ -212,6 +212,14 @@ def control_options(registry: OperationRegistry, element: str) -> dict[str, Any]
     return {}
 
 
+def chart_presentation(specification: Mapping, item: Mapping) -> dict:
+    return get_authoring_defaults(
+        project_root=specification.get("project_root"), family=item.get("family", specification.get("family")),
+        explicit=_deep_merge(normalize_presentation(specification.get("presentation") or {}),
+                             normalize_presentation(item.get("presentation") or {})),
+    )["values"]
+
+
 def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: str, location: Any,
                       registry: OperationRegistry | None = None) -> Any:
     """Build dashboard tabs/widgets using the official DashboardTab surface."""
@@ -257,6 +265,7 @@ def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: st
                     "chart": {"chart_id", "family", "presentation", "show_title", "hint", "size", "auto_height", "params", "enable_action_params", "filter_targets"} | STYLES,
                     "chart_group": {"charts", "show_title", "size"} | STYLES,
                     "external_selector": {"chart_id", "defaults", "show_on_tabs"},
+                    "neuro_widget": {"prompt", "sources", "show_title", "show_actions"} | STYLES,
                     "title": {"text_color", "size", "show_in_toc", "hint", "auto_height"} | STYLES,
                     "text": {"text", "size", "auto_height"} | STYLES,
                     "image": {"src", "alt", "preserve_aspect_ratio", "size"} | STYLES,
@@ -276,11 +285,7 @@ def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: st
                 chart_id = item.get("chart_id")
                 if not isinstance(chart_id, str) or not chart_id or not isinstance(title, str) or not title:
                     raise ValueError("dashboard chart requires chart_id and title")
-                presentation = get_authoring_defaults(
-                    project_root=specification.get("project_root"), family=item.get("family", specification.get("family")),
-                    explicit=_deep_merge(normalize_presentation(specification.get("presentation") or {}),
-                                         normalize_presentation(item.get("presentation") or {})),
-                )["values"]
+                presentation = chart_presentation(specification, item)
                 selected_title = presentation["visible_title"]
                 selected_hint = presentation["hint"]
                 show_title = bool(selected_title.get("visible", True)) and selected_title.get("owner") == "widget"
@@ -302,6 +307,14 @@ def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: st
                     params=item.get("params"),
                     enable_action_params=item.get("enable_action_params", "filter_targets" in item), **item_style(item),
                 )
+            elif kind == "neuro_widget":
+                if not isinstance(item.get("item_id"), str) or not item["item_id"].strip():
+                    raise ValueError("neuro_widget requires a stable item_id")
+                # SDK 3.3.1 has no insight builder. Reserve only geometry and style through the SDK
+                # so placement conflicts and duplicate IDs are checked along with ordinary items.
+                # Complete the native item once generated chart-tab IDs are available, before dispatch.
+                has_extensions = True
+                tab.add_text(item_id, item_id=item_id, at=at, **item_style(item), auto_height=False)
             elif kind == "chart_group":
                 _add_chart_group(tab, item, at=at)
             elif kind == "selector_group":
@@ -413,7 +426,7 @@ def _add_chart_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple[in
                         size=_tuple(item.get("size"), length=2, name="item.size", optional=True))
 
 
-def _selector_layout(members: list) -> tuple[list, dict[str, str], int]:
+def selector_layout(members: list) -> tuple[list, dict[str, str], int]:
     """Use logical rows for sizing only. DataLens wraps the native percent widths."""
     rows: dict[int, list] = {}
     for member in members:
@@ -464,7 +477,7 @@ def _add_selector_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple
     if not isinstance(group, str) or not group or not isinstance(members, list) or not members:
         raise ValueError("selector_group requires item_id and nonempty members")
     policy = presentation["selector"]
-    members, widths, row_count = _selector_layout(members)
+    members, widths, row_count = selector_layout(members)
     at = (*at[:3], max(at[3], 2 * row_count))
     member_keys = {"item_id", "title", "dataset_id", "field", "param_name", "element", "default_value",
                    "multiselect", "is_range", "options", "operation", "required", "show_title",

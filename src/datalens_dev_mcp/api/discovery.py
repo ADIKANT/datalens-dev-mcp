@@ -64,7 +64,8 @@ def feature_summary(registry: OperationRegistry) -> dict:
         "createWizardChart": {"metricComparison", "legendPosition", "shapes", "overlap", "totals", "interpolation"},
         "createQLChart": {"legendPosition", "overlap", "totals"},
         "createEditorChart": {"prepare", "sources", "controls", "config", "activities", "params", "meta"},
-        "createDashboard": {"widgetTabIds", "tabs", "aliases", "backgroundSettings", "textSettings"},
+        "createReport": {"slideGroups", "widgetTabId", "widgetTabIds"},
+        "createDashboard": {"widgetTabId", "widgetTabIds", "tabs", "aliases", "backgroundSettings", "textSettings"},
     }.items():
         if method in registry.catalog()["operations"]:
             features[method] = sorted(feature_keys(registry, method) & names)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.6
+
+- Match chart tabs by their native IDs before reporting missing hints on dashboard and report edits. Account for automatic selector widths and preserve neighboring views when order changes.
+- Bind explicitly requested dashboard insights to verified chart tabs after sorting. Respect distinct report and legacy contracts. Surface changed analysis inputs and reject dangling insight references and links to removed controls.
+- Validate compiled payloads and native dashboard imports before the first creation in a batch. Check the bundled example against both v3 edition contracts.
+
 ## 1.7.5
 
 - Bind dataset reads to both the requested ID and selected revision before querying. Reject mismatched branch pointers and changes to provider-owned identity fields during diff and update.

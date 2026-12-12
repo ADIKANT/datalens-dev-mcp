@@ -246,3 +246,25 @@ def test_installation_guidance_is_available_to_affected_skills():
         assert item in notes
     assert "datalens.ru/on-premises/docs/ru/changelog.html" in notes
     assert not set(NAMES.findall(notes)) - TOOLS
+
+
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_bundled_insight_uses_the_example_view_and_native_id(edition):
+    from datalens_dev_mcp.api.schemas import OperationRegistry
+    from datalens_dev_mcp.api.sdk_adapter import prepare_dashboard_wire
+
+    guide = (CATALOG / "datalens-dashboard/references/composition.md").read_text()
+    example = guide.split("## Native placement")[1].split("## Reports")[0]
+    items, insight = [json.loads(part.split("```")[0]) for part in example.split("```json")[1:]]
+    draft = {
+        "object_type": "dashboard",
+        "name": "Example",
+        "client_ref": "example",
+        "dashboard": {"tabs": [{"title": "Overview", "items": [*items, insight]}]},
+    }
+    body = json.loads(prepare_dashboard_wire(draft, {"workbook_id": "synthetic"}, installation=edition))
+    OperationRegistry.load(edition).validate("createDashboard", body)
+    widgets = {item["id"]: item for item in body["entry"]["data"]["tabs"][0]["items"]}
+    trend = widgets["views"]["data"]["tabs"][0]
+    assert trend["chartId"] == "trend"
+    assert widgets["trend-summary"]["data"]["widgetTabIds"] == [trend["id"]]

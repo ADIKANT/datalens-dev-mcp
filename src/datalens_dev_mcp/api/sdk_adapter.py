@@ -38,6 +38,7 @@ from datalens_dev_mcp.api.legacy_documents import (
 )
 from datalens_dev_mcp.authoring.validation import validate_entry_name
 from datalens_dev_mcp.config import DataLensConfig
+from datalens_dev_mcp.dashboard.references import dashboard_import
 
 SDK_VERSION = "3.3.1"
 
@@ -448,7 +449,7 @@ class SdkAdapter:
 
     def validate_create_batch(self, drafts: list[dict[str, Any]], destination: dict[str, Any], *,
                               skip_indices: set[int] | None = None) -> list[tuple[int, Exception]]:
-        """Compile every typed Wizard before any batch write, with scoped field reads.
+        """Check SDK drafts and native imports before any batch write, with scoped field reads.
 
         Pure validate_drafts remains offline. Here existing Dataset metadata can
         be read; pending Dataset GUIDs come from the batch's own declared fields.
@@ -467,6 +468,15 @@ class SdkAdapter:
                     raise InputContractError("Legacy creation requires a typed draft. Raw artifacts cannot be converted safely")
             except (DataLensApiError, InputContractError) as exc:
                 errors.append((index, exc))
+                continue
+            if kind == "dashboard" and "dashboard" not in draft:
+                try:
+                    _draft_name(draft)
+                    prepare_dashboard_import(draft.get("snapshot"), self._registry("createDashboard"))
+                except (DataLensApiError, InputContractError) as exc:
+                    errors.append((index, exc))
+                except (ValueError, TypeError, KeyError, AttributeError):
+                    errors.append((index, InputContractError("Invalid dashboard snapshot")))
                 continue
             if draft.get("object_type") == "ql_chart" and "ql" in draft:
                 try:
@@ -570,7 +580,7 @@ class SdkAdapter:
             snapshot = draft.get("snapshot")
             if not isinstance(snapshot, dict):
                 return None
-            _validate_dashboard_snapshot(snapshot, from_artifact=True)
+            snapshot = prepare_dashboard_import(snapshot, self._registry("createDashboard"))
             payload = DashboardConverter.from_raw_create(RawCreateSpec(
                 response_snapshot=snapshot, name=_draft_name(draft), location=_entry_location(destination),
             )).to_payload()
@@ -736,7 +746,7 @@ class SdkAdapter:
                 if not isinstance(snapshot, dict):
                     raise ValueError("draft.snapshot is required for this object type")
                 if object_type == "dashboard":
-                    _validate_dashboard_snapshot(snapshot, from_artifact=True)
+                    snapshot = prepare_dashboard_import(snapshot, self._registry("createDashboard"))
                     # The SDK uses the source identity to decode an import, but
                     # create assigns a new identity. Verify the fields actually
                     # forwarded by the raw-create converter, not the source ID.
@@ -1195,8 +1205,10 @@ def _dashboard_create(client: Any, draft: dict[str, Any], destination: dict[str,
 
         raw = RawCreateSpec(response_snapshot=payload, name=_draft_name(draft), location=_entry_location(destination))
         payload = DashboardConverter.from_raw_create(raw).to_payload()
-    if registry and registry.get("createDashboard").get("legacy_format"):
-        return None, dashboard_payload(payload, registry)
+    if registry:
+        if registry.get("createDashboard").get("legacy_format"):
+            return None, dashboard_payload(payload, registry)
+        registry.validate("createDashboard", payload)
     return builder, payload
 
 
@@ -1473,6 +1485,29 @@ def _validate_editor_changes(snapshot: dict[str, Any], latest: dict[str, Any], r
     issues = validate_editor_source(changed_source)
     if issues:
         raise InputContractError(f"{issues[0]['path']}: {issues[0]['message']}")
+
+
+def prepare_dashboard_import(snapshot: dict, registry) -> dict:
+    from datalens_sdk.converter.dashboard import DashboardConverter
+    from datalens_sdk.domain.specs.raw_resource import RawCreateSpec
+
+    from datalens_dev_mcp.dashboard.composition import bind_object_references, object_references
+
+    if not isinstance(snapshot, dict):
+        raise InputContractError("Dashboard creation requires a typed draft or a complete snapshot")
+    if registry.get("createDashboard").get("legacy_format"):
+        raise InputContractError("Legacy dashboard creation requires a typed draft")
+    _validate_dashboard_snapshot(snapshot, from_artifact=True)
+    normalized = dashboard_import(snapshot, registry)
+    # Validate the native document before any earlier draft can be created. Placeholders
+    # stand in for pending batch IDs only in this local check and never enter a write.
+    raw = RawCreateSpec(
+        response_snapshot=normalized, name="Preview", location=datalens_sdk.EntryLocation.workbook("preview")
+    )
+    payload = DashboardConverter.from_raw_create(raw).to_payload()
+    pending = {ref: "pending-" + ref for ref in object_references(payload)}
+    registry.validate("createDashboard", bind_object_references(payload, pending) if pending else payload)
+    return normalized
 
 
 def _validate_dashboard_snapshot(snapshot: dict[str, Any], *, from_artifact: bool = False) -> None:

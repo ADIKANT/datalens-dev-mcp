@@ -265,7 +265,34 @@ A group view can carry `params`, `hint`, `description`, `enable_action_params`, 
 
 Edit one existing view through `dashboard_patch.tabs[].items.update[].charts`. Each `update` entry contains the **native widget-tab ID** and a `patch`. `add` needs a complete native tab and `remove` takes native IDs. Retain one `isDefault`, preserve unrelated params and review any ignore edges before removing a view.
 
+## Insight sources and targeted checks
+
+Use an [insight widget](https://yandex.cloud/ru/docs/datalens/operations/dashboard/add-ai) only for an explicit analysis request. Saving or opening the dashboard can trigger model processing of the selected chart data. Check source permissions, model policy and data boundaries before saving. Respect internal-only processing. Never enable the assistant or external models during an unrelated layout change.
+
+For an explicitly requested insight, add the following item to the previous example. Its source is the trend view inside the existing group.
+
+```json
+{
+  "kind": "neuro_widget",
+  "item_id": "trend-summary",
+  "at": [0, 16, 36, 6],
+  "title": "Динамика за период",
+  "prompt": "Сравни дни с наибольшим и наименьшим объёмом. Отметь пропуски.",
+  "show_title": true,
+  "show_actions": false,
+  "sources": [{"item_id": "views", "chart_id": "trend"}]
+}
+```
+
+Use one to five distinct chart tabs from the same page when supported. A single-chart item needs only its `item_id`. For a chart group specify `chart_id` or a unique `tab_title`. Use both for repeated occurrences. A pending `chart_id` can use the same `$object_ref` as the chart. The compiler binds generated tab IDs after ordering, then checks the selected request schema. Check `widgetTabIds` in the saved dashboard. A supplied legacy `widgetTabId` becomes a one-element array only in an array contract without a current array. Keep the singular field in a single-source contract. Check support for `show_actions` separately.
+
+Before removing a view, inspect insight sources and the tab's `connections`. Address any linked item or obsolete edge in the same authorized patch. Keep unaffected edges intact. In `dl_object_diff` review `insight_data_use` when changing an input chart, its parameters or an analysis request. A new binding can change which data the assistant receives. Check the exact selected data and the initial render independently.
+
+The paths in `widget_hint_missing` refer to the proposed page or slide group, item and chart tab. A hidden hint and a description alone leave the chart without an active hint. Unchanged neighbors and view reordering do not require a style rewrite. Check `selector_row_overflow` against the actual widths including automatic allocations.
+
 ## Reports
+
+In a report use the document schema for that release. The reviewed v3 report requires a single `widgetTabId` in the same slide group. Check the referenced view and prompt before changing a linked chart.
 
 Use `object_type=report` for slide decks. Read the exact saved revision and its `data` including slides, `slidesOrder`, slide groups, settings, aliases, item layouts and connections. Verify `createReport` with `dl_method_schema` for a new report, then supply `report.data` and optionally `report.description` and `report.meta` on the draft. Skip obsolete version fields. The normal title, widget hint, accessible theme and analytical standards apply at slide size. To filter other charts use `report.filter_targets` keyed by group ID, then source chart tab ID, with a list of target widget IDs. Check the field mapping, excluded widgets, multiple selections and clear behavior on data.
 

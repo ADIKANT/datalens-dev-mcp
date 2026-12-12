@@ -30,6 +30,8 @@ For offline template work, run the [synthetic Chromium gallery](testing/golden_r
 
 Use [typed placement and updates](../skills/datalens-dashboard/references/composition.md#native-placement-in-api-v3). For selector groups reserve up to 94% in each logical row. Use two grid units per row. Assign a width to individual members with `width_percent` and a logical `row` starting at 1. Put alternate views inside one `chart_group`. Preserve manual geometry and update native item and inner tab IDs in place.
 
+Use [insights](../skills/datalens-dashboard/references/composition.md#insight-sources-and-targeted-checks) only for explicitly requested analysis of permitted data. Review `insight_data_use` before saving. Changing a linked chart or its parameters can affect the model inputs. Keep existing access and model policies.
+
 Run `dl_editor_validate` and `dl_object_diff` on the exact proposed change. Nonblocking `warnings` identify a code, path and message. Review missing hints, comments, density and semantics. Syntax, permissions, object identity, version and revision constraints are mandatory. Never change a formula to address style advice.
 
 Save with `dl_object_create` or `dl_object_update`. Read back and compare saved values and dependencies. For an authorized release use `dl_object_publish` with that verified saved revision, then read back published state and query data separately. Use `dl_chart_data` for supported charts and compare actual values and filter behavior. A `dl_screenshot` result helps compare static views. Complete [interactive acceptance](../skills/datalens-dashboard/references/decision-quality.md#evidence-and-interactive-acceptance) independently, scrolling every affected page to the bottom.

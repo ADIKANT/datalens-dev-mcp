@@ -8,6 +8,7 @@ from copy import deepcopy
 from datalens_sdk import ThemedColor
 
 from datalens_dev_mcp.api.schemas import OperationRegistry, ProviderValidator
+from datalens_dev_mcp.dashboard.references import compile_insights
 
 COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 STYLES = {"background", "border_radius", "pinned"}
@@ -128,4 +129,5 @@ def complete_tab(tab: dict, spec: Mapping, registry: OperationRegistry) -> None:
         if type(value) is not bool:
             raise ValueError("fixed_header_collapsed_default requires a boolean")
         tab.setdefault("settings", {})["fixedHeaderCollapsedDefault"] = value
+    compile_insights(tab, spec, registry)
     apply_action_targets(tab, spec)
