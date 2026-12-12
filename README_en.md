@@ -36,6 +36,10 @@ Use `object_type="report"` and `report_patch` with native group and item IDs. In
 
 For [SQL](skills/datalens-sql/SKILL.md), saving a definition and executing statements are separate actions. Review the source, dialect, parameters, permissions and effects before a run. Resume an asynchronous Trino execution by operation ID on the original installation.
 
+## DataLens Platform
+
+The [Platform guide](skills/datalens-platform/SKILL.md) covers environments, storage, REST catalogs, data transfers, Trino, Spark and Airflow. Review dependencies, billing and active workloads before changes. Verify both the background operation and the resource itself.
+
 ## Administration
 
 [Review access and effects](skills/datalens-access-admin/SKILL.md) before changing roles, delegation, licensing, embedding or delivery. Check the active installation, affected principals, current state and independently verified result. Billing and sharing require explicit authority.

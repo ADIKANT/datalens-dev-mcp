@@ -35,16 +35,27 @@ from datalens_dev_mcp.editor.validation import validate_editor_draft
 from datalens_dev_mcp.objects import (
     access,
     audit,
+    bucket_transfer,
+    catalogs,
+    cluster_inventory,
+    clusters,
     containers,
+    data_transfers,
     embedding,
+    environments,
     licensing,
     locks,
     navigation,
+    platform_operations,
     shared,
+    spark,
+    spark_inventory,
     sql_execution,
     sql_queries,
+    storage,
     subscriptions,
     transfer,
+    transfer_inventory,
 )
 from datalens_dev_mcp.objects.backup import BackupService
 from datalens_dev_mcp.objects.cleanup import CleanupService
@@ -54,11 +65,18 @@ from datalens_dev_mcp.operation_store import OperationStore, compact_operation, 
 from datalens_dev_mcp.runtime_identity import runtime_identity
 from datalens_dev_mcp.schemas.access import ACCESS_TOOLS
 from datalens_dev_mcp.schemas.audit import AUDIT_TOOLS
+from datalens_dev_mcp.schemas.catalogs import CATALOG_TOOLS
+from datalens_dev_mcp.schemas.clusters import CLUSTERS_TOOLS
+from datalens_dev_mcp.schemas.data_transfers import DATA_TRANSFERS_TOOLS
 from datalens_dev_mcp.schemas.domain import BOOL, EDITION, EVIDENCE_TOOLS, REVISION, STR, VERSION
 from datalens_dev_mcp.schemas.embedding import EMBEDDING_TOOLS
 from datalens_dev_mcp.schemas.licensing import LICENSING_TOOLS
 from datalens_dev_mcp.schemas.navigation import BOOK_FILTERS, ENTRY_FILTERS, NAVIGATION_TOOLS
+from datalens_dev_mcp.schemas.platform import PLATFORM_TOOLS
+from datalens_dev_mcp.schemas.platform_read import PLATFORM_READ_TOOLS
+from datalens_dev_mcp.schemas.spark import SPARK_TOOLS
 from datalens_dev_mcp.schemas.sql import SQL_TOOLS
+from datalens_dev_mcp.schemas.storage import STORAGE_TOOLS
 from datalens_dev_mcp.schemas.subscriptions import SUBSCRIPTIONS_TOOLS
 from datalens_dev_mcp.schemas.tool_inputs import (
     CHANGE,
@@ -82,16 +100,23 @@ BOUNDED_MUTATIONS = {
     "dl_access_apply",
     "dl_admin_assign_licenses",
     "dl_admin_set_license_limit",
+    "dl_catalog_apply",
+    "dl_cluster_apply",
     "dl_container_apply",
+    "dl_data_transfer_apply",
     "dl_embed_apply",
     "dl_entry_lock",
+    "dl_environment_apply",
     "dl_object_create",
     "dl_object_publish",
     "dl_object_update",
     "dl_shared_apply",
+    "dl_spark_apply",
     "dl_sql_cancel",
     "dl_sql_query_apply",
     "dl_sql_run",
+    "dl_storage_link",
+    "dl_storage_transfer",
     "dl_subscription_apply",
     "dl_workbook_export",
     "dl_workbook_import",
@@ -102,28 +127,41 @@ BOUNDED_READ_TOOLS = {
     "dl_admin_inventory",
     "dl_admin_license_preview",
     "dl_audit",
+    "dl_catalog",
+    "dl_catalog_preview",
     "dl_chart_data",
+    "dl_cluster",
+    "dl_cluster_preview",
     "dl_collections",
     "dl_container_preview",
     "dl_dashboard_snapshot",
+    "dl_data_transfer",
+    "dl_data_transfer_preview",
     "dl_dataset_preview",
     "dl_embed",
     "dl_embed_preview",
     "dl_embed_url",
     "dl_entry_state_get",
+    "dl_environment",
+    "dl_environment_preview",
     "dl_html_page_preview",
     "dl_navigation",
     "dl_object_get",
     "dl_object_relations",
     "dl_object_revisions",
     "dl_operation_reconcile",
+    "dl_platform_operation",
     "dl_shared",
     "dl_shared_preview",
+    "dl_spark",
+    "dl_spark_preview",
     "dl_sql_preview",
     "dl_sql_query",
     "dl_sql_query_preview",
     "dl_sql_result",
     "dl_sql_status",
+    "dl_storage",
+    "dl_storage_preview",
     "dl_subscription",
     "dl_subscription_preview",
     "dl_tenant_details",
@@ -321,6 +359,86 @@ def dl_sql_result(**arguments: Any) -> dict:
 
 def dl_sql_cancel(**arguments: Any) -> dict:
     return sql_execution.cancel(get_runtime(), **arguments)
+
+
+def dl_environment(**arguments: Any) -> dict:
+    return environments.read(get_runtime(), **arguments)
+
+
+def dl_environment_preview(**arguments: Any) -> dict:
+    return environments.preview(get_runtime(), **arguments)
+
+
+def dl_environment_apply(**arguments: Any) -> dict:
+    return environments.apply(get_runtime(), **arguments)
+
+
+def dl_platform_operation(**arguments: Any) -> dict:
+    return platform_operations.status(get_runtime(), **arguments)
+
+
+def dl_catalog(**arguments: Any) -> dict:
+    return catalogs.read(get_runtime(), **arguments)
+
+
+def dl_catalog_preview(**arguments: Any) -> dict:
+    return catalogs.preview(get_runtime(), **arguments)
+
+
+def dl_catalog_apply(**arguments: Any) -> dict:
+    return catalogs.apply(get_runtime(), **arguments)
+
+
+def dl_cluster(**arguments: Any) -> dict:
+    return cluster_inventory.read(get_runtime(), **arguments)
+
+
+def dl_spark(**arguments: Any) -> dict:
+    return spark_inventory.read(get_runtime(), **arguments)
+
+
+def dl_data_transfer(**arguments: Any) -> dict:
+    return transfer_inventory.read(get_runtime(), **arguments)
+
+
+def dl_storage(**arguments: Any) -> dict:
+    return storage.read(get_runtime(), **arguments)
+
+
+def dl_storage_preview(**arguments: Any) -> dict:
+    return bucket_transfer.preview(get_runtime(), **arguments)
+
+
+def dl_storage_link(**arguments: Any) -> dict:
+    return bucket_transfer.issue(get_runtime(), **arguments)
+
+
+def dl_storage_transfer(**arguments: Any) -> dict:
+    return bucket_transfer.transfer(get_runtime(), **arguments)
+
+
+def dl_data_transfer_preview(**arguments: Any) -> dict:
+    return data_transfers.preview(get_runtime(), **arguments)
+
+
+def dl_data_transfer_apply(**arguments: Any) -> dict:
+    return data_transfers.apply(get_runtime(), **arguments)
+
+
+def dl_cluster_preview(**arguments: Any) -> dict:
+    return clusters.preview(get_runtime(), **arguments)
+
+
+def dl_cluster_apply(**arguments: Any) -> dict:
+    return clusters.apply(get_runtime(), **arguments)
+
+
+def dl_spark_preview(**arguments: Any) -> dict:
+    return spark.preview(get_runtime(), **arguments)
+
+
+def dl_spark_apply(**arguments: Any) -> dict:
+    return spark.apply(get_runtime(), **arguments)
 
 
 def dl_tenant_details() -> dict:
@@ -669,6 +787,8 @@ def dl_operation_reconcile(operation_id: str, investigate_create: bool = False) 
     if mismatch := _scope_mismatch(record, operation_id):
         return mismatch
     if record is not None and record.get("semantic_contract") == "domain_v1":
+        if record.get("effect") in platform_operations.EFFECTS and record.get("progress", {}).get("lakehouse_operation_id"):
+            return platform_operations.status(get_runtime(), operation_id=operation_id)
         if (record.get("effect") in {"sql_run","sql_cancel"} and
                 record.get("progress",{}).get("mode")=="async" and record["progress"].get("executed_query_id")):
             return sql_execution.reconcile(get_runtime(),record)
@@ -744,6 +864,26 @@ TOOLS: dict[str, ToolHandler] = {
     "dl_sql_status": dl_sql_status,
     "dl_sql_result": dl_sql_result,
     "dl_sql_cancel": dl_sql_cancel,
+    "dl_environment": dl_environment,
+    "dl_environment_preview": dl_environment_preview,
+    "dl_environment_apply": dl_environment_apply,
+    "dl_platform_operation": dl_platform_operation,
+    "dl_catalog": dl_catalog,
+    "dl_catalog_preview": dl_catalog_preview,
+    "dl_catalog_apply": dl_catalog_apply,
+    "dl_cluster": dl_cluster,
+    "dl_spark": dl_spark,
+    "dl_data_transfer": dl_data_transfer,
+    "dl_storage": dl_storage,
+    "dl_storage_preview": dl_storage_preview,
+    "dl_storage_link": dl_storage_link,
+    "dl_storage_transfer": dl_storage_transfer,
+    "dl_data_transfer_preview": dl_data_transfer_preview,
+    "dl_data_transfer_apply": dl_data_transfer_apply,
+    "dl_cluster_preview": dl_cluster_preview,
+    "dl_cluster_apply": dl_cluster_apply,
+    "dl_spark_preview": dl_spark_preview,
+    "dl_spark_apply": dl_spark_apply,
     "dl_tenant_details": dl_tenant_details,
     "dl_workbook_transfer_status": dl_workbook_transfer_status,
     "dl_workbook_transfer_preview": dl_workbook_transfer_preview,
@@ -784,6 +924,13 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     *EMBEDDING_TOOLS,
     *SUBSCRIPTIONS_TOOLS,
     *SQL_TOOLS,
+    *PLATFORM_TOOLS,
+    *CATALOG_TOOLS,
+    *PLATFORM_READ_TOOLS,
+    *STORAGE_TOOLS,
+    *DATA_TRANSFERS_TOOLS,
+    *CLUSTERS_TOOLS,
+    *SPARK_TOOLS,
     *NAVIGATION_TOOLS,
     {
         "name": "dl_server_info",

@@ -123,10 +123,10 @@ class OperationStore:
                    if field in record}, "write_replayed": False, "reused_receipt": reused}
 
     def finish_domain(self, record: dict, progress: dict, *, status: str = "completed",
-                      verified: bool = False, next_action: str | None = None) -> dict:
+                      verified: bool = False, next_action: str | None = None, effect_outcome: str = "applied") -> dict:
         """Persist selected safe metadata, including provider process IDs before subsequent reads."""
         record.update(ok=status in {"completed", "running", "accepted"}, status=status, progress=progress,
-                      readback_verified=verified, effect_outcome="applied")
+                      readback_verified=verified, effect_outcome=effect_outcome)
         if next_action:
             record["next_action"] = next_action
         else:
@@ -201,6 +201,10 @@ class OperationStore:
                     raise InputContractError("operation_id belongs to a different provider scope")
                 if any(existing.get(key) != record.get(key) for key in ("effect", "request_digest")):
                     raise InputContractError("operation_id is already bound to a different request")
+                # A typed single-effect call is never a resumable batch. Failed provider
+                # operations can have partial effects and need a separate, fresh review.
+                if existing.get("semantic_contract") == "domain_v1":
+                    return False, existing
                 if existing.get("effect") == "cleanup":
                     if existing.get("status") == "preview_changed" and all(
                         item.get("dispatch_state") == "not_dispatched" for item in existing.get("results", [])
@@ -249,6 +253,11 @@ class OperationStore:
                                           "for every new target change; reconcile operation_id " + other["operation_id"])
             unresolved = other.get("status") in {"pending", "uncertain"} or any(
                 item.get("status") == "uncertain" for item in items)
+            # A process ID is proof of dispatch even before its resource becomes visible.
+            # Reconcile the original process instead of creating another paid resource.
+            if (other.get("status") in {"accepted", "running", "inconclusive"}
+                    and (other.get("progress") or {}).get("lakehouse_operation_id")):
+                unresolved = True
             if not unresolved:
                 continue
             same_intent = (other.get("effect") == record.get("effect")

@@ -29,6 +29,8 @@ class DataLensRuntime:
         self.config = config
         self.tenant_features: dict[str, Any] = {}
         self.entry_locks: dict[str, dict] = {}
+        self.bucket_links: dict[str, dict] = {}
+        self.bucket_lock = RLock()
         self._refresh_failure: DataLensApiError | None = None
         self._credential_refresher = credential_refresher
         self.credential = EnterpriseCredential(config) if config.service_account_key_file else None
@@ -83,6 +85,8 @@ class DataLensRuntime:
 
     def close(self) -> None:
         self.entry_locks.clear()
+        with self.bucket_lock:
+            self.bucket_links.clear()
         self.tenant_features.clear()
         self.sdk.close()
         self.config.forget_token()

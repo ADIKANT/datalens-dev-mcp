@@ -30,6 +30,13 @@ Read the installed `tools/list` for each tool's input schema and required fields
 | SQL definitions | `dl_sql_query`, `dl_sql_query_preview`, `dl_sql_query_apply` | Read a revision, review and save a definition without running it |
 | SQL execution | `dl_sql_preview`, `dl_sql_run` | [Review](../skills/datalens-sql/SKILL.md) statement effects and permissions before running |
 | Asynchronous SQL | `dl_sql_status`, `dl_sql_result`, `dl_sql_cancel` | Trino status, paginated statement results, partial success and confirmed cancellation |
+| Cloud environments | `dl_environment`, `dl_environment_preview`, `dl_environment_apply` | [Environment review](../skills/datalens-platform/SKILL.md), network, storage and dependencies |
+| Catalogs | `dl_catalog`, `dl_catalog_preview`, `dl_catalog_apply` | Discover metadata, list and create REST catalogs |
+| Storage | `dl_storage`, `dl_storage_preview`, `dl_storage_link`, `dl_storage_transfer` | Inspect keys and versions, issue a temporary link and transfer bytes separately |
+| Data transfers | `dl_data_transfer`, `dl_data_transfer_preview`, `dl_data_transfer_apply` | Copy, schedule, CDC, activation and logs |
+| Compute | `dl_cluster`, `dl_cluster_preview`, `dl_cluster_apply` | Trino, Spark and Airflow resource settings, cost impact and dependencies |
+| Spark workloads | `dl_spark`, `dl_spark_preview`, `dl_spark_apply` | Cloud Applications, confirmed Enterprise Jobs, logs and cancellation |
+| Background operations | `dl_platform_operation` | Lakehouse status and resource verification for a local operation ID |
 | Licenses | `dl_admin_inventory`, `dl_admin_assign_licenses` | Check authority and limits. Use `user_ids` or unambiguous legacy `assignments` |
 
 ## Read examples

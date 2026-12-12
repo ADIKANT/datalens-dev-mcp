@@ -24,6 +24,7 @@
 - [Dashboard](../skills/datalens-dashboard/SKILL.md)
 - [Access and administration](../skills/datalens-access-admin/SKILL.md)
 - [SQL definitions, execution and results](../skills/datalens-sql/SKILL.md)
+- [DataLens Platform](../skills/datalens-platform/SKILL.md)
 - [Maintenance](../skills/datalens-maintenance/SKILL.md)
 
 The installed backend's `tools/list` is the canonical runtime contract. Older documents not linked from this index describe pre-1.0 versions and do not define the current surface or lifecycle.

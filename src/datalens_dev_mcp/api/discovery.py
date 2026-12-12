@@ -316,6 +316,7 @@ class InstallationCapabilities:
             "installation": self.config.installation, "api_version": self.config.api_version,
             "product_version": self.config.product_version, "authentication": self.config.authentication,
             "active_installations": 1, "schema_source": self.source, "schema_status": self.status,
+            "provider_scope": self.config.scope_id(),
             "schema_revision": self.revision, "registered_operations": len(rows),
             "implemented_operations": sum(r["implemented"] for r in rows.values()),
             "available_operations": None if self.available is None else len(self.registry.catalog()["operations"]),
