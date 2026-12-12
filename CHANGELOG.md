@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.0
+
+- Add typed Platform tools for cloud environments, catalog discovery, REST catalogs, object storage and data transfers. Keep URL issuance, data transfer and overwrite as separate actions.
+- Review Trino, Spark and Airflow resources before any change. Distinguish Cloud Spark Applications from Enterprise Jobs. Check Lakehouse acknowledgments and observe the exact resource independently.
+- Guard against duplicate effects while a resource is still being provisioned. Keep credentials and opaque payloads out of discovery, logs and receipts.
+- Bundle the Platform skill. All 179 Cloud and 128 Enterprise v3 contracts have domain bindings. Installation, permission and live verification remain separate from offline contract testing.
+
 ## 1.6.0
 
 - Add typed tools for saved SQL definitions, synchronous statements and asynchronous Trino runs. A definition change never submits SQL.

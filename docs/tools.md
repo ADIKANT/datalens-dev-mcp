@@ -30,6 +30,13 @@
 | Сохранённый SQL | `dl_sql_query`, `dl_sql_query_preview`, `dl_sql_query_apply` | Чтение ревизии и сохранение определения без запуска |
 | Запуск SQL | `dl_sql_preview`, `dl_sql_run` | [Проверка запроса](sql.md), прав и реальных последствий каждого оператора |
 | Асинхронный SQL | `dl_sql_status`, `dl_sql_result`, `dl_sql_cancel` | Trino, страницы результата, частичный успех и проверка отмены |
+| Облачные окружения | `dl_environment`, `dl_environment_preview`, `dl_environment_apply` | [Окружения](platform.md), сеть, хранение и зависимости |
+| Каталог | `dl_catalog`, `dl_catalog_preview`, `dl_catalog_apply` | Поиск метаданных, чтение и создание REST-каталогов |
+| Хранилище | `dl_storage`, `dl_storage_preview`, `dl_storage_link`, `dl_storage_transfer` | Ключи, метаданные, проверка версии, временная ссылка и отдельная передача |
+| Поставки | `dl_data_transfer`, `dl_data_transfer_preview`, `dl_data_transfer_apply` | Копирование, расписание, CDC, активация и журналы |
+| Кластеры | `dl_cluster`, `dl_cluster_preview`, `dl_cluster_apply` | Trino, Spark и Airflow с проверкой доступных ресурсов и последствий |
+| Задания Spark | `dl_spark`, `dl_spark_preview`, `dl_spark_apply` | Applications в Cloud, Jobs в совместимом Enterprise, логи и отмена |
+| Фоновые операции | `dl_platform_operation` | Статус Lakehouse и сверка состояния ресурса по локальному идентификатору операции |
 | Лицензии | `dl_admin_inventory`, `dl_admin_assign_licenses` | Сначала права и лимиты. Передайте `user_ids` или однозначные прежние `assignments` |
 
 ## Примеры чтения
