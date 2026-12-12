@@ -1105,10 +1105,14 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
     import sys
     import time
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    from threading import Thread
+    from threading import Event, Thread
 
     state = dataset_state()
     state["savedId"] = state["revId"]
+    # Hold just the selected HTTP response until the stdio deadline is observed.
+    # A short total timeout can expire during cold schema loading before the intended fault.
+    blocked = Event()
+    release_response = Event()
     effects = []
     requests = []
     durable = tmp_path / "provider.json"
@@ -1134,10 +1138,9 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
                     self.connection.shutdown(socket.SHUT_RDWR)
                     self.connection.close()
                     return
-                if fault == "slow_write":
-                    time.sleep(0.35)
-            if fault == "preflight_slow":
-                time.sleep(0.35)
+            if fault == "preflight_slow" or (fault == "slow_write" and method == "updateDataset"):
+                blocked.set()
+                release_response.wait(timeout=8)
             status = 429 if fault == "readback_429" and effects and method == "getDataset" else 200
             content = json.dumps({**state, **({"padding": "x" * 3000} if fault.startswith("oversize") else {})}).encode()
             if fault == "oversize_gzip":
@@ -1165,7 +1168,7 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
     env.update(DATALENS_ENV_FILE=str(envfile), DATALENS_API_BASE_URL=f"http://127.0.0.1:{http.server_port}",
                DATALENS_ORG_ID="synthetic", DATALENS_IAM_TOKEN="synthetic", XDG_STATE_HOME=str(tmp_path),
                DATALENS_READ_RETRIES="0", DATALENS_READ_BUDGET_SEC="1",
-               DATALENS_OPERATION_BUDGET_SEC="0.15" if fault in {"slow_write", "preflight_slow"} else "2",
+               DATALENS_OPERATION_BUDGET_SEC="2",
                DATALENS_MAX_RESPONSE_BYTES="1024" if fault.startswith("oversize") else "32768")
     interpreter = os.environ.get("DATALENS_TEST_PYTHON", sys.executable)
     process = subprocess.Popen([interpreter, "-I", "-m", "datalens_dev_mcp.cli", "stdio"], cwd=tmp_path,
@@ -1195,7 +1198,9 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
                                     "patch": {"dataset": {"description": "second"}}})
         result = call("dl_object_update", args)
         assert result.get("operation_id") == "local-fault", result
-        assert len(effects) == (0 if fault in {"preflight_slow", "oversize", "oversize_gzip"} else 1)
+        if fault in {"slow_write", "preflight_slow"}:
+            assert blocked.is_set(), (requests, result)
+        assert len(effects) == (0 if fault in {"preflight_slow", "oversize", "oversize_gzip"} else 1), (requests, result)
         if fault in {"slow_write", "preflight_slow"}:
             if result.get("worker_active"):
                 info = call("dl_server_info", {})
@@ -1203,7 +1208,12 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
                 assert info["domain"]["available"] is not info["domain"]["worker_active"]
             else:
                 assert result["status"] in {"failed", "uncertain"}
-            time.sleep(0.4)  # Let the one in-flight provider call unwind, without a read storm.
+            release_response.set()
+            deadline = time.monotonic() + 3
+            while call("dl_server_info", {})["domain"]["worker_active"]:
+                assert time.monotonic() < deadline, "worker did not release the completed request"
+                time.sleep(0.05)
+            assert len(effects) == int(fault == "slow_write")
         if fault in {"lost_response", "readback_429"}:
             assert result["status"] == "uncertain", result
             row = result["results"][0]
@@ -1239,6 +1249,7 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
         assert json.loads(probe.stdout)["results"] == receipt["results"]
         assert not process.stdout.read(), "late duplicate stdio response"
     finally:
+        release_response.set()
         if process.poll() is None:
             process.kill()
             process.wait()
