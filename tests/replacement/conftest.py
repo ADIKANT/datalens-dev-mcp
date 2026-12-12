@@ -73,6 +73,11 @@ def installation(tmp_path, monkeypatch):
         instances.append(site)
         monkeypatch.setattr("datalens_dev_mcp.api.runtime.get_runtime", lambda *args: site.runtime)
         monkeypatch.setattr("datalens_dev_mcp.server.get_runtime", lambda *args: site.runtime)
+        monkeypatch.setattr(DataLensConfig, "from_env", lambda *args, **kwargs: site.config)
+        monkeypatch.setattr("datalens_dev_mcp.api.catalog.get_runtime", lambda *args: site.runtime)
+        monkeypatch.setattr(
+            "datalens_dev_mcp.api.catalog.peek_runtime", lambda cfg: site.runtime if cfg == site.config else None
+        )
         monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
         return site
 

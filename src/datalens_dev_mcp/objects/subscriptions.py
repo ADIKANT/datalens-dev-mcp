@@ -15,6 +15,7 @@ from datalens_dev_mcp.objects.inventory import reference_edges, require_right, w
 from datalens_dev_mcp.objects.navigation import invalid, tenant_details
 from datalens_dev_mcp.objects.preview import check_preview, check_scope, preview_result
 from datalens_dev_mcp.objects.shared import read as shared_read
+from datalens_dev_mcp.objects.sql_queries import connection
 from datalens_dev_mcp.operation_store import OperationStore
 
 _METHODS = {"create": "createSubscription", "update": "updateSubscription", "delete": "deleteSubscription"}
@@ -158,7 +159,7 @@ def _address(runtime, body, rights):
     return "verified_existing_grants"
 
 
-def _schedule(trigger, entries):
+def _schedule(runtime, trigger, entries, book):
     options = trigger["options"]
     if options.get("timezone") is not None:
         try:
@@ -175,6 +176,7 @@ def _schedule(trigger, entries):
         if not source or source["scope"] != "connection" or source["mirrored"]:
             raise DataLensSafetyError("Select an available alert connection in this workbook")
         validate_alert(options["query"])
+        return connection(runtime, trigger["entryId"], workbook=book, execute=True)
     elif not options["expression"].strip() or trigger.get("entryId"):
         raise InputContractError("Provide a cron expression without a SQL alert connection")
 
@@ -187,7 +189,7 @@ def _publication(runtime, body):
     target = rows.get(entry)
     if not target or target["scope"] != content["type"] or target.get("mirrored") or not target.get("publishedId"):
         raise DataLensSafetyError("Choose a published dashboard or report in this workbook")
-    _schedule(body["trigger"], rows)
+    alert_connection = _schedule(runtime, body["trigger"], rows, book)
     if content["type"] == "report":
         if body["artifact"]["type"] != "pdf":
             raise InputContractError("Report subscriptions use PDF")
@@ -213,7 +215,7 @@ def _publication(runtime, body):
             and not shared_read(runtime, "delegation", source_id=dep["entryId"], target_id=book)["delegation"]
         ):
             raise DataLensSafetyError("Shared subscription sources need existing delegation")
-    return target["publishedId"], deps
+    return target["publishedId"], deps, alert_connection
 
 
 def _same(current, body):
@@ -278,7 +280,7 @@ def _review(runtime, change):
     roles = _address(runtime, body, rights) if delivery or recipients else "no_new_delivery"
     # Suspending an active delivery must stay possible if the dashboard itself was removed.
     editing = any(key in change for key in ("content", "artifact", "trigger"))
-    published, deps = _publication(runtime, body) if delivery or editing else (None, [])
+    published, deps, alert_connection = _publication(runtime, body) if delivery or editing else (None, [], None)
     sql = delivery and body["trigger"]["type"] == "sql"
     ai = delivery and (body["content"]["options"].get("aiSummary") or {}).get("enabled", False)
     if ai and tenant["settings"].get("aiAssistantProhibited"):
@@ -287,7 +289,8 @@ def _review(runtime, change):
         preview_result(
             runtime,
             change,
-            evidence=[current, body, published, deps, roles],
+            evidence=[current, body, published, deps, roles, alert_connection],
+            alert_connection=alert_connection,
             current=current,
             proposed=body,
             published_revision=published,

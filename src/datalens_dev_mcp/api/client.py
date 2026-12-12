@@ -78,6 +78,7 @@ class HttpJsonTransport:
                  config: DataLensConfig | None = None, capabilities: InstallationCapabilities | None = None) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout_sec = timeout_sec
+        self.sql_timeout_sec = config.sql_timeout_sec if config else timeout_sec
         self.max_response_bytes = max_response_bytes
         self.capabilities = capabilities
         self.registry = OperationRegistry.load(config.installation if config else "yacloud",
@@ -93,7 +94,8 @@ class HttpJsonTransport:
                 req.add_unredirected_header(key, value)
         except (ValueError, TypeError, UnicodeError) as exc:
             raise InputContractError("Request could not be encoded before dispatch") from exc
-        deadline = deadline if deadline is not None else time.monotonic() + self.timeout_sec
+        timeout = self.sql_timeout_sec if method in {"runSqlQuery", "runRawSqlQuery"} else self.timeout_sec
+        deadline = deadline if deadline is not None else time.monotonic() + timeout
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise DataLensApiError("Read budget expired before dispatch", method=method,
@@ -114,7 +116,7 @@ class HttpJsonTransport:
             if self.capabilities:
                 self.capabilities.admit(method)
             kwargs = {"context": self.context} if self.context is not None else {}
-            with request.urlopen(req, timeout=min(self.timeout_sec, remaining), **kwargs) as response:
+            with request.urlopen(req, timeout=min(timeout, remaining), **kwargs) as response:
                 if self.capabilities:
                     self.capabilities.observe(getattr(response, "headers", None))
                 if hasattr(response, "geturl") and response.geturl() != req.full_url:

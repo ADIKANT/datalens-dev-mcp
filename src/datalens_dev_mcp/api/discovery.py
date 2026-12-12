@@ -18,6 +18,13 @@ from datalens_dev_mcp.config import DataLensConfig
 
 MAX_SPEC_SIZE = 16 * 1024 * 1024
 
+# Reviewed adapter shapes only. They are not in the Enterprise SDK inventory,
+# and an absent, inaccessible or mismatched Swagger never enables them.
+_ENTERPRISE_ASYNC_SQL = frozenset({
+    "runAsyncSqlQuery", "runAsyncRawSqlQuery", "getAsyncSqlQueryStatus",
+    "getAsyncSqlQueryResult", "cancelAsyncSqlQuery",
+})
+
 
 def unavailable(code: str, message: str, method: str = "") -> DataLensApiError:
     return DataLensApiError(message, remote_code=code, method=method, stage="compatibility",
@@ -198,11 +205,13 @@ class InstallationCapabilities:
             if name in rejected:
                 continue
             baseline = self.packaged
+            extension = (cfg.installation == "enterprise" and cfg.api_version == "3"
+                         and name in _ENTERPRISE_ASYNC_SQL and name in self.new)
             if name in self.new:
-                if name not in self.packaged.metadata.get("release_candidates", []):
+                if not extension and name not in self.packaged.metadata.get("release_candidates", []):
                     continue
-                # Release notes identify these candidates. The installation must
-                # still advertise the same wire shapes as the reviewed adapter.
+                # Use the reviewed shape for comparison only. The selected server
+                # supplies the actual contract, authorization and availability.
                 baseline = OperationRegistry.load("yacloud")
             prior = baseline.get(name)
             same = _method_shape(found, active["schemas"]) == _method_shape(prior, baseline.schemas)
@@ -225,7 +234,8 @@ class InstallationCapabilities:
                 or found["security"] != prior["security"]
                 or (found.get("security_scheme_digest") is not None
                     and found["security_scheme_digest"] != prior.get("security_scheme_digest"))
-                or found["authorization_scope"] != prior["authorization_scope"] and name not in self.new
+                or found["authorization_scope"] != prior["authorization_scope"] and (name not in self.new or extension)
+                or extension and (not same or found["deprecated"] != prior["deprecated"])
                 or found["provider_mcp_disabled"] != prior["provider_mcp_disabled"]
                 or found["request_required"] and not prior["request_required"]
                 or found["experimental"] and not prior["experimental"]
@@ -245,6 +255,9 @@ class InstallationCapabilities:
             if incompatible:
                 self.incompatible.add(name)
                 continue
+            if extension:
+                prior = {**prior, "requires_installation_check": True, "has_reference_page": False,
+                         "documentation": "https://datalens.ru/on-premises/docs/ru/operations/api-start.html"}
             accepted.append({**prior, **found, "installation": cfg.installation, "source": self.source,
                              "installation_available": True})
         self.registry = OperationRegistry(accepted, schemas=active["schemas"], metadata={

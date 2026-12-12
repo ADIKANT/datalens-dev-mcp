@@ -22,7 +22,8 @@
 - [Dataset и Wizard](../skills/datalens-dataset-wizard/SKILL.md)
 - [Editor](../skills/datalens-editor/SKILL.md)
 - [Dashboard](../skills/datalens-dashboard/SKILL.md)
-- [Access and administration](../skills/datalens-access-admin/SKILL.md)
+- [Права и администрирование](administration.md)
+- [Запросы SQL и проверка результатов](sql.md)
 - [Maintenance](../skills/datalens-maintenance/SKILL.md)
 
 Canonical runtime contract — `tools/list` установленного backend. Старые документы, не перечисленные в этом индексе, относятся к версиям до 1.0 и не определяют текущую поверхность или lifecycle.

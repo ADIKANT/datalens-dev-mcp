@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0
+
+- Add typed tools for saved SQL definitions, synchronous statements and asynchronous Trino runs. A definition change never submits SQL.
+- Review the exact source, parameters, revision, permissions and statement effects. Keep continuation IDs scoped to the original connection. Never resubmit after a lost acknowledgment.
+- Preserve successful results on a partial failure and verify cancellation using the observed terminal state. Check SQL alert sources before scheduling delivery.
+- Bundle the SQL skill. The v3 catalog maps 129 Cloud and 112 Enterprise contracts to typed operations. Enterprise extensions require an independently matching installation schema.
+
 ## 1.5.0
 
 - Add scoped permission comparisons and individual role changes, shared bindings, delegation, metadata audit and read or cleanup of DataLens skills.

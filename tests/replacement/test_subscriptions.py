@@ -144,6 +144,16 @@ def test_scope_implicit_grant_and_unknown_capability_are_not_deliveries(installa
 def test_query_alert_and_summary_have_independent_effects(installation):
     site = installation()
     records = delivery(site)
+    from datalens_dev_mcp.api.schemas import example
+
+    cn = example(site.registry.schemas["trino1"], site.registry.schemas)
+    cn.update(type="trino", id="connection", workbook_id="book", raw_sql_level="dashsql")
+    site.routes.update(
+        getConnection=cn,
+        getEntriesPermissions={
+            "connection": {"permissions": {"read": True, "edit": False, "admin": False, "execute": True}}
+        },
+    )
     alert = {"type": "sql", "entryId": "connection", "options": {"query": "SELECT COUNT(*) > 1 FROM sample"}}
     plan = site.invoke(
         "subscription_preview",

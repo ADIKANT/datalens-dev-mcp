@@ -13,10 +13,11 @@ from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError
 class RequestBudget:
     def __init__(self, seconds: float = 120, max_calls: int = 200, *, cancelled: Event | None = None,
                  response_reserve_sec: float = 0, readonly: bool = False,
-                 parent: RequestBudget | None = None) -> None:
-        if (type(seconds) not in {int, float} or not 0 < seconds <= (300 if readonly else 180)
+                 parent: RequestBudget | None = None, synchronous_sql: bool = False) -> None:
+        upper = 300 if readonly else 1800 if synchronous_sql else 180
+        if (type(seconds) not in {int, float} or not 0 < seconds <= upper
                 or type(max_calls) is not int or not 1 <= max_calls <= 1000):
-            raise InputContractError("budget_sec must be in (0, 180]; max_provider_calls in [1, 1000]")
+            raise InputContractError(f"budget_sec must be in (0, {upper}]; max_provider_calls in [1, 1000]")
         self.started = time.monotonic()
         self.readonly, self.parent = readonly, parent
         self.deadline = self.started + seconds - response_reserve_sec
@@ -76,12 +77,13 @@ request_cancellation: ContextVar[Event | None] = ContextVar("datalens_request_ca
 
 
 @contextmanager
-def operation_budget(seconds: float = 120, max_calls: int = 200, *, response_reserve_sec: float = 0):
+def operation_budget(seconds: float = 120, max_calls: int = 200, *, response_reserve_sec: float = 0,
+                     synchronous_sql: bool = False):
     existing = current_budget.get()
     if existing is not None:
         yield existing
         return
-    budget = RequestBudget(seconds, max_calls, cancelled=request_cancellation.get(),
+    budget = RequestBudget(seconds, max_calls, cancelled=request_cancellation.get(), synchronous_sql=synchronous_sql,
                            response_reserve_sec=response_reserve_sec)
     token = current_budget.set(budget)
     try:

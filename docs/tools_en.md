@@ -27,6 +27,9 @@ Read the installed `tools/list` for each tool's input schema and required fields
 | Embedding | `dl_embed`, `dl_embed_preview`, `dl_embed_apply`, `dl_embed_url` | Local key storage, export access and protected parameters |
 | Subscriptions | `dl_subscription`, `dl_subscription_preview`, `dl_subscription_apply` | Dashboard or report states, recipients, schedule and delivery conditions |
 | Seat limits | `dl_admin_license_preview`, `dl_admin_set_license_limit` | [Administrative impact](../skills/datalens-access-admin/SKILL.md) on current and scheduled capacity |
+| SQL definitions | `dl_sql_query`, `dl_sql_query_preview`, `dl_sql_query_apply` | Read a revision, review and save a definition without running it |
+| SQL execution | `dl_sql_preview`, `dl_sql_run` | [Review](../skills/datalens-sql/SKILL.md) statement effects and permissions before running |
+| Asynchronous SQL | `dl_sql_status`, `dl_sql_result`, `dl_sql_cancel` | Trino status, paginated statement results, partial success and confirmed cancellation |
 | Licenses | `dl_admin_inventory`, `dl_admin_assign_licenses` | Check authority and limits. Use `user_ids` or unambiguous legacy `assignments` |
 
 ## Read examples

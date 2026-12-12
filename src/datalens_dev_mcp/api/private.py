@@ -56,6 +56,16 @@ _SECRET_TEXT = re.compile(
 )
 
 
+def check_result_cells(names, rows) -> None:
+    """Do not materialize credentials in tool output, even with duplicate column names."""
+    sensitive = [index for index, name in enumerate(names) if _SENSITIVE.fullmatch(name)]
+    if any(any(row[i] not in (None, "") for i in sensitive) for row in rows):
+        raise DataLensSafetyError("Result contains a credential column. Select only authorized non-secret fields")
+    for row in rows:
+        if any(isinstance(value, str) and _SECRET_TEXT.search(value) for value in row):
+            raise DataLensSafetyError("Result contains sensitive key or authorization material")
+
+
 def check_portable(value) -> None:
     """Fail closed instead of mutating or persistently copying a sensitive export."""
     queue = [value]

@@ -17,6 +17,12 @@ OBJECTS = {
 }
 # Explicit closed bindings. Only domain handlers may select these operations.
 OWNERS = {
+    "dl_sql_query": ["getSqlQuery"],
+    "dl_sql_query_apply": ["createSqlQuery", "updateSqlQuery", "deleteSqlQuery"],
+    "dl_sql_run": ["runSqlQuery", "runRawSqlQuery", "runAsyncSqlQuery", "runAsyncRawSqlQuery"],
+    "dl_sql_status": ["getAsyncSqlQueryStatus"],
+    "dl_sql_result": ["getAsyncSqlQueryResult"],
+    "dl_sql_cancel": ["cancelAsyncSqlQuery"],
     "dl_subscription": ["getSubscription", "getSubscriptions"],
     "dl_subscription_apply": ["createSubscription", "updateSubscription", "deleteSubscription"],
     "dl_embed": ["getEmbeddingSecret", "listEmbeddingSecrets", "listEmbeds"],
@@ -87,19 +93,35 @@ OWNERS = {
     "dl_entry_state_get": ["getEntryState"],
     "dl_entry_state_create": ["createEntryState"],
 }
-SDK_OPERATIONS = {verb + name for verb in ("get", "create", "update", "delete") for name in OBJECTS} - {
-    "updateDataset",
-    "getHtmlPage",
-    "updateHtmlPage",
-    "deleteHtmlPage",
-    "getReport",
-    "createReport",
-    "updateReport",
-    "deleteReport",
-} | {"renameEntry", "getHtmlPagePreviewUrl", "createCollection", "moveCollection", "updateCollection", "moveWorkbook"}
+SDK_OPERATIONS = (
+    {"getSqlQuery", "createSqlQuery", "updateSqlQuery", "deleteSqlQuery", "runSqlQuery"}
+    | {verb + name for verb in ("get", "create", "update", "delete") for name in OBJECTS}
+    - {
+        "updateDataset",
+        "getHtmlPage",
+        "updateHtmlPage",
+        "deleteHtmlPage",
+        "getReport",
+        "createReport",
+        "updateReport",
+        "deleteReport",
+    }
+    | {"renameEntry", "getHtmlPagePreviewUrl", "createCollection", "moveCollection", "updateCollection", "moveWorkbook"}
+)
 # Only explicitly admitted adapters enter the strict path. Legacy SDK owners also
 # validate domain-specific DTOs where the provider schema is incomplete.
 STRICT_METHODS = {
+    "getSqlQuery",
+    "createSqlQuery",
+    "updateSqlQuery",
+    "deleteSqlQuery",
+    "runSqlQuery",
+    "runRawSqlQuery",
+    "runAsyncSqlQuery",
+    "runAsyncRawSqlQuery",
+    "getAsyncSqlQueryStatus",
+    "getAsyncSqlQueryResult",
+    "cancelAsyncSqlQuery",
     "getSubscription",
     "getSubscriptions",
     "createSubscription",

@@ -28,6 +28,14 @@ python3 -m venv .venv
 - Read the relevant revision and inspect the change with `dl_object_diff`. Check the saved readback and real data. For an authorized release publish from that saved revision and verify published data separately, accounting for extract freshness. Inspect interaction in the browser in read-only mode.
 - If a write response was lost, reconcile the known operation with `dl_operation_reconcile`. Deletion requires a fresh dependency preview, exact scope and preservation checks.
 
+## Reports and workbook transfer
+
+Use `object_type="report"` and `report_patch` with native group and item IDs. Inspect every structural change with `dl_container_preview`. Recover selected scalar fields from a verified same-profile snapshot using `dl_object_diff` and a revision-guarded save. For native export and import, follow the [transfer guide in Russian](docs/workbook-transfer.md). Switch profiles explicitly between environments and verify the resulting workbook and its dependencies.
+
+## SQL
+
+For [SQL](skills/datalens-sql/SKILL.md), saving a definition and executing statements are separate actions. Review the source, dialect, parameters, permissions and effects before a run. Resume an asynchronous Trino execution by operation ID on the original installation.
+
 ## Administration
 
 [Review access and effects](skills/datalens-access-admin/SKILL.md) before changing roles, delegation, licensing, embedding or delivery. Check the active installation, affected principals, current state and independently verified result. Billing and sharing require explicit authority.
@@ -41,7 +49,3 @@ The official `datalens-sdk==3.3.1` and typed Public API adapters share one runti
 For development run `python -m pip install -e '.[test,dev]'` and `python -m pytest tests/replacement -q`.
 
 Code is licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES](LICENSES) for additional terms.
-
-## Reports and workbook transfer
-
-Use `object_type="report"` and `report_patch` with native group and item IDs. Inspect every structural change with `dl_container_preview`. Recover selected scalar fields from a verified same-profile snapshot using `dl_object_diff` and a revision-guarded save. For native export and import, follow the [transfer guide in Russian](docs/workbook-transfer.md). Switch profiles explicitly between environments and verify the resulting workbook and its dependencies.

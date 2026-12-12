@@ -55,3 +55,133 @@ def validate_alert(query: str):
     limit = node.args.get("limit")
     if limit and (not isinstance(limit.expression, exp.Literal) or limit.expression.this != "1"):
         raise InputContractError("SQL alerts accept at most one result row")
+
+
+DIALECTS = {
+    "trino": "trino",
+    "clickhouse": "clickhouse",
+    "chyt": "clickhouse",
+    "postgres": "postgres",
+    "greenplum": "postgres",
+    "mysql": "mysql",
+    "bigquery": "bigquery",
+    "mssql": "tsql",
+    "oracle": "oracle",
+    "snowflake": "snowflake",
+    "yq": None,
+    "ydb": None,
+}
+
+
+def analyze(query: str, connector: str, *, environment: str, writable: bool, readonly: int | None):
+    """Conservatively classify every AST, including writes inside CTEs.
+
+    A classifier cannot prove a routine is pure, that parsing agrees with the server
+    or that a scan is inexpensive. Enforce least privilege on the connection itself.
+    """
+    from sqlglot import exp
+
+    if connector not in DIALECTS:
+        raise InputContractError("No reviewed SQL dialect for this connector")
+    dialect = DIALECTS[connector]
+    parts = statements(query, dialect)
+    statements_meta = []
+    required = set()
+    if len(parts) > 1:
+        required.add("allow_multiple")
+    for index, node in enumerate(parts):
+        effects = set()
+        names = {child.key for child in node.walk()}
+        if names & {"grant", "revoke", "transaction", "commit", "rollback", "attach", "detach", "set", "pragma", "use"}:
+            raise InputContractError("Do not change user grants, transactions or session state through a SQL run")
+        if isinstance(node, exp.Command) or not isinstance(
+            node,
+            (
+                exp.Query,
+                exp.DDL,
+                exp.DML,
+                exp.Describe,
+                exp.Show,
+                exp.Drop,
+                exp.Alter,
+                exp.TruncateTable,
+                exp.LoadData,
+                exp.Copy,
+                exp.Export,
+            ),
+        ):
+            raise InputContractError("Statement structure is not verified for the selected SQL dialect")
+        if names & {
+            "insert",
+            "update",
+            "merge",
+            "delete",
+            "truncatetable",
+            "loaddata",
+            "copy",
+            "lock",
+            "into",
+            "replacequery",
+        }:
+            effects.add("data_change")
+        if names & {"create", "drop", "alter", "into", "renametable", "createindex", "truncate", "truncatetable"}:
+            effects.add("structure_change")
+        if any(
+            n.is_star
+            or n.args.get("joins")
+            or n.args.get("distinct")
+            or (n.args.get("from_") and not (n.args.get("limit") or n.args.get("where") or n.find(exp.AggFunc)))
+            for n in node.find_all(exp.Select)
+        ):
+            effects.add("heavy")
+        if names & {
+            "anonymous",
+            "copy",
+            "export",
+            "loaddata",
+            "readcsv",
+            "readparquet",
+            "readjson",
+            "execute",
+            "userdefinedfunction",
+            "nextvaluefor",
+            "currentuser",
+            "externaltable",
+            "httppost",
+            "get",
+            "externalfunction",
+        } or any(isinstance(t.this, exp.Func) for t in node.find_all(exp.Table)):
+            effects.add("external")
+            if writable:
+                effects.add("data_change")
+        if isinstance(node, (exp.DML, exp.DDL)) and not effects & {"data_change", "structure_change"}:
+            raise InputContractError("The effect of this SQL statement has not been reviewed")
+        if effects & {"data_change", "structure_change"}:
+            if not writable:
+                raise InputContractError("Changing SQL requires an explicitly write-enabled connection")
+            if connector == "clickhouse" and readonly != 0:
+                raise InputContractError("ClickHouse changes require Readonly=0 on this connection")
+            if environment in {"unknown", "production"}:
+                required.add("allow_production_write")
+        required.update("allow_" + e for e in effects)
+        statements_meta.append(
+            {
+                "statement_index": index,
+                "kind": node.key,
+                "effects": sorted(effects) or ["analytical_read"],
+                "sources": sorted(
+                    {t.sql(dialect=dialect) for t in node.find_all(exp.Table) if isinstance(t.this, exp.Identifier)}
+                )[:50],
+            }
+        )
+    return {
+        "statements": statements_meta,
+        "statement_count": len(parts),
+        "dialect": dialect or "generic",
+        "connector": connector,
+        "environment": environment,
+        "required_authority": sorted(required),
+        "cost_estimate": None,
+        "cost_review": "Check scan bounds, active compute and source tariff. No query plan was executed.",
+        "parameter_binding_verified": False,
+    }
