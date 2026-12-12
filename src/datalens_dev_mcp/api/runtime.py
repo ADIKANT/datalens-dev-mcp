@@ -3,10 +3,13 @@ from __future__ import annotations
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import replace
+from threading import RLock
 from typing import Any
 
 from datalens_dev_mcp.api.auth import refresh_iam_token_with_yc
 from datalens_dev_mcp.api.client import DataLensApiClient, Transport
+from datalens_dev_mcp.api.discovery import InstallationCapabilities, unavailable
+from datalens_dev_mcp.api.enterprise import EnterpriseCredential
 from datalens_dev_mcp.api.errors import CredentialRefreshError, DataLensApiError
 from datalens_dev_mcp.api.sdk_adapter import SdkAdapter
 from datalens_dev_mcp.config import DataLensConfig
@@ -26,13 +29,20 @@ class DataLensRuntime:
         self.config = config
         self._refresh_failure: DataLensApiError | None = None
         self._credential_refresher = credential_refresher
-        token_refresher = self._refresh_credentials if config.refresh_available else None
-        self.api = DataLensApiClient(config, transport=api_transport, token_refresher=token_refresher)
-        self.sdk = SdkAdapter(config, client=sdk_client, token_refresher=token_refresher)
+        self.credential = EnterpriseCredential(config) if config.service_account_key_file else None
+        self.capabilities = InstallationCapabilities(config, automatic=api_transport is None and sdk_client is None)
+        token_refresher = self._refresh_credentials if config.refresh_available or self.credential else None
+        guard = self.capabilities if self.capabilities.automatic or config.openapi_file else None
+        self.api = DataLensApiClient(config, transport=api_transport, token_refresher=token_refresher,
+                                     credential=self.credential, capabilities=guard)
+        self.sdk = SdkAdapter(config, client=sdk_client, token_refresher=token_refresher,
+                              credential=self.credential, capabilities=guard, api=self.api)
 
     def _refresh_credentials(self, *, allow_browser: bool = False) -> str:
+        if self.credential:
+            return self.credential.token(refresh=True)
         if self.config.installation != "yacloud":
-            raise ValueError("YC IAM refresh is unavailable for Enterprise")
+            raise unavailable("static_token_refresh_required", "Replace the configured Enterprise static token and reconnect.")
         if self._refresh_failure is not None:
             raise self._refresh_failure
         try:
@@ -55,7 +65,7 @@ class DataLensRuntime:
         return token
 
     def probe_auth(self) -> dict[str, Any]:
-        if not self.config.iam_token and self.config.refresh_available:
+        if not self.credential and not self.config.iam_token and self.config.refresh_available:
             self._refresh_credentials()
         return self.api.read("getWorkbooksList", {"pageSize": 1})
 
@@ -71,6 +81,9 @@ class DataLensRuntime:
 
     def close(self) -> None:
         self.sdk.close()
+        self.config.forget_token()
+        if self.credential:
+            self.credential.close()
 
 
 class RuntimeRegistry:
@@ -80,13 +93,25 @@ class RuntimeRegistry:
         if max_entries < 1:
             raise ValueError("max_entries must be positive")
         self._max_entries = max_entries
+        self._lock = RLock()
         self._entries: OrderedDict[tuple[object, ...], DataLensRuntime] = OrderedDict()
 
     @property
     def size(self) -> int:
         return len(self._entries)
 
+    def peek(self, config: DataLensConfig) -> DataLensRuntime | None:
+        with self._lock:
+            active = self._entries.get(config.runtime_identity())
+            if active is None and self._max_entries == 1 and self._entries:
+                self.clear()
+            return active
+
     def get(self, config: DataLensConfig) -> DataLensRuntime:
+        with self._lock:
+            return self._get(config)
+
+    def _get(self, config: DataLensConfig) -> DataLensRuntime:
         key = config.runtime_identity()
         runtime = self._entries.get(key)
         if runtime is not None:
@@ -100,12 +125,17 @@ class RuntimeRegistry:
         return runtime
 
     def clear(self) -> None:
-        for runtime in self._entries.values():
-            runtime.close()
-        self._entries.clear()
+        with self._lock:
+            for runtime in self._entries.values():
+                runtime.close()
+            self._entries.clear()
 
 
-_RUNTIMES = RuntimeRegistry()
+_RUNTIMES = RuntimeRegistry(max_entries=1)
+
+
+def peek_runtime(config: DataLensConfig) -> DataLensRuntime | None:
+    return _RUNTIMES.peek(config)
 
 
 def get_runtime(config: DataLensConfig | None = None) -> DataLensRuntime:

@@ -22,3 +22,5 @@ For cloud identity lookup load [RLS resolution](references/cloud-rls-resolution.
 ## Technology and source selection
 
 Read the current request and the exact project's `AGENTS.md`/`CONTEXT.md` before choosing an implementation. Preserve an existing object's technology unless the user requests a migration. For a new object, follow the explicitly requested technology and confirmed project approach; only then use the general Wizard-for-standard-charts / Editor-for-required-custom-behavior default. Choose visualization technology and data source separately: JavaScript does not prohibit Dataset. A project using direct SQL and JS selectors does not need a new Dataset layer without a concrete requirement; a standard Wizard chart or shared metric model should reuse its suitable existing Dataset.
+
+For compatibility, data, states or screenshots follow [installation and data evidence](references/direct-reads.md#installation-and-data-evidence). `dl_capabilities` can compare Cloud and Enterprise catalogs without switching the active connection. Use `dl_chart_data` for authorized bounded data verification. Keep browser acceptance separate.

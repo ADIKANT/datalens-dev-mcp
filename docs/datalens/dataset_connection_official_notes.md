@@ -1,5 +1,10 @@
 # Dataset And Connection Official Notes
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](../tools_en.md) or [русский справочник](../tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 Sources: the public DataLens API, the official DataLens documentation, and the
 compiled request/response schemas tracked by this project.
 
@@ -34,3 +39,5 @@ compiled request/response schemas tracked by this project.
   Implementation/fix/enhance delivery publishes through a publish-from-saved
   plan and then verifies published readback.
 - Do not log or commit credential-like connection payloads, env files, or token material.
+
+</details>

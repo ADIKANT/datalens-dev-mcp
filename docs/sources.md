@@ -1,5 +1,10 @@
 # Официальные источники
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](./tools_en.md) or [русский справочник](./tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 **Русский** · [English](sources_en.md) · [Главная](../README.md)
 
 [Быстрый старт](../README.md#быстрый-старт) · [Доступ к DataLens](access.md) · [Подключение](codex_setup.md) · [Инструменты](tools.md) · [Сценарии](usage-flow.md) · **Источники** · [Безопасность](local-only-safety-model.md) · [English](sources_en.md)
@@ -71,3 +76,5 @@ authoring contract для standalone HTML. Сырой skill, его template и 
 Полные уведомления находятся в [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md), техническое описание происхождения — в [`source_provenance.md`](source_provenance.md).
 
 Yandex Cloud, Yandex DataLens и связанные товарные знаки принадлежат их правообладателям.
+
+</details>

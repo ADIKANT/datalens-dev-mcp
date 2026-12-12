@@ -2,18 +2,21 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from copy import deepcopy
+from dataclasses import replace
 from typing import Any
 
-from datalens_sdk import DashboardTab, Dataset
+from datalens_sdk import DashboardChartTab, DashboardTab, Dataset
 from datalens_sdk.converter.dashboard import DashboardConverter
 
+from datalens_dev_mcp.api.schemas import OperationRegistry
 from datalens_dev_mcp.authoring.profiles import _deep_merge, get_authoring_defaults, normalize_presentation
+from datalens_dev_mcp.dashboard.native import PAGE_SETTINGS, STYLES, complete_tab, item_style, page_settings
 
 _DATASET_KINDS = frozenset({"dimension", "measure"})
 
 
-class _DashboardCreateWithExternalDefaults:
-    """Keep typed dashboard composition while filling an SDK 0.9 external-control gap."""
+class _DashboardCreateWithPlacement:
+    """Complete native placement through the same typed SDK spec for validation and creation."""
 
     def __init__(
         self,
@@ -22,24 +25,49 @@ class _DashboardCreateWithExternalDefaults:
         *,
         name: str,
         location: Any,
-        defaults_by_item: Mapping[str, Mapping[str, Any]],
+        defaults_by_item: Mapping[tuple[int, str], Mapping[str, Any]],
+        settings: dict, original_tabs: list, registry: OperationRegistry,
+        widths: Mapping[tuple[int, str], dict[str, str]],
+        native: Mapping[tuple[int, str, str], dict[str, Any]],
     ) -> None:
         self._builder = builder
         self._client = client
         self._name = name
         self._location = location
+        self._settings = settings
+        self._original_tabs = original_tabs
+        self._registry = registry
+        self._widths = widths
+        self._native = native
         self._defaults_by_item = {key: deepcopy(dict(value)) for key, value in defaults_by_item.items()}
 
     def to_spec(self) -> Any:
-        return self._builder.to_spec()
+        spec = self._builder.to_spec()
+        tabs = []
+        for index, tab in enumerate(spec.tabs):
+            items = []
+            for item in tab.items:
+                widths = self._widths.get((index, item.id))
+                if widths:
+                    item = replace(item, members=tuple(
+                        replace(member, placement_mode="%", width=widths[member.id]) for member in item.members))
+                items.append(item)
+            tabs.append(replace(tab, items=tuple(items)))
+        return replace(spec, tabs=tuple(tabs))
 
     @property
     def response_snapshot(self) -> dict[str, Any]:
         payload = DashboardConverter.from_domain_create(self.to_spec()).to_payload()
         entry = deepcopy(payload["entry"])
-        for tab in entry["data"]["tabs"]:
-            for item in tab["items"]:
-                defaults = self._defaults_by_item.get(str(item.get("id") or ""))
+        entry["data"]["settings"].update(self._settings)
+        for index, tab in enumerate(entry["data"]["tabs"]):
+            complete_tab(tab, self._original_tabs[index], self._registry)
+            for item in [*tab["items"], *tab.get("globalItems", [])]:
+                for member in item.get("data", {}).get("group", []):
+                    source = self._native.get((index, item.get("id"), member.get("id")))
+                    if source:
+                        member["source"].update(source)
+                defaults = self._defaults_by_item.get((index, item.get("id")))
                 if defaults is not None:
                     if item.get("type") != "control" or (item.get("data") or {}).get("sourceType") != "external":
                         raise ValueError("external selector defaults resolved to a non-external dashboard item")
@@ -58,7 +86,7 @@ class _DashboardCreateWithExternalDefaults:
 
 
 def dataset_builder(client: Any, connection: Any, specification: Mapping[str, Any], *, name: str, location: Any) -> Any:
-    """Build one Dataset from a known connection through SDK 0.9 typed builders.
+    """Build one Dataset from a known connection through the installed SDK builders.
 
     This function only configures a builder. Its caller owns the single external
     ``build()`` mutation and the subsequent readback.
@@ -158,7 +186,17 @@ def dataset_builder(client: Any, connection: Any, specification: Mapping[str, An
     return builder
 
 
-def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: str, location: Any) -> Any:
+def control_options(registry: OperationRegistry, element: str) -> dict[str, Any]:
+    root = registry.schemas.get("DashControlElementV2", {})
+    for branch in root.get("oneOf", root.get("anyOf", [])):
+        properties = branch.get("properties", {})
+        if element in properties.get("elementType", {}).get("enum", []):
+            return properties
+    return {}
+
+
+def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: str, location: Any,
+                      registry: OperationRegistry | None = None) -> Any:
     """Build dashboard tabs/widgets using the official DashboardTab surface."""
     allowed = {"tabs", "settings", "description", "project_root", "family", "presentation"}
     if set(specification) - allowed:
@@ -171,13 +209,17 @@ def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: st
     if not isinstance(tabs, list) or not tabs:
         raise ValueError("dashboard.tabs must be a nonempty list")
     builder = client.create.dashboard(name=name, location=location)
-    external_defaults: dict[str, dict[str, Any]] = {}
+    external_defaults: dict[tuple[int, str], dict[str, Any]] = {}
+    registry = registry or OperationRegistry.load()
+    has_extensions = False
+    widths: dict[tuple[int, str], dict[str, str]] = {}
+    native: dict[tuple[int, str, str], dict[str, Any]] = {}
     if specification.get("description") is not None:
         builder.description(str(specification["description"]))
-    for raw_tab in tabs:
+    for tab_index, raw_tab in enumerate(tabs):
         if not isinstance(raw_tab, Mapping) or not isinstance(raw_tab.get("title"), str) or not raw_tab["title"]:
             raise ValueError("dashboard tab requires a title")
-        unknown = set(raw_tab) - {"title", "tab_id", "hidden", "items", "aliases", "connections"}
+        unknown = set(raw_tab) - {"title", "tab_id", "hidden", "items", "aliases", "connections", "fixed_header_collapsed_default"}
         if unknown:
             raise ValueError(f"dashboard/tab unsupported fields: {sorted(unknown)}")
         tab = DashboardTab(
@@ -185,6 +227,7 @@ def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: st
             tab_id=str(raw_tab["tab_id"]) if raw_tab.get("tab_id") else None,
             hidden=bool(raw_tab.get("hidden", False)),
         )
+        has_extensions |= "fixed_header_collapsed_default" in raw_tab
         items = raw_tab.get("items") or []
         if not isinstance(items, list) or not items:
             raise ValueError("dashboard tab requires items")
@@ -194,12 +237,22 @@ def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: st
             kind = item.get("kind")
             if kind != "selector_group":
                 allowed_item = {"kind", "at", "item_id", "title"} | {
-                    "chart": {"chart_id", "family", "presentation", "show_title", "hint", "size", "auto_height", "params"},
-                    "external_selector": {"chart_id", "defaults"}, "title": set(), "text": {"text"},
+                    "chart": {"chart_id", "family", "presentation", "show_title", "hint", "size", "auto_height", "params", "enable_action_params", "filter_targets"} | STYLES,
+                    "chart_group": {"charts", "show_title", "size"} | STYLES,
+                    "external_selector": {"chart_id", "defaults", "show_on_tabs"},
+                    "title": {"text_color", "size", "show_in_toc", "hint", "auto_height"} | STYLES,
+                    "text": {"text", "size", "auto_height"} | STYLES,
+                    "image": {"src", "alt", "preserve_aspect_ratio", "size"} | STYLES,
                 }.get(kind, set())
                 if set(item) - allowed_item:
                     raise ValueError(f"dashboard/item unsupported fields: {sorted(set(item) - allowed_item)}")
-            at = _tuple(item.get("at"), length=4, name="item.at")
+            if kind in {"chart", "chart_group"}:
+                has_extensions |= any(isinstance(chart, Mapping) and "filter_targets" in chart
+                                      for chart in item.get("charts", [item]))
+            position = item.get("at")
+            if kind == "selector_group" and isinstance(position, (tuple, list)) and len(position) == 3:
+                position = [*position, 2]
+            at = _tuple(position, length=4, name="item.at")
             item_id = str(item["item_id"]) if item.get("item_id") else None
             title = item.get("title")
             if kind == "chart":
@@ -230,9 +283,14 @@ def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: st
                     auto_height=bool(item.get("auto_height", False)),
                     hint=hint,
                     params=item.get("params"),
+                    enable_action_params=item.get("enable_action_params", "filter_targets" in item), **item_style(item),
                 )
+            elif kind == "chart_group":
+                _add_chart_group(tab, item, at=at)
             elif kind == "selector_group":
-                _add_selector_group(tab, item, at=at, presentation=profile["values"])
+                widths[(tab_index, item_id)] = _add_selector_group(
+                    tab, item, at=at, presentation=profile["values"], registry=registry or OperationRegistry.load(),
+                    tab_index=tab_index, native=native)
             elif kind == "external_selector":
                 chart_id = item.get("chart_id")
                 if not isinstance(chart_id, str) or not chart_id or not isinstance(title, str) or not title:
@@ -250,17 +308,29 @@ def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: st
                     if any(not isinstance(entry, (str, int, float, bool)) for entry in values):
                         raise TypeError("external selector defaults must contain scalar values")
                     normalized_defaults[param_name] = [str(entry) for entry in values]
-                external_defaults[item_id] = normalized_defaults
-                tab.add_selector(chart=chart_id, title=title, item_id=item_id, at=at)
+                external_defaults[(tab_index, item_id)] = normalized_defaults
+                scope = item.get("show_on_tabs", "current")
+                tab.add_selector(chart=chart_id, title=title, item_id=item_id, at=at,
+                                 show_on_tabs=tuple(scope) if isinstance(scope, list) else scope)
             elif kind == "title":
                 if not isinstance(title, str) or not title:
                     raise ValueError("dashboard title item requires title")
-                tab.add_title(title, item_id=item_id, at=at)
+                tab.add_title(title, item_id=item_id, at=at, **item_style(item),
+                              **{k: item[k] for k in ("size", "show_in_toc", "hint", "auto_height") if k in item})
             elif kind == "text":
                 text = item.get("text")
                 if not isinstance(text, str) or not text:
                     raise ValueError("dashboard text item requires text")
-                tab.add_text(text, item_id=item_id, at=at)
+                tab.add_text(text, item_id=item_id, at=at, **item_style(item),
+                             auto_height=item.get("auto_height", True),
+                             size=_tuple(item.get("size"), length=2, name="item.size", optional=True))
+            elif kind == "image":
+                src = item.get("src")
+                if not isinstance(src, str) or not src.startswith("https://"):
+                    raise ValueError("dashboard image requires an authorized HTTPS src")
+                tab.add_image(src=src, alt=item.get("alt"), preserve_aspect_ratio=item.get("preserve_aspect_ratio", True),
+                              item_id=item_id, at=at, **item_style(item),
+                              size=_tuple(item.get("size"), length=2, name="item.size", optional=True))
             else:
                 raise ValueError(f"unsupported dashboard item kind: {kind}")
         for alias in raw_tab.get("aliases", []):
@@ -276,14 +346,17 @@ def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: st
     settings = specification.get("settings") or {}
     if not isinstance(settings, Mapping):
         raise TypeError("dashboard settings must be an object")
-    builder.settings(**{**profile["values"]["dashboard"], **dict(settings)})
-    if external_defaults:
-        return _DashboardCreateWithExternalDefaults(
+    options = {**profile["values"]["dashboard"], **dict(settings)}
+    additions = page_settings(options, registry)
+    builder.settings(**{k: v for k, v in options.items() if k not in PAGE_SETTINGS})
+    if external_defaults or widths or additions or has_extensions:
+        return _DashboardCreateWithPlacement(
             builder,
             client,
             name=name,
             location=location,
-            defaults_by_item=external_defaults,
+            defaults_by_item=external_defaults, widths=widths, native=native,
+            settings=additions, original_tabs=tabs, registry=registry,
         )
     return builder
 
@@ -296,8 +369,74 @@ def _tuple(value: Any, *, length: int, name: str, optional: bool = False) -> tup
     return tuple(value)
 
 
+def _add_chart_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple[int, ...]) -> None:
+    raw = item.get("charts")
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("chart_group requires nonempty charts")
+    fields = {"chart_id", "title", "hint", "params", "main", "default", "order", "auto_height",
+              "enable_action_params", "filter_targets", "description"}
+    charts = []
+    for index, chart in enumerate(raw):
+        if not isinstance(chart, Mapping) or set(chart) - fields:
+            raise ValueError(f"chart_group/charts/{index}: unsupported fields")
+        if not all(isinstance(chart.get(key), str) and chart[key].strip() for key in ("chart_id", "title")):
+            raise ValueError(f"chart_group/charts/{index}: chart_id and title are required")
+        if type(chart.get("order", index)) is not int:
+            raise ValueError("chart_group order must be an integer")
+        if any(type(chart[key]) is not bool for key in ("main", "default", "auto_height", "enable_action_params") if key in chart):
+            raise ValueError("chart_group flags must be booleans")
+        if "main" in chart and "default" in chart:
+            raise ValueError("Choose main or default")
+        charts.append((chart.get("order", index), DashboardChartTab(
+            chart=chart["chart_id"], title=chart["title"], hint=chart.get("hint"), params=chart.get("params"),
+            description=chart.get("description"), default=chart.get("main", chart.get("default", False)),
+            auto_height=chart.get("auto_height", False), enable_action_params=chart.get("enable_action_params", "filter_targets" in chart))))
+    tab.add_chart_group([chart for _, chart in sorted(charts, key=lambda pair: pair[0])],
+                        item_id=item.get("item_id"), at=at, show_title=item.get("show_title", True), **item_style(item),
+                        size=_tuple(item.get("size"), length=2, name="item.size", optional=True))
+
+
+def _selector_layout(members: list) -> tuple[list, dict[str, str], int]:
+    """Use logical rows for sizing only. DataLens wraps the native percent widths."""
+    rows: dict[int, list] = {}
+    for member in members:
+        if not isinstance(member, Mapping) or not isinstance(member.get("item_id"), str):
+            raise TypeError("selector members require item_id")
+        row = member.get("row", 1)
+        width = member.get("width_percent")
+        if type(row) is not int or not 1 <= row <= 100:
+            raise ValueError("selector row must be a positive integer")
+        if width is not None and (type(width) not in {int, float} or not 0 < width <= 100):
+            raise ValueError("width_percent must be greater than 0 and at most 100")
+        rows.setdefault(row, []).append(member)
+    order, widths = [], {}
+    for row in sorted(rows):
+        group = rows[row]
+        order.extend(group)
+        remaining = 94 - sum(member.get("width_percent", 0) for member in group)
+        automatic = [member for member in group if "width_percent" not in member]
+        weights = [max(10, min(54, len(str(m.get("title", ""))) + max(
+            (len(str(v)) for v in (m.get("options") or [m.get("default_value", "")])), default=0)))
+            for m in automatic]
+        remaining = max(remaining, len(automatic))
+        for m, weight in zip(automatic, weights):
+            available = remaining - len(weights)
+            value = 1 + int(available * weight / sum(weights))
+            widths[m["item_id"]] = str(value)
+        if automatic:
+            # Give the longest value any integer rounding remainder.
+            biggest = automatic[weights.index(max(weights))]["item_id"]
+            extra = int(remaining) - sum(int(widths[m["item_id"]]) for m in automatic)
+            widths[biggest] = str(int(widths[biggest]) + extra)
+        for member in group:
+            if "width_percent" in member:
+                widths[member["item_id"]] = f"{member['width_percent']:g}"
+    return order, widths, len(rows)
+
+
 def _add_selector_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple[int, ...],
-                        presentation: Mapping[str, Any]) -> None:
+                        presentation: Mapping[str, Any], registry: OperationRegistry, tab_index: int,
+                        native: dict[tuple[int, str, str], dict[str, Any]]) -> dict[str, str]:
     """Compose native SDK members and their wrapper without replacing other tab items."""
     allowed = {"kind", "item_id", "at", "members", "apply_button", "reset_button", "update_on_change",
                "show_group_name", "show_on_tabs", "auto_height", "size"}
@@ -308,16 +447,41 @@ def _add_selector_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple
     if not isinstance(group, str) or not group or not isinstance(members, list) or not members:
         raise ValueError("selector_group requires item_id and nonempty members")
     policy = presentation["selector"]
+    members, widths, row_count = _selector_layout(members)
+    at = (*at[:3], max(at[3], 2 * row_count))
     member_keys = {"item_id", "title", "dataset_id", "field", "param_name", "element", "default_value",
                    "multiselect", "is_range", "options", "operation", "required", "show_title",
-                   "title_placement", "inner_title", "hint", "affects"}
+                   "title_placement", "inner_title", "hint", "affects", "row", "width_percent", "field_type"}
     for member in members:
         if not isinstance(member, Mapping) or set(member) - member_keys:
             raise ValueError("selector_group/member has unsupported fields")
         if not member.get("item_id") or not member.get("title"):
             raise ValueError("selector_group/member requires stable item_id and title")
         kwargs = deepcopy(dict(member))
+        kwargs.pop("row", None)
+        kwargs.pop("width_percent", None)
         dataset_id = kwargs.pop("dataset_id", None)
+        member_key = (tab_index, group, member["item_id"])
+        if kwargs.get("element") == "switch":
+            # SDK 3.3.1 knows checkbox defaults and dependencies. The V3 switch
+            # shares the exact string wire format but has no typed SDK setter.
+            state = kwargs.get("default_value")
+            if isinstance(state, str) and state in ("true", "false"):
+                state = state == "true"
+            if type(state) is not bool:
+                raise ValueError("switch requires a true or false default_value")
+            if control_options(registry, "switch"):
+                native[member_key] = {"elementType": "switch"}
+            elif not control_options(registry, "checkbox"):
+                raise ValueError("native_feature_unavailable: no binary selector in this edition")
+            kwargs.update(element="checkbox", default_value=state)
+        if "field_type" in kwargs:
+            field_type = kwargs.pop("field_type")
+            supported = control_options(registry, "date").get("fieldType", {}).get("enum", [])
+            if (dataset_id is not None or kwargs.get("element") != "date" or field_type not in supported
+                    or field_type not in {"date", "genericdatetime", "datetimetz"}):
+                raise ValueError("field_type requires a supported manual date selector")
+            native[member_key] = {"fieldType": field_type}
         if dataset_id is not None:
             field = kwargs.get("field")
             if not isinstance(field, Mapping) or not all(field.get(key) for key in ("guid", "data_type", "type")):
@@ -342,7 +506,10 @@ def _add_selector_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple
         tab.add_selector(**kwargs, group=group)
     options = {key: item[key] for key in ("apply_button", "reset_button", "update_on_change", "show_group_name",
                                          "show_on_tabs", "auto_height") if key in item}
+    options.setdefault("apply_button", policy.get("apply", False))
+    options.setdefault("reset_button", policy.get("reset", False))
     if isinstance(options.get("show_on_tabs"), list):
         options["show_on_tabs"] = tuple(options["show_on_tabs"])
     tab.add_group_selector(group=group, item_id=group, at=at,
                            size=_tuple(item.get("size"), length=2, name="selector_group.size", optional=True), **options)
+    return widths

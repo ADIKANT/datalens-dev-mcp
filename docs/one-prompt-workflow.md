@@ -1,5 +1,10 @@
 # Одна задача — полный цикл
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](./tools_en.md) or [русский справочник](./tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 [Основные сценарии](usage-flow.md) · [Инструменты](tools.md)
 
 Широкий запрос можно передать MCP-клиенту одной задачей:
@@ -21,3 +26,5 @@
 9. Проверяет видимый результат в DataLens или явно сообщает об ограничении проверки.
 
 Для plan-only цикл останавливается после шага 6. Для save-only — после saved readback. Идентификаторы объектов берутся из запроса или актуального чтения и не угадываются. QL используется только после прямого запроса пользователя.
+
+</details>

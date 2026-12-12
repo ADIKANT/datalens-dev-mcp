@@ -1,23 +1,7 @@
-# Dashboard Title And Hint Ownership
+# Dashboard titles and hints
 
-This project-authored policy is enforced by bundle, dashboard payload, final
-attestation, and saved/published readback validation. Title ownership is based
-on widget role; a native title is not a universal default.
+Set `visible_title.owner` and `hint.owner` to `widget` by default. Keep technical object names distinct from short visible headings. Use `dashboard.hide_dash_title=true` on a new dashboard unless the project or current request overrides it.
 
-| `title_mode` | Owner | Required metadata |
-| --- | --- | --- |
-| `embedded_title` | Advanced Editor runtime renders the exact `display_title` and hint | `hideTitle=true`, `enableHint=false` |
-| `content_label` | KPI runtime renders its label inside the card | `hideTitle=true`, `enableHint=false` |
-| `tab_only` | Dashboard tab names the content | `hideTitle=true`, `enableHint=false` |
-| `native_title` | Wizard or native table header | `hideTitle=false`; a non-empty native hint uses `enableHint=true` |
-| `tab_strip` | Native header owns an inner multi-tab switcher | `hideTitle=false` |
+Each analytical widget tab carries its own visible title and a concise methodology hint when its meaning is known. Check native `hideTitle`, `enableHint` and `hint`. Point tooltips show data. For alternative views use a single widget with multiple named chart tabs. Existing in-chart owners can remain where intentional. Never display the same title twice.
 
-Native and runtime title or hint ownership are mutually exclusive. The server
-rejects duplicated headers, missing role-owned labels, and technical object
-names used in place of the accepted `display_title`. Empty states use the same
-role owner as the populated state.
-
-Selector controls may keep control-local hints where DataLens requires that
-metadata in `controls.js`. The generated relation report records both
-`title_contract` and derived `native_metadata`, so ownership remains traceable
-before save and after readback.
+Missing explanations warrant a scoped warning. Resolve this from real formulas, units, denominators and exclusions. Preserve manual decisions and unrelated code. See the [visual standard](../../skills/datalens-dashboard/references/decision-quality.md) and [placement example](../../skills/datalens-dashboard/references/composition.md#native-placement-in-api-v3).

@@ -1,20 +1,21 @@
 import json
 import subprocess
-from importlib.resources import files
 
 import pytest
 
+from datalens_dev_mcp.assets.recipes import renderer_source
 from datalens_dev_mcp.authoring.recipes import compile_recipe, list_recipes
 
 
 def render(value, previous, *, comparison_enabled=True, tooltip_target='kpi-delta', **semantics):
     config = list_recipes()['kpi_sparkline']['visual_contract']
+    config['locale'] = 'en'
     config['kpi'].update(semantics)
     config['comparison']['enabled'] = comparison_enabled
     config['tooltip']['raw_values'] = True  # Explicit precision diagnostics.
     config['labels'].update(unit='%' if semantics.get('value_scale') else 'ms', precision=1)
     data = {'value': value, 'previous': previous, 'points': [{'date': 'day', 'value': value}]}
-    source = files('datalens_dev_mcp.assets.recipes').joinpath('kpi_sparkline_renderer.js').read_text()
+    source = renderer_source('kpi_sparkline_renderer.js')
     script = "const vm=require('node:vm'); const Editor={wrapFn:x=>x,generateHtml:x=>x};" + source
     script += '\nconst r=module.exports('+json.dumps(data)+','+json.dumps(config)+');'
     script += "const invoke=(w,e)=>vm.runInNewContext('('+w.fn.toString()+')',{Editor})(e,...w.args);"
@@ -24,7 +25,7 @@ def render(value, previous, *, comparison_enabled=True, tooltip_target='kpi-delt
 
 @pytest.mark.parametrize('current,previous,direction,color', [(240,200,'lower_is_better','#B3261E'),(200,240,'lower_is_better','#0B8043'),(120,100,'higher_is_better','#0B8043'),(120,100,'neutral','#5F6368')])
 def test_direction(current, previous, direction, color):
-    assert 'color:'+color in render(current,previous,direction=direction)['body']
+    assert color in render(current,previous,direction=direction)['body']
 
 
 @pytest.mark.parametrize('current,previous,scale',[(84,80,'percent'),(.84,.8,'fraction')])
@@ -32,7 +33,7 @@ def test_direction(current, previous, direction, color):
 def test_percentage(current,previous,scale,kind,text):
     result=render(current,previous,value_scale=scale,delta_kind=kind)
     assert text in result['body'] and text in result['tooltip']
-    assert '84.0' in result['body'] and '80.0 %' in result['tooltip']
+    assert '84%' in result['body'] and '80%' in result['tooltip'] and ' %' not in result['tooltip']
 
 
 def test_units_raw_precision_and_baselines():

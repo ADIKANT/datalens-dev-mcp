@@ -1,50 +1,33 @@
 # Installation
 
-Build and install the wheel in a stable user environment, then install or enable the repository plugin so Codex loads `.codex-plugin/plugin.json`, the five skills, and `.mcp.json`. The `datalens-dev-mcp` executable must be on `PATH` for the bundled stdio server.
+[Configuration](configuration_en.md) · [Настройка](configuration.md) · [Authentication](access_en.md) · [Авторизация](access.md)
 
-Verify from a directory outside the checkout:
+Python 3.11+ and the official `datalens-sdk==3.3.1` are required. Install a verified wheel in a dedicated environment. From a clean release checkout, for example, build and install with the following commands.
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install build
+.venv/bin/python -m build
+.venv/bin/python -m pip install dist/*.whl
+.venv/bin/python scripts/installed_smoke.py
+```
+
+For an existing installation retain the previous verified wheel and plugin revision first. Upgrade the selected tool environment with the released wheel. Keep the launcher on the host PATH. Install or refresh the same repository plugin with its `.codex-plugin/plugin.json`, `.mcp.json`, complete `skills/` tree, LICENSE, NOTICE, THIRD_PARTY_NOTICES.md and LICENSES/CC-BY-4.0.txt. Keep its original identity and one stdio registration. Preserve local settings, credentials, receipts and unrelated plugins. Verify the [stable version and rollback procedure](testing/stable-releases.md).
+
+Set `DATALENS_ENV_FILE` in the MCP process environment to the selected external profile. Cloud uses IAM and an organization. Enterprise uses a static access token or a service account key, even in an isolated network with local Swagger. For independent skills attribution set `DATALENS_PLUGIN_ROOT` to that plugin's absolute root or use the host's `CODEX_PLUGIN_ROOT`. Missing evidence leaves the observed skills version unknown.
+
+Reconnect only DataLens MCP and check outside the checkout.
 
 ```bash
 datalens-dev-mcp --version
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"verify","version":"1"}}}' | datalens-dev-mcp stdio
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"check","version":"1"}}}' | datalens-dev-mcp stdio
 ```
 
-Use the five domain skills from the installed plugin's current catalogue: inspect, dataset/Wizard, Editor, dashboard, maintenance. Do not retain links to a prior versioned cache directory or the retired `dl_task_*` workflow. After updating the backend wheel and local plugin snapshot, start a fresh ordinary task to load that snapshot. Keep credentials in the existing protected user configuration; a skill refresh does not require login or manual environment injection.
+Read `dl_server_info` from the active client. Compare the running package, SDK, build digest and observed skills with the installed distribution. A previously running process retains its original identity. Check `tools/list`, run `dl_capabilities(refresh=true)`, then `dl_auth_check`. Use an authorized scoped read from the exact dashboard subproject. See [SDK compatibility](testing/sdk-v3-compatibility.md). The packaged defaults and contracts require neither a source checkout nor a documentation archive at runtime.
 
-Call `dl_server_info` in the active MCP session after installation. It reports the
-process instance/start time, active package version/content digest, capability
-revision, and the separately observed installed distribution version. An existing
-process can still run old code after a wheel upgrade; `pip show` alone is not an
-active-process check. Build commit is explicitly unknown when it was not embedded
-in the package; the server never substitutes the caller directory's Git HEAD.
-The current release pins SDK 3.2.0 and API version 3. Its operation store uses
-OS file locks on macOS/Linux; lock release after a crash never permits replay of
-an uncertain write. Compact terminal receipts retain operation ID bindings after
-detail pruning; size limits bound retained detail, not the number of ID bindings.
+On macOS and Linux the operation store uses OS file locks. Detail pruning retains the operation ID binding. After a crash reconcile uncertain writes before another attempt. For a captured MCP result `python scripts/print_tool_result.py < result.json` prints structured content once and exits nonzero on tool or protocol errors. Keep captured data private.
 
-For a captured tool result, `python scripts/print_tool_result.py < result.json`
-prints `structuredContent` once, falling back to compatibility text, and exits
-nonzero for tool/protocol errors. MCP itself retains both wire representations.
-
-If a separately installed dashboard entrypoint still references the retired task tools, update only that entrypoint to route to the current domain skills, preserving its user rules about exact project roots, technology, target/reference identity, readback and browser acceptance. Do not remove the entire user skills directory or change unrelated plugins.
-
-
-Package releases use stable versions; see [release validation and rollback](testing/stable-releases.md).
-Refresh the selected plugin with the same stable manifest version, preserving its
-launcher and credential configuration. Include the five skills and their relative
-references, LICENSE, NOTICE, THIRD_PARTY_NOTICES.md and LICENSES/CC-BY-4.0.txt in
-the staged plugin. Do not append a timestamp or replace unrelated plugins.
-
-The default installation remains Yandex Cloud with its existing organization and
-IAM credential settings. Enterprise requires explicit `DATALENS_INSTALLATION=enterprise`,
-its deployment's `DATALENS_API_BASE_URL` and `DATALENS_TOKEN`; it does not use YC
-refresh or a cloud organization header. Configure only the selected installation,
-reuse known settings, and do not infer the API endpoint from a UI URL. See
-[SDK compatibility](testing/sdk-v3-compatibility.md) for exact contracts and legacy
-artifact migration. `dl_server_info` now distinguishes active SDK version from the
-separately installed SDK version, as well as active and installed MCP versions.
-
-For repository release updates, follow [exact-source delivery](testing/stable-releases.md#exact-source-delivery) before build/install and the relevant live acceptance card after host restart.
+For a release use [exact-source delivery](testing/stable-releases.md#exact-source-delivery). Revert using the retained matching wheel and plugin, reconnect the same server and verify identity and access again.
 
 ## Candidate build attribution
 

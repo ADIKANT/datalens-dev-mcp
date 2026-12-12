@@ -16,10 +16,11 @@ from uuid import uuid4
 from jsonschema import Draft202012Validator
 
 from datalens_dev_mcp import __version__
+from datalens_dev_mcp.api import evidence
 from datalens_dev_mcp.api.budget import operation_budget, read_budget, request_cancellation
-from datalens_dev_mcp.api.errors import DataLensApiError, error_response, safe_error_text
+from datalens_dev_mcp.api.catalog import current_capabilities, describe, dl_capabilities
+from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError, error_response, safe_error_text
 from datalens_dev_mcp.api.runtime import get_runtime
-from datalens_dev_mcp.api.schemas import OperationRegistry
 from datalens_dev_mcp.authoring.artifacts import (
     default_recipe_artifact_dir,
     resolve_artifact,
@@ -38,6 +39,7 @@ from datalens_dev_mcp.objects.read import ObjectReadService
 from datalens_dev_mcp.objects.write import default_mutation_service
 from datalens_dev_mcp.operation_store import OperationStore, compact_operation, normalize_operation
 from datalens_dev_mcp.runtime_identity import runtime_identity
+from datalens_dev_mcp.schemas.domain import BOOL, EDITION, EVIDENCE_TOOLS, IDS, REVISION, STR, VERSION
 from datalens_dev_mcp.schemas.tool_inputs import (
     CHANGE,
     DASHBOARD_PATCH,
@@ -55,18 +57,22 @@ from datalens_dev_mcp.schemas.tool_inputs import (
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
 ToolHandler = Callable[..., dict[str, Any]]
-BOUNDED_READ_TOOLS = {"dl_object_get", "dl_object_relations", "dl_object_revisions", "dl_workbooks_list",
+BOUNDED_READ_TOOLS = {"dl_chart_data", "dl_entry_state_get", "dl_object_get", "dl_object_relations", "dl_object_revisions", "dl_workbooks_list",
                       "dl_workbook_entries", "dl_dashboard_snapshot", "dl_dataset_preview", "dl_operation_reconcile"}
 
 
 def dl_server_info() -> dict[str, Any]:
+    identity = runtime_identity()
     return {
+        **current_capabilities().info(),
+        "sdk_version": identity["runtime"]["sdk_version"],
+        "build_id": identity["build"]["package_content_sha256"],
         "ok": True,
         "name": "datalens-dev-mcp",
         "version": __version__,
         "architecture": "domain-plugin",
         "execution_path": "typed-domain-services",
-        **runtime_identity(),
+        **identity,
     }
 
 
@@ -74,7 +80,7 @@ def dl_auth_check() -> dict[str, Any]:
     runtime = get_runtime()
     report = runtime.config.credential_report()
     if (runtime.config.installation == "yacloud" and not runtime.config.org_id) or (
-        not runtime.config.iam_token and not runtime.config.refresh_available
+        not runtime.config.iam_token and not runtime.config.refresh_available and not runtime.config.service_account_key_file
     ):
         return {"ok": False, "status": "not_configured", "credentials": report}
     try:
@@ -99,7 +105,8 @@ def dl_auth_refresh(allow_browser: bool = True) -> dict[str, Any]:
     }
 
 
-def dl_method_schema(method: str) -> dict[str, Any]:
+def dl_method_schema(method: str, detail: bool = False, installation: str | None = None,
+                     api_version: str | None = None, section: str = "both") -> dict[str, Any]:
     tool = next((item for item in TOOL_SCHEMAS if item["name"] == method), None)
     if tool is not None:
         return {"ok": False, "status": "wrong_contract_level", "method": method,
@@ -108,14 +115,23 @@ def dl_method_schema(method: str) -> dict[str, Any]:
                 "tool_contract": {"name": method, "schema_path": "tools/list.inputSchema",
                                   "required": tool["inputSchema"].get("required", []),
                                   "fields": list(tool["inputSchema"]["properties"])}}
-    registry = OperationRegistry.load()
-    try:
-        operation = registry.get(method)
-        return {"ok": True, "operation": operation,
-                "schema_kind": operation["contract_kind"], "full_payload_schema": False}
-    except KeyError:
-        return {"ok": False, "status": "not_found", "method": method,
-                "available_methods": [item["method"] for item in registry.list()]}
+    return describe(method, detail=detail, installation=installation, api_version=api_version, section=section)
+
+
+def dl_chart_data(**arguments: Any) -> dict:
+    return evidence.chart_data(get_runtime(), **arguments)
+
+
+def dl_screenshot(**arguments: Any) -> dict:
+    return evidence.screenshot(get_runtime(), **arguments)
+
+
+def dl_entry_state_get(**arguments: Any) -> dict:
+    return evidence.entry_state_get(get_runtime(), **arguments)
+
+
+def dl_entry_state_create(**arguments: Any) -> dict:
+    return evidence.entry_state_create(get_runtime(), **arguments)
 
 
 def _read_service() -> ObjectReadService:
@@ -233,13 +249,45 @@ def dl_dataset_preview(
     offset: int = 0,
     max_pages: int = 1,
     tie_breaker_guids: list[str] | None = None,
+    branch: str | None = None,
+    revision_id: str | None = None,
+    workbook_id: str | None = None,
 ) -> dict[str, Any]:
     runtime = get_runtime()
-    resolved = _dataset_fields(dataset_id, fields)
-    return DatasetPreviewService(runtime.api, dataset_query=runtime.sdk.get_dataset_data,
-                                 saved_fields=lambda target: resolved if fields is None else _dataset_fields(target, None)).preview(
+    registry = evidence.contracts_for(runtime, "getDatasetData")
+    selection = evidence.revision_fields(registry, "getDatasetData", branch, revision_id, workbook_id)
+    metadata = None
+    if selection or fields is None or any(field.get("formula") or field.get("calc_mode") == "formula"
+                                          for field in fields):
+        current = _read_service().object_get("dataset", dataset_id, branch=branch or ("saved" if revision_id else "published"),
+                                             revision_id=revision_id)
+        metadata = current.get("identity", {}).get("revision_id")
+        if revision_id and metadata != revision_id:
+            raise InputContractError("Metadata does not identify the requested dataset revision")
+        resolved = extract_dataset_fields(current["object"])
+        if workbook_id and any(current["object"].get(key) not in (None, workbook_id)
+                               for key in ("workbook_id", "workbookId")):
+            raise InputContractError("Dataset is outside the requested workbook")
+    else:
+        resolved = fields
+
+    def query(payload: dict) -> dict:
+        if not selection:
+            return runtime.sdk.get_dataset_data(payload)
+        body = {**payload, **selection}
+        registry.validate("getDatasetData", body)
+        return runtime.api.read("getDatasetData", body)
+
+    if resolved is not fields and fields is not None:
+        actual = {field.get("guid") for field in resolved}
+        missing = [i for i, field in enumerate(fields) if field.get("guid") not in actual]
+        if missing:
+            return {"ok": False, "query_calls": 0, "issues": [
+                {"code": "unknown_dataset_guid", "path": f"fields/{i}/guid",
+                 "message": "Field is absent in the selected revision."} for i in missing]}
+    result = DatasetPreviewService(runtime.api, dataset_query=query, saved_fields=lambda _: resolved).preview(
         dataset_id=dataset_id,
-        fields=resolved,
+        fields=fields if fields is not None else resolved,
         columns=columns,
         filters=filters,
         sort=sort,
@@ -249,6 +297,16 @@ def dl_dataset_preview(
         max_pages=max_pages,
         tie_breaker_guids=tie_breaker_guids,
     )
+    direct = branch == "saved" or revision_id is not None
+    result.update(branch=branch, revision_id=revision_id, metadata_revision=metadata,
+                  source_mode="direct" if direct else "extract_possible", extract_freshness_verified=False)
+    if not direct:
+        result.setdefault("warnings", []).append({"code": "extract_freshness_unverified", "path": "branch",
+            "message": "Схема и данные экстракта могут отставать от опубликованной ревизии."})
+    if result.get("rows") and len(evidence.json_bytes(result["rows"])) > 262144:
+        result.update(artifact=evidence.scoped_result(runtime, result["rows"]), row_count=len(result["rows"]),
+                      rows=result["rows"][:10], truncated=True, complete=False)
+    return result
 
 
 def dl_authoring_defaults(
@@ -295,6 +353,7 @@ def dl_compile_recipe(
             key: summary[key]
             for key in ("technology", "object_type", "renderer_reused", "source_plan", "network_calls", "datalens_writes")
         },
+        "warnings": result.get("warnings", []),
         "profile": {key: result["defaults"][key] for key in ("profile_version", "applied_sources", "conflicts")},
         "placement": result["draft"]["placement"],
         "draft_reference": {"artifact_path": result["files"]["draft.json"]},
@@ -310,12 +369,18 @@ def dl_editor_validate(
     if (draft is None) == (drafts is None):
         raise ValueError("provide exactly one of draft or drafts")
     if drafts is not None:
-        config = DataLensConfig.from_env()
+        caps = current_capabilities()
+        config = caps.config
+        if config.openapi_file:
+            caps.refresh()
         return validate_drafts(drafts, installation=config.installation, base_url=config.base_url,
-                               destination=destination, output_dir=output_dir)
+                               destination=destination, output_dir=output_dir, registry=caps.registry)
     if destination is not None or output_dir is not None:
         raise ValueError("wire preparation requires drafts, destination and output_dir")
-    return validate_editor_draft(resolve_artifact(draft))
+    caps = current_capabilities()
+    if caps.config.openapi_file:
+        caps.refresh()
+    return validate_editor_draft(resolve_artifact(draft), registry=caps.registry)
 
 
 def dl_object_diff(
@@ -355,8 +420,17 @@ def dl_object_publish(targets: list[dict[str, Any]], operation_id: str | None = 
     return compact_operation(default_mutation_service().publish_objects(targets, operation_id=operation_id))
 
 
+def _scope_mismatch(record: dict[str, Any] | None, operation_id: str) -> dict[str, Any] | None:
+    if record and record.get("provider_scope") and record["provider_scope"] != get_runtime().config.scope_id():
+        return {"ok": False, "status": "scope_mismatch", "code": "scope_mismatch", "operation_id": operation_id,
+                "message": "Use the original DataLens installation and account for this operation."}
+    return None
+
+
 def dl_operation_get(operation_id: str, include_detail: bool = False) -> dict[str, Any]:
     record = OperationStore().get(operation_id)
+    if mismatch := _scope_mismatch(record, operation_id):
+        return mismatch
     result = (normalize_operation(record) if record is not None else
               {"ok": False, "status": "not_found", "operation_id": operation_id})
     return result if include_detail else compact_operation(result)
@@ -364,6 +438,8 @@ def dl_operation_get(operation_id: str, include_detail: bool = False) -> dict[st
 
 def dl_operation_reconcile(operation_id: str, investigate_create: bool = False) -> dict[str, Any]:
     record = OperationStore().get(operation_id)
+    if mismatch := _scope_mismatch(record, operation_id):
+        return mismatch
     if record is not None and record.get("effect") == "cleanup":
         with operation_budget():
             return compact_operation(_cleanup_service().reconcile(operation_id))
@@ -378,8 +454,8 @@ def dl_backup_export(targets: list[dict[str, Any]], output_dir: str) -> dict[str
 
 def _cleanup_service() -> CleanupService:
     runtime = get_runtime()
-    scope = hashlib.sha256(json.dumps(runtime.config.runtime_identity()[:4]).encode()).hexdigest()
-    provider_scope = hashlib.sha256(json.dumps(runtime.config.runtime_identity()[:3]).encode()).hexdigest()
+    scope = hashlib.sha256(json.dumps(runtime.config.runtime_identity()).encode()).hexdigest()
+    provider_scope = runtime.config.scope_id()
     return CleanupService(reader=_read_service(), deleter=runtime.sdk, scope=scope, provider_scope=provider_scope,
                           runtime=runtime_identity()["runtime"])
 
@@ -407,12 +483,38 @@ def dl_admin_inventory() -> dict[str, Any]:
     }
 
 
-def dl_admin_assign_licenses(assignments: list[dict[str, Any]]) -> dict[str, Any]:
-    result = get_runtime().api.write("assignLicenses", {"assignments": assignments})
+def dl_admin_assign_licenses(assignments: list[dict[str, Any]] | None = None,
+                             user_ids: list[str] | None = None) -> dict[str, Any]:
+    if (assignments is None) == (user_ids is None):
+        raise InputContractError("Choose user_ids or unambiguous legacy assignments")
+    if assignments is not None:
+        user_ids = []
+        for index, item in enumerate(assignments):
+            if len(item) != 1 or next(iter(item)) not in {"userId", "user_id", "subjectId"}:
+                raise InputContractError(f"assignments/{index}: expected one user identifier without role or license overrides")
+            user_ids.append(next(iter(item.values())))
+    if (not user_ids or len(user_ids) > 1000 or not all(isinstance(i, str) and i.strip() == i and i for i in user_ids)
+            or len(set(user_ids)) != len(user_ids)):
+        raise InputContractError("user_ids requires 1..1000 distinct nonempty identifiers")
+    runtime = get_runtime()
+    registry = evidence.contracts_for(runtime, "assignLicenses")
+    request = {"userIds": user_ids}
+    registry.validate("assignLicenses", request)
+    result = runtime.api.write("assignLicenses", request)
+    if not isinstance(result, list) or not all(isinstance(row, dict) and row.get("userId") in user_ids for row in result):
+        raise DataLensApiError("License response does not match assignment", remote_code="invalid_response", response_received=True)
+    if {item.get("userId") for item in result} != set(user_ids):
+        return {"ok": False, "status": "partial_success", "result": result,
+                "next_action": "Inspect license inventory for each requested user before continuing."}
     return {"ok": True, "operation": "assign", "revoke_supported": False, "result": result}
 
 
 TOOLS: dict[str, ToolHandler] = {
+    "dl_capabilities": dl_capabilities,
+    "dl_chart_data": dl_chart_data,
+    "dl_screenshot": dl_screenshot,
+    "dl_entry_state_get": dl_entry_state_get,
+    "dl_entry_state_create": dl_entry_state_create,
     "dl_server_info": dl_server_info,
     "dl_auth_check": dl_auth_check,
     "dl_auth_refresh": dl_auth_refresh,
@@ -442,6 +544,7 @@ TOOLS: dict[str, ToolHandler] = {
 }
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
+    *EVIDENCE_TOOLS,
     {
         "name": "dl_server_info",
         "description": "Return active process/package identity, capability revision and installed version comparison without accessing DataLens or the project.",
@@ -479,7 +582,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "description": "Return the versioned backend and effect contract for one supported DataLens operation.",
         "inputSchema": {
             "type": "object",
-            "properties": {"method": {"type": "string", "minLength": 1}},
+            "properties": {"method": STR, "detail": BOOL, "installation": EDITION, "api_version": VERSION,
+                           "section": {"enum": ["request", "response", "both"]}},
             "required": ["method"],
             "additionalProperties": False,
         },
@@ -619,6 +723,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "properties": {
                 "dataset_id": {"type": "string", "minLength": 1},
                 "columns": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+                **REVISION, "workbook_id": STR,
                 "fields": {"type": ["array", "null"], "minItems": 1, "items": FIELD},
                 "filters": {"type": ["array", "null"], "items": FILTER},
                 "sort": {"type": ["array", "null"], "items": SORT},
@@ -629,6 +734,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "tie_breaker_guids": {"type": ["array", "null"], "items": {"type": "string"}},
             },
             "required": ["dataset_id", "columns"],
+            "not": {"required": ["branch", "revision_id"]},
             "additionalProperties": False,
         },
         "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True},
@@ -865,8 +971,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "description": "Apply explicit documented license assignments; this operation does not support revoke.",
         "inputSchema": {
             "type": "object",
-            "properties": {"assignments": {"type": "array", "minItems": 1, "items": {"type": "object"}}},
-            "required": ["assignments"],
+            "properties": {"assignments": {"type": "array", "minItems": 1, "maxItems": 1000, "items": {"type": "object"}},
+                           "user_ids": IDS},
+            "oneOf": [{"required": ["assignments"]}, {"required": ["user_ids"]}],
             "additionalProperties": False,
         },
         "annotations": {
@@ -908,6 +1015,11 @@ def _text_result(name: str, result: dict[str, Any]) -> dict[str, Any]:
         return compact_operation(result)
     if not result.get("ok", True):
         return result
+    if name in {"dl_screenshot", "dl_chart_data"} or (
+        name in {"dl_dataset_preview", "dl_method_schema"} and len(evidence.json_bytes(result)) > 8192
+    ):
+        return {key: value for key, value in result.items()
+                if key not in {"base64", "temporary_url", "results", "rows", "operation"}} | {"payload_location": "structuredContent"}
     if name not in {"dl_object_get", "dl_dashboard_snapshot", "dl_object_diff"}:
         return result
     summary = {key: result[key] for key in (
@@ -949,7 +1061,8 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
                 result = handler(**supplied)
         except Exception as exc:  # noqa: BLE001 - failures belong to CallToolResult, not JSON-RPC parsing.
             effect_possible = name in {"dl_object_create", "dl_object_update", "dl_object_publish",
-                                       "dl_cleanup_apply", "dl_admin_assign_licenses"}
+                                       "dl_cleanup_apply", "dl_admin_assign_licenses", "dl_entry_state_create"} or (
+                                           name == "dl_screenshot" and supplied.get("s3") is True)
             result = error_response(exc, effect_possible=effect_possible)
         if not result.get("ok", True) and "issues" in result and "status" not in result:
             if name == "dl_cleanup_preview":

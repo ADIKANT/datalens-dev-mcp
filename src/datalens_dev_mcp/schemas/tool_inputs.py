@@ -30,7 +30,8 @@ def _dashboard_collection_change(*keys: str, controls: bool = False, groups: boo
             "required": ["id"], "additionalProperties": False}]}
         if groups:
             update["required"] = list(keys)
-            update["anyOf"] = [{"required": ["patch"]}, {"required": ["group"]}]
+            update["anyOf"] = [{"required": [field]} for field in ("patch", "group", "charts")]
+            update["properties"]["charts"] = _dashboard_collection_change("id")
             update["properties"]["group"] = _dashboard_collection_change("id", controls=True)
     return result
 
@@ -96,8 +97,9 @@ FILTER = {
     "required": ["guid", "operation", "values"],
     "additionalProperties": True,
 }
-SORT = {"type": "object", "properties": {"guid": STRING, "direction": {"enum": ["asc", "desc"]}},
-        "required": ["guid", "direction"], "additionalProperties": False}
+SORT = {"type": "object", "properties": {"guid": STRING, "column": STRING, "direction": {"enum": ["asc", "desc"]}},
+        "required": ["direction"], "oneOf": [{"required": ["guid"]}, {"required": ["column"]}],
+        "additionalProperties": False}
 PARAM = {"type": "object", "properties": {"guid": STRING, "value": {}},
          "required": ["guid", "value"], "additionalProperties": True}
 DESTINATION = {"type": "object", "properties": {"workbook_id": STRING, "collection_id": STRING, "path": STRING},
@@ -111,8 +113,17 @@ DRAFT = {
                    "depends_on": {"type": "array", "items": STRING},
                    "dataset_fields": {"type": "array", "items": FIELD,
                                       "description": "Dataset field readback for complete offline Wizard payload validation."},
+                   "connection": {"type": "object", "required": ["type", "parameters"], "additionalProperties": False,
+                                  "properties": {"type": STRING, "parameters": {"type": "object"}}},
+                   "ql": {"type": "object", "required": ["connection_id", "language", "visualization", "roles"],
+                          "properties": {"connection_id": STRING, "language": {"enum": ["sql", "promql", "monitoringql"]},
+                                         "visualization": STRING, "roles": {"type": "object"}, "description": STRING,
+                                         "query": STRING, "queries": {"type": "array", "items": {"type": "object"}},
+                                         "params": {"type": "array", "items": {"type": "object"}},
+                                         "legend_position": {"enum": ["auto", "top", "bottom", "left", "right"]}},
+                          "additionalProperties": False, "oneOf": [{"required": ["query"]}, {"required": ["queries"]}]},
                    "wizard": {"type": "object", "description": "Typed Wizard settings; family, project_root and presentation resolve the shared visual profile."},
-                   "dashboard": {"type": "object", "description": "Typed tabs/items including selector_group; chart placement requires concrete hint text. Supports project_root and presentation."}},
+                   "dashboard": {"type": "object", "description": "Typed tabs/items including selector_group; include a methodological hint for each analytical widget. Supports project_root and presentation."}},
     "anyOf": [{"required": ["object_type"]}, {"required": ["artifact_path"]}],
     "additionalProperties": True,
 }

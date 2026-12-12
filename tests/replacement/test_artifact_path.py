@@ -58,7 +58,7 @@ def test_mcp_compile_response_is_a_compact_handle(tmp_path, monkeypatch):
         },
     )
 
-    assert set(result) == {"ok", "recipe_id", "summary", "draft_reference", "profile", "placement"}
+    assert set(result) == {"ok", "recipe_id", "summary", "draft_reference", "profile", "placement", "warnings"}
     assert set(result["summary"]) == {
         "technology",
         "object_type",
@@ -68,7 +68,9 @@ def test_mcp_compile_response_is_a_compact_handle(tmp_path, monkeypatch):
         "source_plan",
     }
     assert result["summary"]["source_plan"] == {"kind": "custom", "dependencies": "unverified"}
-    assert len(json.dumps(result)) < 1_000
+    handle = {k: v for k, v in result.items() if k != "warnings"}
+    assert len(json.dumps(handle)) < 1_000
+    assert len(json.dumps(result, ensure_ascii=False)) < 2_000
     assert len(json.dumps(resolve_artifact(result["draft_reference"]))) > len(json.dumps(result)) * 5
 
 

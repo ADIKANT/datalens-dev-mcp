@@ -1,47 +1,122 @@
-/* The source owns grain and aggregation; missing cells remain missing. */
+// Тепловая карта сохраняет зерно входных данных. Пустая ячейка не участвует в шкале.
 module.exports = function renderHeatmap(data, presentation) {
   return {
-    render: Editor.wrapFn({args: [data, presentation], fn: function(options, data, presentation) {
-      const esc = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-      const number = value => value === null || value === undefined || value === '' ? null
-        : Number.isFinite(Number(value)) ? Number(value) : null;
-      const precision = Number.isInteger(presentation.labels.precision) ? presentation.labels.precision : 0;
-      const format = value => number(value) === null ? presentation.heatmap.missing_label
-        : number(value).toLocaleString('en-US', {maximumFractionDigits: precision});
-      if (data.state === 'error') return Editor.generateHtml('<div role="status">Data unavailable</div>');
-      if (data.state === 'loading') return Editor.generateHtml('<div role="status">Loading…</div>');
-      const rows = data.row_labels || [], columns = data.column_labels || [], values = data.values || [];
-      if (!rows.length || !columns.length) return Editor.generateHtml('<div role="status">No data</div>');
-      if (!Array.isArray(rows) || !Array.isArray(columns) || !Array.isArray(values)
-          || rows.length * columns.length > 10000 || values.length !== rows.length
-          || values.some(row => !Array.isArray(row) || row.length !== columns.length)) {
-        return Editor.generateHtml('<div role="status">Invalid heatmap dimensions</div>');
+    render: Editor.wrapFn({
+      args: [data, presentation],
+      fn: function(options, data, presentation) {
+        // @include displayNumber
+        // Названия категорий могут содержать символы разметки.
+        const esc = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g,
+            '&lt;')
+          .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const en = presentation.locale === 'en';
+        const settings = presentation.heatmap;
+        const rows = data.row_labels || [];
+        const columns = data.column_labels || [];
+        const values = data.values || [];
+        // @include dataMessages
+        const messages = dataMessages(en);
+        // Сообщение об ошибке или пустой выборке выводится вместо таблицы.
+        const status = key => Editor.generateHtml(
+          `<div role="status">${messages[key]}</div>`);
+        if (messages[data.state]) return status(data.state);
+        if (!Array.isArray(rows) || !Array.isArray(columns) || !Array.isArray(values) ||
+          values.length !== rows.length ||
+          values.some(row => !Array.isArray(row) || row.length !== columns.length)) {
+          return status('invalid');
+        }
+        if (!rows.length) return status('no_data');
+
+        // Для почасовой шкалы показываем все часы по порядку, не подставляя нули в пропуски.
+        const hourly = data.grain === 'hour' || data.hourly === true;
+        const keys = columns.map(value => String(value).replace(/:00$/, ''));
+        const hours = keys.map(value => /^\d{1,2}$/.test(value) ? Number(value) : -1);
+        if (hourly && (hours.some(hour => hour < 0 || hour > 23) ||
+            new Set(hours).size !== columns.length)) return status('invalid');
+        const labels = hourly ?
+          Array.from({
+            length: 24
+          }, (_, hour) => String(hour).padStart(2, '0') + ':00') : columns;
+        if (!labels.length) return status('no_data');
+        if (rows.length * labels.length > 10000) return status('invalid');
+        const indices = labels.map((_, i) => hourly ? hours.indexOf(i) : i);
+
+        // Границы интенсивности едины для всей матрицы. Измеренные нули имеют светлую заливку.
+        function number(value) {
+          if (value == null || String(value).trim() === '') return null;
+          return Number.isFinite(Number(value)) ? Number(value) : null;
+        }
+        const precision = Number.isInteger(presentation.labels.precision) ?
+          presentation.labels.precision : 0;
+        const format = data.format || (presentation.labels.unit === '%' ? 'percent' :
+          'decimal' + precision);
+        const missing = settings.missing_label || (en ? 'No observations' :
+          'Нет наблюдений');
+        // Пропуски объясняем в подсказке, нули подписываем в ячейке.
+        const text = value => value === null ? missing : displayNumber(value, presentation,
+          format);
+        const observed = values.flat().map(number).filter(value => value !== null);
+        const max = Math.max(0, ...observed.map(Math.abs)) || 1;
+        const size = 11;
+        const characters = Math.max(1, ...labels.map(x => String(x).length),
+          ...observed.map(x => text(x).length));
+        const cellWidth = characters * size * 0.6 + 8;
+        const rowWidth = Math.max(...rows.map(x => String(x).length), 1) * size * 0.6 + 8;
+        const minimum = rowWidth + labels.length * cellWidth + (labels.length + 2) * 3;
+        const width = Math.max(Number(presentation.geometry.minimum_width) || 0, minimum);
+        const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : '#4E79A7';
+        const channels = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
+        const rgb = channels.join(',');
+        const dark = (channels[0] * 299 + channels[1] * 587 + channels[2] * 114) < 140000;
+        const ink = 'var(--g-color-text-primary,#111827)';
+        const base = 'var(--g-color-base-background,#FFFFFF)';
+        const head = 'position:sticky;top:0;font-weight:500;background:' + base;
+        const side = 'position:sticky;left:0;font-weight:500;text-align:left;background:' +
+          base;
+        const header = labels.map(label =>
+          `<th scope="col" style="${head}">${esc(label)}</th>`);
+
+        // Размеры и подписи считаем по фактическому тексту. Узкая область прокручивается.
+        function renderRow(label, row) {
+          const cells = indices.map((source, column) => {
+            const value = number(values[row][source]);
+            const alpha = value === null ? 0 : 0.12 + 0.8 * Math.sqrt(Math.abs(value) /
+              (max || 1));
+            const title = esc(label + ' · ' + labels[column] + ' · ' + text(value));
+            const foreground = alpha > 0.58 ? (dark ? '#FFFFFF' : '#111827') : ink;
+            const style = 'border-radius:4px;text-align:center;white-space:nowrap;' +
+              `height:calc((100% - 22px)/${rows.length});background:rgba(${rgb},${alpha});` +
+              'color:' + foreground;
+            const body = presentation.labels.visible && value !== null ? esc(text(
+              value)) : '';
+            const key = `heat-${row}-${column}`;
+            return `<td data-id="${key}" title="${title}" style="${style}">${body}</td>`;
+          });
+          return `<tr><th scope="row" style="${side}">${esc(label)}</th>${cells.join('')}</tr>`;
+        }
+        const outer =
+          `font:11px Inter,Arial,sans-serif;overflow:auto;padding:4px 6px;color:${ink};` +
+          'height:100%;box-sizing:border-box';
+        const table =
+          `width:100%;min-width:${width}px;height:100%;border-spacing:3px;table-layout:fixed`;
+        return Editor.generateHtml(`<div style="${outer}"><table style="${table}">` +
+          `<thead><tr><th style="width:${rowWidth}px"></th>${header.join('')}</tr></thead>` +
+          `<tbody>${rows.map(renderRow).join('')}</tbody></table></div>`);
       }
-      const observed = values.flat().map(number).filter(v => v !== null);
-      const max = Math.max(1, ...observed.map(Math.abs));
-      const fontSize = 11;
-      const cellWidth = Math.max(...columns.map(x => String(x).length), ...observed.map(x => format(x).length), 1) * fontSize * .6 + 6;
-      const rowWidth = Math.max(...rows.map(x => String(x).length), 1) * fontSize * .6 + 6;
-      const minimumWidth = Math.max(Number(presentation.geometry.minimum_width) || 0,
-        rowWidth + columns.length * cellWidth + (columns.length + 2) * 3);
-      const color = /^#[0-9a-f]{6}$/i.test(presentation.heatmap.color) ? presentation.heatmap.color : '#4E79A7';
-      const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)).join(',');
-      const header = columns.map(label => `<th scope="col" style="font-weight:500;color:var(--g-color-text-secondary,#667085)">${esc(label)}</th>`).join('');
-      const body = rows.map((label, row) => `<tr><th scope="row" style="font-weight:500;text-align:left">${esc(label)}</th>`
-        + columns.map((_column, column) => {
-          const value = number(values[row]?.[column]);
-          const alpha = value === null ? 0 : .12 + .8 * Math.sqrt(Math.abs(value) / max);
-          const title = `${label} · ${columns[column]} · ${format(value)}`;
-          return `<td data-id="heat-${row}-${column}" title="${esc(title)}" style="height:calc((100% - 22px)/${rows.length});border-radius:4px;text-align:center;white-space:nowrap;background:rgba(${rgb},${alpha});color:${alpha > .52 ? '#FFFFFF' : 'var(--g-color-text-primary,#111827)'}">${presentation.labels.visible && value !== null ? esc(format(value)) : ''}</td>`;
-        }).join('') + '</tr>').join('');
-      return Editor.generateHtml(`<div style="font:11px Inter,Arial,sans-serif;overflow:auto;padding:4px 6px;height:100%;box-sizing:border-box;color:var(--g-color-text-primary,#111827)"><table style="width:100%;min-width:${minimumWidth}px;height:100%;border-spacing:3px;table-layout:fixed"><thead><tr><th style="width:${rowWidth}px"></th>${header}</tr></thead><tbody>${body}</tbody></table></div>`);
-    }}),
-    tooltip: {renderer: Editor.wrapFn({args: [], fn: function(event) {
-      const title = event.target?.getAttribute('title');
-      if (!title) return null;
-      const safe = String(title).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-      return Editor.generateHtml(`<div style="padding:8px;color:var(--g-color-text-primary,#111827);background:var(--g-color-base-float,#FFFFFF)">${safe}</div>`);
-    }})}
+    }),
+    tooltip: {
+      renderer: Editor.wrapFn({
+        args: [],
+        fn: function(event) {
+          const title = event.target?.getAttribute('title');
+          if (!title) return null;
+          const safe = String(title).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(
+            />/g, '&gt;');
+          const style = 'padding:8px;color:var(--g-color-text-primary,#111827);' +
+            'background:var(--g-color-base-float,#FFFFFF)';
+          return Editor.generateHtml(`<div style="${style}">${safe}</div>`);
+        }
+      })
+    }
   };
 };

@@ -1,5 +1,10 @@
 # Model Response Examples
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](../tools_en.md) or [русский справочник](../tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 Source trace: chart decision matrix, parameter matrix, MCP response contracts, official API catalog, Wizard template registry, and requirements workflow.
 
 ## Requirements Ingestion
@@ -70,3 +75,5 @@ Expected response summary:
 - Behavior: only a direct user QL request with an explicit payload or fresh
   saved QL seed can produce create/update planning.
   Vague SQL/chart requests never select QL and QL delete remains closed.
+
+</details>

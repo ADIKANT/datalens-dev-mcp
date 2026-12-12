@@ -16,3 +16,5 @@ Follow [authorized scope and delivery](references/authorized-scope.md) for mutat
 Route field/native chart changes to `datalens-dataset-wizard`, JavaScript runtime changes to `datalens-editor`, discovery to `datalens-inspect`, and backup/cleanup or standalone Page work to `datalens-maintenance`.
 
 For unknown effects follow [repeat-effect recovery](references/authorized-scope.md#unknown-outcomes-and-repeat-effects): only proven non-application or separate informed repeat authorization permits another attempt. Failed reconciliation, absent inventory and a new operation_id do not make a retry safe.
+
+For a new dashboard use widget titles and methodology hints, left-aligned group labels, two grid units per row within 94%, independent KPIs and `chart_group` for alternative views. Check the [native placement example](references/composition.md#native-placement-in-api-v3). Verify every affected tab and inner view, scrolling each page to the bottom. Use [interactive acceptance](references/decision-quality.md#evidence-and-interactive-acceptance) for wide, laptop and 420 px layouts in both themes.

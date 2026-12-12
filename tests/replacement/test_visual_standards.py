@@ -1,0 +1,186 @@
+import json
+import subprocess
+
+import pytest
+from test_temporal_preparation import prepare
+from test_visual_family_runtime import _run_renderer
+
+from datalens_dev_mcp.authoring.recipes import compile_recipe, list_recipes
+
+
+@pytest.mark.parametrize(("days", "grain"), [(14, "day"), (15, "week"), (60, "week"), (61, "month")])
+def test_automatic_granularity_explicit_sums(days, grain):
+    from datetime import date, timedelta
+
+    labels = [(date(2024, 1, 1) + timedelta(days=i)).isoformat() for i in range(days)]
+    data = {"categories": labels, "series": [{"type": "line", "values": [1] * days}]}
+    result = prepare("period_series", data, {"granularity": "auto", "aggregation": "sum"})
+    assert result["grain"] == grain
+    assert sum(result["series"][0]["values"]) == days
+
+
+@pytest.mark.parametrize(("grain", "end", "middle"), [
+    ("quarter", "2025-07-01", "2025-04-01"), ("year", "2027-01-01", "2026-01-01"),
+])
+def test_calendar_gaps_at_larger_grain(grain, end, middle):
+    data = {"categories": [end, "2025-01-01"],
+            "series": [{"type": "line", "values": [0, 1], "comparisonValues": [12, 4]}]}
+    result = prepare("period_series", data, {"granularity": grain})
+    assert result["categories"][1] == middle
+    assert result["series"][0]["values"] == [1, None, 0]
+    assert result["series"][0]["comparisonValues"] == [4, None, 12]
+
+
+def test_prior_only_series_stays_visible_and_suppressed_zero_is_not_a_gap():
+    contract = list_recipes()["period_series"]["visual_contract"]
+    data = {"categories": ["2025-01-01"], "series": [
+        {"type": "line", "name": "Prior", "values": [None], "comparisonValues": [11]},
+        {"type": "line", "name": "Quiet", "values": [0]},
+        {"type": "line", "name": "Tiny", "values": [.0004], "format": "fraction"},
+        {"type": "line", "name": "Absent", "values": [None], "comparisonValues": [None]},
+    ]}
+    output = _run_renderer("period_series_renderer.js", data, contract, target_id="combo-bucket-0")
+    html, tooltip = output["html"], output["tooltip"]
+    assert "Prior" in html and "Absent" not in html and "Quiet" in html
+    assert "11" in tooltip and "&lt;1%" in tooltip and "Quiet" not in tooltip
+    assert "Absent" not in tooltip and "Текущий" in tooltip
+    contract["comparison"]["enabled"] = False
+    output = _run_renderer("period_series_renderer.js", data, contract, target_id="combo-bucket-0")
+    assert "Prior" not in output["html"] and "Текущий" not in output["tooltip"]
+
+
+def test_russian_kpi_without_double_scaling_and_diagnostics():
+    contract = list_recipes()["kpi_sparkline"]["visual_contract"]
+    contract["kpi"].update(value_scale="fraction", delta_kind="percentage_points")
+    contract["labels"]["unit"] = "%"
+    data = {"value": 0.28, "previous": 0.24, "points": [{"value": 0.002, "date": "2025-04-01"}]}
+    output = _run_renderer("kpi_sparkline_renderer.js", data, contract, target_id="kpi-value")
+    assert "28%" in output["html"] and "+4 п. п." in output["tooltip"]
+    assert "Текущий" in output["tooltip"] and "0.28" not in output["tooltip"]
+    tip = _run_renderer("kpi_sparkline_renderer.js", data, contract, target_id="sparkline-point-0")
+    assert "&lt;1%" in tip["tooltip"]
+
+
+def test_long_sql_is_exact_and_double_format_is_stable():
+    from datalens_dev_mcp.editor.formatting import format_editor_source
+
+    query = "SELECT 'Значение', 'слово   с пробелами', 'x\\\\y'\n" + (" -- не менять комментарий\n" * 30)
+    bound = {"metric": {}, "comparison": {}, "date": {},
+             "direct_source": {"kind": "ql", "connection_id": "synthetic", "sql_query": query,
+                               "prepare_js": "module.exports = {value: 5, previous: null, points: []};"}}
+    tabs = compile_recipe("kpi_sparkline", bound)["draft"]["tabs"]
+    code = tabs["sources.js"]
+    assert "подключ" in code.lower()
+    for key, source in tabs.items():
+        if key.endswith(".js"):
+            assert format_editor_source(source) == source
+    assert max(len(line) for line in code.splitlines()) < 200
+    script = "const Editor = {getId: key => key, getParams: () => ({})};\n" + code
+    script += "\nconsole.log(JSON.stringify(module.exports));"
+    result = json.loads(subprocess.check_output(["node", "-e", script]))
+    assert next(iter(result.values()))["data"]["sql_query"] == query
+
+
+def test_hourly_heatmap_keeps_zeros_and_does_not_fill_missing_hours():
+    contract = list_recipes()["heatmap"]["visual_contract"]
+    data = {"grain": "hour", "row_labels": ["Пн"], "column_labels": ["12:00", "0", "23"],
+            "values": [[9, 0, None]]}
+    html = _run_renderer("heatmap_renderer.js", data, contract)["html"]
+    assert html.count('<th scope="col"') == 24
+    assert html.index("00:00") < html.index("12:00") < html.index("23:00")
+    assert 'title="Пн · 00:00 · 0"' in html and ">0</td>" in html
+    assert 'title="Пн · 23:00 · Нет наблюдений"' in html
+    assert "overflow:auto" in html
+
+
+@pytest.mark.parametrize("kind", ["string", "switch"])
+def test_js_controls_preserve_param_and_reset_is_optional(kind):
+    switch = kind == "switch"
+    bound = {"parameter": {"type": kind, "name": "mode", "label": "Период",
+                           "default": False if switch else "a"}, "consumers": ["consumer"]}
+    if not switch:
+        bound["options"] = ["a", "b"]
+    result = compile_recipe("selector", bound, presentation={"selector": {"reset": True}})
+    tabs = result["draft"]["tabs"]
+    script = tabs["controls.js"] + "\nconsole.log(JSON.stringify(module.exports));"
+    control, reset = json.loads(subprocess.check_output(["node", "-e", script]))["controls"]
+    assert control["label"] == "Период" and control["param"] == "mode"
+    assert reset["label"] == "Сбросить" and reset["onClick"]["action"] == "setInitialParams"
+    if switch:
+        assert control["type"] == "switch" and "labelPlacement" not in control
+        assert '"false"' in tabs["params.js"]
+    else:
+        assert control["labelPlacement"] == "left" and control["required"] is False
+
+
+def test_weekly_missing_and_zero_totals_are_distinct_after_chronological_sort():
+    contract = list_recipes()["weekly_totals_table"]["visual_contract"]
+    data = {"weeks": [{"date_from": "2025-01-06", "label": "25w02"},
+                      {"date_from": "2024-12-30", "label": "25w01"}],
+            "rows": [{"label": "A", "values": [None, None]}, {"label": "B", "values": [0, None]}]}
+    out = _run_renderer("weekly_totals_renderer.js", data, contract, target_id="weekly-cell-1-0")
+    html = out["html"]
+    assert html.index("25w01") < html.index("25w02")
+    assert 'title="—"' in html.split('data-id="weekly-row-total-0"', 1)[1].split(">", 1)[0]
+    assert "2024-12-30" in out["tooltip"] and "—" in out["tooltip"]
+
+
+def test_self_contained_javascript_assets_stay_readable_and_stable():
+    from importlib.resources import files
+
+    from datalens_dev_mcp.assets.recipes import renderer_source
+    from datalens_dev_mcp.editor.analysis import source_advice
+    from datalens_dev_mcp.editor.formatting import format_editor_source
+
+    root = files("datalens_dev_mcp.assets.recipes")
+    for asset in root.iterdir():
+        if not asset.name.endswith(".js"):
+            continue
+        raw = asset.read_text(encoding="utf-8")
+        assert raw == format_editor_source(raw), asset.name
+        bundled = renderer_source(asset.name) if asset.name.endswith("_renderer.js") else raw
+        assert "@include" not in bundled and any("а" <= c <= "я" for c in bundled)
+        encoded = format_editor_source(bundled)
+        assert format_editor_source(encoded) == encoded
+        assert max(map(len, encoded.splitlines())) <= 100, asset.name
+        assert not source_advice(encoded, asset.name)
+        subprocess.run(["node", "--check"], input=encoded, text=True, check=True)
+
+
+@pytest.mark.parametrize("name", ["kpi_sparkline", "comparison_matrix", "period_series",
+                                  "heatmap", "weekly_totals_table", "selector"])
+def test_formatted_asset_preserves_isolated_renderer_output(name):
+    from datalens_dev_mcp.assets.recipes import renderer_source
+    from datalens_dev_mcp.editor.formatting import format_editor_source
+
+    spec = list_recipes()[name]
+    source = renderer_source(spec["renderer"])
+    data = {
+        "period_series": {"categories": ["x", "y"], "series": [{"type": "line", "values": [0, -1]}]},
+        "kpi_sparkline": {"value": 0.003, "previous": 0, "points": [None, 0, 1]},
+        "comparison_matrix": {"rows": [{"label": "A", "current": 0, "previous": 1}]},
+        "heatmap": {"row_labels": ["А"], "column_labels": ["0", "1"], "values": [[None, 0]]},
+        "weekly_totals_table": {"weeks": [{"label": "25w01"}], "rows": [{"label": "B", "values": [2]}]},
+        "selector": [{"title": "Север", "value": "north"}],
+    }[name]
+    script = r"""
+    const vm = require('node:vm');
+    const [source, formatted, data, presentation] = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+    const Editor = {wrapFn: x => x, generateHtml: html => html};
+    const run = (source) => {
+      const box = {module: {}, Editor};
+      vm.runInNewContext(source, box);
+      const chart = box.module.exports(data, presentation);
+      if (chart.controls) return chart.controls;
+      const fn = vm.runInNewContext('(' + chart.render.fn.toString() + ')', {Editor});
+      return [420, 1366, 1920].map(width => fn({width, height: 320}, ...chart.render.args));
+    };
+    console.log(JSON.stringify([run(source), run(formatted)]));
+    """
+    for theme in ("light", "dark"):
+        config = spec["visual_contract"]
+        config["states_theme"]["theme"] = theme
+        stdin = json.dumps([source, format_editor_source(source), data, config])
+        before, after = json.loads(subprocess.check_output(["node", "-e", script], text=True, input=stdin))
+        assert before == after
+        assert "NaN" not in str(after) and "Infinity" not in str(after)

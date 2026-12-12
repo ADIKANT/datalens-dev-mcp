@@ -6,6 +6,8 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from datalens_dev_mcp.editor.analysis import comment_value, sql_literal
+
 _FILTER_OPERATIONS = frozenset({"IN", "NIN", "EQ", "NE", "BETWEEN", "GT", "GTE", "LT", "LTE"})
 
 
@@ -109,11 +111,20 @@ def _dataset_query(
             raise ValueError(f"Dataset parameter requires one default value: {name}")
         params[name] = [str(value).lower() if isinstance(value, bool) else str(value) for value in values]
         parameter_contracts.append({"id": identifier, "param_name": name})
-    sources = "const {buildSource} = require('libs/dataset/v2');\n"
+    sources = "// Из связанного датасета dataset выбираем только поля для этого представления.\n"
+    for fixed in filters:
+        sources += f"// Фильтр {comment_value(fixed['column'])} ограничивает исходные строки до агрегации.\n"
+    for selector in selector_contracts:
+        label = comment_value(selector["param_name"])
+        column = comment_value(selector["column"])
+        empty = {"all": "без ограничения", "none": "нет строк", "error": "нужен выбор"}[selector["empty_selection"]]
+        sources += f"// Фильтр {label} по полю {column}. Пустой выбор — {empty}.\n"
+    sources += "const {buildSource} = require('libs/dataset/v2');\n"
     sources += "const params = Editor.getParams();\nconst where = " + json.dumps(filters, ensure_ascii=False) + ";\n"
     sources += "const selectorContracts = " + json.dumps(selector_contracts, ensure_ascii=False) + ";\n"
     if any(selector.get("date_input") for selector in selector_contracts):
-        sources += r"""const normalizeDateInput = (values, selector) => {
+        sources += r"""// Сохраняем календарную дату UTC и порядок границ интервала.
+const normalizeDateInput = (values, selector) => {
   const fail = () => { throw new Error('Date control ' + selector.param_name +
     ' expects YYYY-MM-DD, ISO datetime with timezone, or one native __interval_ value; mode=' + selector.date_input); };
   if (values.length === 1 && values[0].startsWith('__interval_')) {
@@ -137,6 +148,7 @@ def _dataset_query(
   return values;
 };
 """
+    sources += "// Передаём фильтры только после очистки пустых значений.\n"
     sources += "for (const selector of selectorContracts) {\n"
     sources += "  const rawValue = params[selector.param_name];\n"
     sources += (
@@ -172,7 +184,8 @@ def _dataset_query(
     if order_by:
         sources += ", order_by: " + json.dumps(order_by, ensure_ascii=False)
     sources += "})};\n"
-    prelude = "const loaded = Editor.getLoadedData();\n"
+    prelude = "// Ошибка источника и пустая выборка требуют разных состояний виджета.\n"
+    prelude += "const loaded = Editor.getLoadedData();\n"
     prelude += "if (!loaded || !Object.prototype.hasOwnProperty.call(loaded, " + alias + ")) throw new Error('source alias is missing: ' + " + alias + ");\n"
     prelude += "const sourceEvents = loaded[" + alias + "];\n"
     prelude += "if (Array.isArray(sourceEvents) && sourceEvents.some(item => item && item.event === 'error')) throw new Error('source failed: ' + " + alias + ");\n"
@@ -550,7 +563,7 @@ def compile_direct_source(binding: Mapping[str, Any]) -> dict[str, Any]:
         query = binding.get("sql_query")
         if not isinstance(query, str) or not query.strip():
             raise ValueError("QL direct_source requires sql_query")
-        source = "{qlConnectionId: Editor.getId('connection'), data: {sql_query: " + json.dumps(query) + "}}"
+        source = "{qlConnectionId: Editor.getId('connection'), data: {sql_query: " + sql_literal(query) + "}}"
     else:
         path = binding.get("path")
         method = str(binding.get("method") or "GET").upper()
@@ -563,8 +576,14 @@ def compile_direct_source(binding: Mapping[str, Any]) -> dict[str, Any]:
                 raise ValueError("API direct_source body must be an object")
             source += ", body: " + json.dumps(dict(binding["body"]), ensure_ascii=False)
         source += "}"
-    sources_js = "module.exports = {source: " + source + "};\n"
-    prelude = "const loaded = Editor.getLoadedData();\n"
+    description = ("Подключение connection выполняет SQL без изменения текста запроса."
+                   if kind == "ql" else "Подключение connection получает данные из указанного пути API.")
+    sources_js = "// " + description + "\n"
+    for parameter in normalized_params:
+        sources_js += f"// Параметр {comment_value(parameter)} передаёт выбор дашборда источнику.\n"
+    sources_js += "module.exports = {source: " + source + "};\n"
+    prelude = "// Ошибка источника и пустая выборка требуют разных состояний виджета.\n"
+    prelude += "const loaded = Editor.getLoadedData();\n"
     prelude += "if (!loaded || !Object.prototype.hasOwnProperty.call(loaded, 'source')) throw new Error('source alias is missing: source');\n"
     prelude += "const sourceEvents = loaded.source;\n"
     prelude += "if (!Array.isArray(sourceEvents)) throw new Error('source response is malformed: source');\n"

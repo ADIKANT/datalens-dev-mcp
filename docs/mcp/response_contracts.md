@@ -1,5 +1,10 @@
 # Контракты ответов MCP
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](../tools_en.md) or [русский справочник](../tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 [Инструменты](../tools.md) · [Сценарии](../usage-flow.md) · [Safe Apply](../safe-apply.md)
 
 Ответы инструментов — JSON-объекты. Точная схема зависит от инструмента, но общие поля и состояния остаются единообразными.
@@ -475,3 +480,5 @@ publish-этап не запускается.
 | `runtime_not_verified` | API-этап завершён, проверка интерфейса недоступна |
 
 Ответ об ошибке содержит `remote_code`, очищенное сообщение, target, выполненные этапы и безопасное следующее действие, когда эти данные доступны.
+
+</details>

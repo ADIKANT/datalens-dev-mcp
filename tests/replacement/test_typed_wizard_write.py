@@ -27,6 +27,7 @@ def test_wizard_create_uses_official_typed_factory_and_live_field_lookup():
             return dataset
 
         client = SimpleNamespace(
+            INSTALLATION=official.INSTALLATION,
             get=SimpleNamespace(dataset=get_dataset),
             create=SimpleNamespace(wizard_chart=SimpleNamespace(flat_table=factory)),
         )

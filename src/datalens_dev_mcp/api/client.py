@@ -11,13 +11,15 @@ from typing import Any, Protocol
 from urllib import error, request
 
 from datalens_dev_mcp.api.budget import check_dispatch, current_budget
+from datalens_dev_mcp.api.discovery import InstallationCapabilities
+from datalens_dev_mcp.api.enterprise import EnterpriseCredential
 from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError, UncertainWriteError, response_diagnostics
-from datalens_dev_mcp.api.schemas import OperationRegistry
+from datalens_dev_mcp.api.schemas import OperationRegistry, resolve
 from datalens_dev_mcp.config import DataLensConfig
 
 
 class Transport(Protocol):
-    def call(self, method: str, payload: dict[str, Any], headers: Mapping[str, str]) -> dict[str, Any]: ...
+    def call(self, method: str, payload: dict[str, Any], headers: Mapping[str, str]) -> dict | list | None: ...
 
 
 def _retry_after(value: str | None) -> float | None:
@@ -34,17 +36,60 @@ def _retry_after(value: str | None) -> float | None:
     return max(0.0, seconds) if math.isfinite(seconds) else None
 
 
+def _data_failure(value: Any, method: str, status: int, diagnostics: dict) -> DataLensApiError | None:
+    """Retain positions and machine codes only. Source messages may contain SQL and credentials."""
+    if method not in {"getChartData", "getDatasetData"} or not isinstance(value, dict) or "results" in value:
+        return None
+    details = value.get("details")
+    sources = details.get("sources", []) if isinstance(details, dict) else []
+    if not isinstance(sources, list):
+        sources = []
+
+    def public_code(code: Any) -> str | None:
+        if isinstance(code, str) and re.fullmatch(r"[A-Z][A-Z0-9_.-]{1,95}", code):
+            return code
+        return None
+
+    code = public_code(value.get("code"))
+    if not (code or sources):
+        return None
+    limited = any(part in (code or "") for part in ("LIMIT", "TOO_LARGE", "TOO_MANY", "EXCEEDED"))
+    safe = []
+    for position, source in enumerate(sources[:32]):
+        if not isinstance(source, dict):
+            continue
+        http = source.get("status")
+        http = http if type(http) is int and 100 <= http <= 599 else None
+        message = {401: "Требуется авторизация источника.", 403: "Нет доступа к источнику.",
+                   404: "Проверьте наличие и видимость источника.", 422: "Проверьте параметры и объём выборки.",
+                   429: "Превышена частота запросов."}.get(http, "Ошибка при выполнении запроса к источнику.")
+        safe.append({"index": position, "code": public_code(source.get("code")), "status": http, "message": message})
+    return DataLensApiError(
+        "Provider data limit exceeded" if limited else "Provider data query failed", method=method, http_status=status,
+        response_received=True, remote_code="data_limit_exceeded" if limited else "source_error",
+        provider_diagnostics={"code": code, "sources": safe, "additional_sources": max(0, len(sources) - 32)},
+        stage="provider_response", **diagnostics,
+    )
+
+
 class HttpJsonTransport:
-    def __init__(self, base_url: str, timeout_sec: float = 30.0, *, max_response_bytes: int = 32 * 1024 * 1024) -> None:
+    def __init__(self, base_url: str, timeout_sec: float = 30.0, *, max_response_bytes: int = 32 * 1024 * 1024,
+                 config: DataLensConfig | None = None, capabilities: InstallationCapabilities | None = None) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout_sec = timeout_sec
         self.max_response_bytes = max_response_bytes
+        self.capabilities = capabilities
+        self.registry = OperationRegistry.load(config.installation if config else "yacloud",
+                                               "2" if config and config.api_version == "2" else "3")
+        self.context = config.tls_context() if config and config.ca_bundle else None
 
     def call(self, method: str, payload: dict[str, Any], headers: Mapping[str, str],
-             *, deadline: float | None = None) -> dict[str, Any]:
+             *, deadline: float | None = None) -> dict | list | None:
         try:
             body = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
-            req = request.Request(f"{self.base_url}/rpc/{method}", data=body, headers=dict(headers), method="POST")
+            req = request.Request(f"{self.base_url}/rpc/{method}", data=body, method="POST")
+            for key, value in headers.items():
+                req.add_unredirected_header(key, value)
         except (ValueError, TypeError, UnicodeError) as exc:
             raise InputContractError("Request could not be encoded before dispatch") from exc
         deadline = deadline if deadline is not None else time.monotonic() + self.timeout_sec
@@ -56,14 +101,24 @@ class HttpJsonTransport:
         diagnostics = {"request_id": None, "trace_id": None}
         try:
             try:
-                readonly = OperationRegistry.load().get(method)["effect"] == "read"
+                registry = self.capabilities.registry if self.capabilities else self.registry
+                operation = registry.get(method)
+                readonly = operation["readonly"] and not payload.get("s3")
             except KeyError:
                 readonly = False
             operation_remaining = check_dispatch(readonly=readonly)
             if operation_remaining is not None:
                 remaining = min(remaining, operation_remaining)
                 deadline = min(deadline, time.monotonic() + operation_remaining)
-            with request.urlopen(req, timeout=min(self.timeout_sec, remaining)) as response:
+            if self.capabilities:
+                self.capabilities.admit(method)
+            kwargs = {"context": self.context} if self.context is not None else {}
+            with request.urlopen(req, timeout=min(self.timeout_sec, remaining), **kwargs) as response:
+                if self.capabilities:
+                    self.capabilities.observe(getattr(response, "headers", None))
+                if hasattr(response, "geturl") and response.geturl() != req.full_url:
+                    raise DataLensApiError("Unexpected API redirect", method=method, remote_code="invalid_response",
+                                           stage="response_validation", response_received=True)
                 response_received, http_status = True, getattr(response, "status", None)
                 diagnostics = response_diagnostics(getattr(response, "headers", None))
                 chunks = []
@@ -100,10 +155,21 @@ class HttpJsonTransport:
                     chunks.append(chunk)
                 raw = b"".join(chunks)
         except error.HTTPError as exc:
-            # Keep only allowlisted correlation metadata; never buffer an error/login body.
+            # Only data query errors have a bounded, typed diagnostic envelope.
             retry_after = _retry_after(exc.headers.get("Retry-After") if exc.headers else None)
             diagnostics = response_diagnostics(exc.headers)
-            exc.close()
+            if method in {"getChartData", "getDatasetData"} and exc.code in {400, 422}:
+                try:
+                    document = json.loads(exc.read(min(65536, self.max_response_bytes)))
+                    failure = _data_failure(document, method, exc.code, diagnostics)
+                    if failure:
+                        raise failure from None
+                except (ValueError, TypeError, OSError, RecursionError):
+                    pass
+                finally:
+                    exc.close()
+            else:
+                exc.close()
             raise DataLensApiError(f"{method} failed with HTTP {exc.code}", method=method, http_status=exc.code,
                                    response_received=True, retry_after_sec=retry_after,
                                    stage="provider_response", **diagnostics) from exc
@@ -122,12 +188,24 @@ class HttpJsonTransport:
                                            **diagnostics) from exc
             raise
         try:
-            result = json.loads(raw)
+            result = None if not raw.strip() and method in {"deleteDataset", "deleteConnection", "updateConnection"} else json.loads(raw)
         except (ValueError, UnicodeError, RecursionError) as exc:
             raise DataLensApiError(f"{method} returned invalid JSON", method=method, remote_code="invalid_json",
                                    response_received=True, stage="response_decode", **diagnostics) from exc
-        if not isinstance(result, dict):
-            raise DataLensApiError(f"{method} returned a non-object response", method=method,
+        if failure := _data_failure(result, method, 200, diagnostics):
+            raise failure
+        try:
+            shape = resolve(registry.get(method)["response_schema"], registry.schemas)
+        except KeyError:
+            shape = {"type": "object"}
+        allowed = shape.get("type")
+        if "oneOf" in shape or "anyOf" in shape or "allOf" in shape:
+            registry.validate(method, result, response=True)
+        elif not ((allowed == "array" and isinstance(result, list))
+                  or (allowed == "object" and isinstance(result, dict))
+                  or (allowed == "null" and result is None)
+                  or (not shape and (isinstance(result, dict) or (result is None and method != "getQLChart")))):
+            raise DataLensApiError(f"{method} returned an invalid response shape", method=method,
                                    remote_code="invalid_response", response_received=True,
                                    stage="response_validation", **diagnostics)
         return result
@@ -135,21 +213,27 @@ class HttpJsonTransport:
 
 class DataLensApiClient:
     def __init__(self, config: DataLensConfig, *, transport: Transport | None = None,
-                 token_refresher: Callable[[], str] | None = None) -> None:
+                 token_refresher: Callable[[], str] | None = None,
+                 credential: EnterpriseCredential | None = None,
+                 capabilities: InstallationCapabilities | None = None) -> None:
         self.config = config
-        self.transport = transport or HttpJsonTransport(config.base_url, config.request_timeout_sec,
-                                                        max_response_bytes=config.max_response_bytes)
+        self.credential = credential
+        self.capabilities = capabilities
+        self.transport = transport or HttpJsonTransport(config.base_url, config.request_timeout_sec, config=config,
+                                                        capabilities=capabilities, max_response_bytes=config.max_response_bytes)
         self.token_refresher = token_refresher
-        self.operation_registry = OperationRegistry.load()
+        self.operation_registry = OperationRegistry.load(config.installation, "2" if config.api_version == "2" else "3")
 
     def _headers(self, method: str) -> dict[str, str]:
+        if self.capabilities:
+            self.capabilities.require(method)
         self.config.require_auth()
-        try:
-            api_version = str(self.operation_registry.get(method).get("api_version", "3"))
-        except KeyError:
-            api_version = "3"
+        token = self.credential.token() if self.credential else self.config.iam_token
+        if not token:
+            raise DataLensApiError("Access token unavailable", dispatch_state="not_dispatched")
+        api_version = self.config.api_version
         headers = {"accept": "application/json", "content-type": "application/json",
-                   "authorization": f"Bearer {self.config.iam_token}", "x-dl-api-version": api_version}
+                   "authorization": f"Bearer {token}", "x-dl-api-version": api_version}
         if self.config.installation == "yacloud":
             headers["x-dl-org-id"] = self.config.org_id
         return headers
@@ -178,11 +262,11 @@ class DataLensApiClient:
                     token = self.token_refresher().strip()
                     if not token:
                         raise DataLensApiError("DataLens token refresh returned no credential", method=method) from exc
-                    if self.config.iam_token != token:
+                    if not self.credential and self.config.iam_token != token:
                         self.config = replace(self.config, iam_token=token, credential_source="refreshed")
                     auth_refreshed = True
                     continue
-                if exc.http_status not in {429, 500, 502, 503, 504}:
+                if exc.dispatch_state == "not_dispatched" or exc.http_status not in {429, 500, 502, 503, 504}:
                     raise
                 failure = exc
             except (TimeoutError, ConnectionError, error.URLError) as exc:
@@ -198,7 +282,7 @@ class DataLensApiClient:
             time.sleep(delay)
             transient_attempts += 1
 
-    def write(self, method: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    def write(self, method: str, payload: dict[str, Any] | None = None) -> dict | list | None:
         try:
             request_payload = dict(payload or {})
             headers = self._headers(method)
@@ -209,7 +293,11 @@ class DataLensApiClient:
             raise InputContractError("Invalid request before dispatch") from exc
         try:
             return self.transport.call(method, request_payload, headers)
-        except (DataLensApiError, InputContractError):
+        except DataLensApiError as exc:
+            if exc.http_status == 401 and self.credential:
+                self.credential.close()
+            raise
+        except InputContractError:
             raise
         except (TimeoutError, ConnectionError, OSError, ValueError, TypeError) as exc:
             raise UncertainWriteError(f"{method} outcome is unknown; preserve the operation and do not replay",

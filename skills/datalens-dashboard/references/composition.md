@@ -228,3 +228,39 @@ only selected dependencies and orders them before the root. Review all unpublish
 changes in each selected object, publish each intended revision explicitly, then
 read the published root and dependencies. The manifest is a preflight, not atomic CAS
 or authorization to publish other saved changes. Revision IDs are not object IDs.
+
+## Native placement in API v3
+
+Use a stable `item_id` for every addressed item. The following fragment fits into `dashboard.tabs[].items`. Replace synthetic identifiers using the exact project reads. Both a literal chart ID and `{"$object_ref":"trend"}` in `chart_id` are supported.
+
+```json
+[
+  {
+    "kind": "selector_group", "item_id": "filters", "at": [0, 0, 30],
+    "show_on_tabs": "all",
+    "members": [
+      {"item_id": "period", "title": "Период", "param_name": "time", "element": "date",
+       "field_type": "date", "is_range": true, "width_percent": 37, "row": 1},
+      {"item_id": "category", "title": "Категория", "param_name": "category",
+       "element": "input", "width_percent": 30, "row": 1},
+      {"item_id": "compare", "title": "Сравнение", "param_name": "compare", "element": "switch",
+       "default_value": true, "width_percent": 27, "row": 1}
+    ]
+  },
+  {
+    "kind": "chart_group", "item_id": "views", "at": [0, 2, 36, 14],
+    "charts": [
+      {"chart_id": "trend", "title": "Динамика", "hint": "Сумма по дням", "main": true, "order": 1},
+      {"chart_id": "table", "title": "Детализация", "hint": "Одна строка на событие", "order": 2}
+    ]
+  }
+]
+```
+
+Rows are layout inputs only. Unspecified widths share the space left in each row. `at` accepts three coordinates for a group with computed height. For common controls check both `globalItems` and `items`. Verify native scope, `impactTabsIds`, `placementMode`, `width`, `fieldType` and the real selector field. The fourth coordinate is the independent height for a freshness chart.
+
+Specify `background` or a title's `text_color` using `{"light":"#222222","dark":"#ffffff"}`. Use `pinned` with `fixed` or `collapsible` for SDK header zones. Keep manual coordinates, parent and namespace. Use `settings.global_params`, `load_priority`, `max_concurrent_requests`, `autoupdate_interval` and `load_only_visible_charts` only when appropriate. Check the actual v3 entry, including `annotation.description` and colors under `backgroundSettings.color` and `textSettings.color`. Omit obsolete `schemeVersion` on new objects. Preserve existing `widgetTabIds` arrays and unfamiliar fields.
+
+A group view can carry `params`, `hint`, `description`, `enable_action_params`, `auto_height` and `filter_targets`. Exactly one view is primary. Set an explicit `main` when order changes. For a new chart that filters one known receiver, supply its widget ID in `filter_targets` and declare field aliases on the tab. DataLens broadcasts parameters by default. The compiler emits ignore edges from other receivers to the source widget tab. Check each edge against the resulting native IDs and the actual data.
+
+Edit one existing view through `dashboard_patch.tabs[].items.update[].charts`. Each `update` entry contains the **native widget-tab ID** and a `patch`. `add` needs a complete native tab and `remove` takes native IDs. Retain one `isDefault`, preserve unrelated params and review any ignore edges before removing a view.

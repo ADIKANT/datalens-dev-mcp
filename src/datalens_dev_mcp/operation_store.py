@@ -390,7 +390,7 @@ def compact_operation(record: dict[str, Any]) -> dict[str, Any]:
     record = normalize_operation(record)
     result: dict[str, Any] = {
         key: deepcopy(record[key])
-        for key in ("ok", "operation_id", "effect", "status", "write_replayed", "next_action", "detail_pruned",
+        for key in ("ok", "operation_id", "effect", "status", "warnings", "write_replayed", "next_action", "detail_pruned",
                     "auth_scope", "provider_scope", "ordered_delete_digest", "preserve_roots", "dependency_fingerprint",
                     "preview_digest", "progress", "new_delete_dispatched", "observed_objects", "runtime",
                     "store_version", "repeat_of", "task_complete", "semantic_contract", "owner_active")

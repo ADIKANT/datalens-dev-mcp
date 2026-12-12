@@ -58,10 +58,11 @@ const object = read.object;
 const allowed = {
   table_node: ["meta", "params", "sources", "prepare", "config", "controls", "activities"],
   d3_node: ["meta", "params", "sources", "prepare", "controls", "config", "activities"],
-  "advanced-chart_node": ["meta", "params", "sources", "prepare", "controls"],
+  "advanced-chart_node": ["meta", "params", "sources", "prepare", "controls", "activities"],
   markdown_node: ["meta", "params", "sources", "controls", "prepare"],
   control_node: ["meta", "params", "sources", "controls", "activities"],
 };
+// Проверяем допустимые вкладки по схеме активной установки перед изменением.
 const names = allowed[object.type]?.slice();
 if (!names) throw new Error("Unsupported Editor subtype: " + object.type);
 const tabs = Object.fromEntries(names.filter(name => name in object.data).map(name => {
@@ -95,7 +96,7 @@ SDK 3.0.0 carries Table Controls, Table/Gravity Config and Markdown Sources/Cont
 Activities is documented only for Table, Gravity and Selector; the existing raw
 update/import carrier preserves it. The typed create builder has no Activities
 setter and returns a scoped unsupported error before dispatch. Do not discard it
-or upgrade the SDK blindly. See the [compatibility matrix](../../../docs/testing/docs-api-compatibility.md).
+or upgrade the SDK blindly. See the [installation and SDK boundaries](../../datalens-inspect/references/installation-and-sdk.md).
 
 ### Native calendar inputs
 
@@ -147,7 +148,7 @@ Across recipes, preserve source semantics: NULL or unknown stays missing rather 
 
 KPI presentation uses `kpi.direction` (`higher_is_better`, `lower_is_better`, `neutral`), `kpi.delta_kind` (`relative`, `absolute`, `percentage_points`), and `kpi.value_scale` (`null`, `fraction`, `percent`). The same keys on the `metric` binding seed semantics; selected profile/reference values and explicit presentation overrides take precedence. Keep known accepted metric polarity explicit; unknown direction remains neutral. Relative delta is `(current - previous) / abs(previous)`; a zero base is undefined, never Infinity. Absolute delta retains metric units; percentage points respect fraction/percent scale. Preserve raw point precision when formatting body and tooltip.
 
-The `date` binding accepts `mode` (`auto`, `calendar`, `temporal`, `ordinal`) and `granularity` (`day`, `week`, `month`). Known calendar grids use UTC boundaries (monthly points use month starts) and fill absent periods with null; filling the sparkline grid never recomputes the source KPI total. Irregular ISO dates use proportional elapsed-time spacing. Explicit `ordinal` comparisons retain their aligned positions. Do not connect gaps or replace signed observations with zero.
+The `date` binding accepts `mode` (`auto`, `calendar`, `temporal`, `ordinal`) and `granularity` (`day`, `week`, `month`, `quarter`, `year` or explicit `auto` with an aggregation contract). Known calendar grids use UTC boundaries (monthly points use month starts) and fill absent periods with null; filling the sparkline grid never recomputes the source KPI total. Irregular ISO dates use proportional elapsed-time spacing. Explicit `ordinal` comparisons retain their aligned positions. Do not connect gaps or replace signed observations with zero.
 
 A shared renderer change belongs to its owning source project and affects its consumers. Establish that scope first, check the changed family on representative permitted consumers, and preserve unrelated bindings. Do not apply the shared-renderer delivery cycle to a local tab or metadata edit.
 

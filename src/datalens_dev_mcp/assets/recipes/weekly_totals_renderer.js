@@ -1,137 +1,182 @@
-/* ISO-week totals table with sticky first/last columns and bottom totals. */
+// Сортируем только недели с известными датами. Позиции значений и итогов сдвигаем вместе.
 module.exports = function renderWeeklyTotals(data, config) {
+  const weeks = Array.isArray(data?.weeks) ? data.weeks : [];
+  const rows = Array.isArray(data?.rows) ? data.rows : [];
+  const indices = weeks.map((_, index) => index);
+  const times = weeks.map(week => Date.parse(week.date_from));
+  if (times.every(Number.isFinite)) indices.sort((a, b) => times[a] - times[b]);
+
+  // Итог по пустой выборке остаётся пропуском. У неаддитивных мер берём итог из источника.
+  function total(values) {
+    if (config.table.totals_additive === false) return undefined;
+    const observed = values.filter(value => value != null && String(value).trim() !== '');
+    return observed.length ? observed.reduce((sum, value) => sum + Number(value), 0) : null;
+  }
+  const sums = Array.isArray(data?.total_values) ? data.total_values :
+    weeks.map((_, i) => total(rows.map(row => row.values?.[i])));
+  const prepared = {
+    ...data,
+    weeks: indices.map(i => weeks[i]),
+    rows: rows.map(row => ({
+      ...row,
+      values: indices.map(i => row.values?.[i]),
+      total: row.total === undefined ? total(row.values || []) : row.total
+    })),
+    total_values: indices.map(i => sums[i]),
+    grand_total: data?.grand_total === undefined ? total(sums) : data.grand_total
+  };
+  const en = config.locale === 'en';
+  const incomplete = rows.some(row => !Array.isArray(row.values) || row.values.length !== weeks
+      .length) ||
+    sums.length !== weeks.length;
+  const unavailable = config.table.totals_additive === false && (!Array.isArray(data
+      ?.total_values) ||
+    data?.grand_total === undefined || rows.some(row => row.total === undefined));
+  // @include dataMessages
+  const messages = dataMessages(en);
+  const state = data?.state || (!rows.length ? 'no_data' : '');
+  const message = messages[state] || (incomplete ? messages.incomplete : unavailable ? messages
+    .totals : '');
+
   return {
     render: Editor.wrapFn({
-      fn: function(options, prepared, presentation) {
-        const escape = value => String(value == null ? '' : value)
+      args: [prepared, config, message],
+      fn: function(options, prepared, presentation, message) {
+        // @include displayNumber
+
+        // Экранируем текст из источника до вставки в разметку.
+        const escape = value => String(value ?? '')
           .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
           .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-        const numeric = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
-        const format = value => numeric(value) ? Number(value).toFixed(presentation.labels.precision || 0).split('.').map((part, index) => index === 0 ? part.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : part).join('.') : '—';
-        const table = presentation.table || {};
-        const widths = table.widths && typeof table.widths === 'object' ? table.widths : {};
-        const firstWidth = Number(widths.first) > 0 ? Number(widths.first) : 132;
-        const periodWidth = Number(widths.period) > 0 ? Number(widths.period) : 82;
-        const totalWidth = Number(widths.total) > 0 ? Number(widths.total) : 96;
-        const weeks = Array.isArray(prepared && prepared.weeks) ? prepared.weeks : [];
-        const rows = Array.isArray(prepared && prepared.rows) ? prepared.rows : [];
-        if (table.totals_additive === false && (!Array.isArray(prepared.total_values)
-          || prepared.grand_total === undefined || rows.some(row => row.total === undefined))) {
-          return Editor.generateHtml('<div role="status">Source-computed totals required</div>');
-        }
-        const state = prepared && prepared.state ? prepared.state : rows.length ? 'ready' : 'no_data';
+        if (message) return Editor.generateHtml(
+          `<div role="status">${escape(message)}</div>`);
+        const table = presentation.table;
+        const widths = table.widths || {};
+        const first = Number(widths.first) > 0 ? Number(widths.first) : 132;
+        const period = Number(widths.period) > 0 ? Number(widths.period) : 82;
+        const last = Number(widths.total) > 0 ? Number(widths.total) : 96;
+        const labels = presentation.labels;
+        const format = labels.unit === '%' ? 'percent' : 'decimal' + (labels.precision ||
+          0);
+        const number = value => displayNumber(value, presentation, format);
+        const en = presentation.locale === 'en';
+        const totalLabel = en ? 'TOTAL' : 'ИТОГО';
+        const {
+          weeks,
+          rows
+        } = prepared;
+        const minWidth = first + weeks.length * period + last;
         const theme = presentation.states_theme.theme;
-        const colors = theme === 'dark'
-          ? {surface: '#202124', alt: '#292a2d', header: '#303134', total: '#26364f', line: '#55595e', text: '#f1f3f5', muted: '#b0b5bc'}
-          : theme === 'light'
-            ? {surface: '#ffffff', alt: '#f9fafb', header: '#f8fafc', total: '#eef4ff', line: '#d0d5dd', text: '#101828', muted: '#667085'}
-            : {
-                surface: 'var(--g-color-base-background,#ffffff)',
-                alt: 'var(--g-color-base-generic-ultralight,#f9fafb)',
-                header: 'var(--g-color-base-generic,#f8fafc)',
-                total: 'var(--g-color-base-info-light,#eef4ff)',
-                line: 'var(--g-color-line-generic,#d0d5dd)',
-                text: 'var(--g-color-text-primary,#101828)',
-                muted: 'var(--g-color-text-secondary,#667085)'
-              };
-        // Theme tints can be translucent; sticky cells need an opaque base.
-        const backgroundFill = tint => 'linear-gradient(' + tint + ',' + tint + '),' + colors.surface;
-        const title = presentation.visible_title || {};
-        const spacing = Number.isFinite(Number(presentation.geometry.spacing)) && Number(presentation.geometry.spacing) !== 8
-          ? Math.max(0, Number(presentation.geometry.spacing)) : 0;
-        let heading = title.visible && title.owner === 'body'
-          ? '<div style="font-size:14px;font-weight:700;margin-bottom:' + spacing + 'px">' + escape(title.text) + '</div>' : '';
-        const messages = {loading: 'Loading…', error: 'Data unavailable', no_data: 'No data', incomplete: 'Incomplete data: source row limit reached'};
-        if (messages[state]) {
-          return Editor.generateHtml('<div role="status" style="box-sizing:border-box;height:100%;padding:' + spacing
-            + 'px;background:' + colors.surface + ';color:' + colors.muted + '">' + heading + messages[state] + '</div>');
+        const dark = theme === 'dark';
+        const surface = dark ? '#202124' : theme === 'light' ? '#ffffff' :
+          'var(--g-color-base-background,#ffffff)';
+        const ink = dark ? '#f1f3f5' : 'var(--g-color-text-primary,#101828)';
+        const line = 'var(--g-color-line-generic,#d0d5dd)';
+        const header = dark ? '#303134' : 'var(--g-color-base-generic,#f8fafc)';
+        const total = dark ? '#26364f' : 'var(--g-color-base-info-light,#eef4ff)';
+        const alternate = dark ? '#292a2d' :
+          'var(--g-color-base-generic-ultralight,#f9fafb)';
+
+        // Непрозрачная подложка защищает закреплённые ячейки при горизонтальной прокрутке.
+        // Правую колонку освобождаем на узком экране, если она перекроет поле периода.
+        function cell(value, role, tint, id = '', heading = false) {
+          const key = role === 'key';
+          const edge = role === 'total';
+          const width = key ? first : edge ? last : period;
+          const sticky = key && options.width > first + 56 ?
+            'position:sticky;left:0;z-index:2;' :
+            edge && options.width >= first + last + 56 ?
+            'position:sticky;right:0;z-index:2;' : '';
+          const alignment = heading || key ? 'flex-start' : 'flex-end';
+          const weight = heading || key || edge ? 700 : 400;
+          const fill = `linear-gradient(${tint},${tint}),${surface}`;
+          const whiteSpace = heading ? 'normal' : 'nowrap';
+          const style =
+            'box-sizing:border-box;display:flex;align-items:center;min-width:0;' +
+            `${sticky}flex:0 0 ${width}px;justify-content:${alignment};padding:0 10px;` +
+            `background:${fill};border-bottom:1px solid ${line};border-right:1px solid ${line};` +
+            `color:${ink};font-weight:${weight};font-size:${heading ? 12 : 13}px;` +
+            'font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;' +
+            `white-space:${whiteSpace};cursor:help;overflow-wrap:anywhere`;
+          const text = escape(value);
+          const keyAttr = id ? ` data-id="${id}"` : '';
+          const info = `title="${text}" aria-label="${text}"`;
+          return `<div${keyAttr} ${info} style="${style}">${text}</div>`;
         }
-        const minWidth = firstWidth + weeks.length * periodWidth + totalWidth;
-        const weekHeaders = weeks.map(week => '<div title="' + escape(week.label) + '" style="box-sizing:border-box;display:flex;align-items:center;justify-content:flex-end;min-width:0;overflow:hidden;flex:0 0 '
-          + periodWidth + 'px;height:42px;padding:0 10px;background:' + backgroundFill(colors.header) + ';border-bottom:1px solid '
-          + colors.line + ';border-right:1px solid ' + colors.line + ';color:' + colors.muted
-          + ';font-size:12px;font-weight:800;white-space:nowrap">' + escape(week.label) + '</div>').join('');
-        const bodyRows = rows.map((row, rowIndex) => {
-          const background = rowIndex % 2 === 0 ? colors.surface : colors.alt;
-          const cells = weeks.map((week, weekIndex) => {
-            const value = (row.values || [])[weekIndex];
-            return '<div data-id="weekly-cell-' + rowIndex + '-' + weekIndex
-              + '" title="' + escape(format(value)) + '" style="box-sizing:border-box;display:flex;align-items:center;justify-content:flex-end;min-width:0;overflow:hidden;flex:0 0 '
-              + periodWidth + 'px;height:40px;padding:0 10px;background:' + backgroundFill(background)
-              + ';border-bottom:1px solid ' + colors.line + ';border-right:1px solid ' + colors.line
-              + ';color:' + (Number(value) === 0 ? colors.muted : colors.text)
-              + ';font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap;cursor:help">'
-              + format(value) + '</div>';
-          }).join('');
-          const total = row.total === undefined
-            ? (row.values || []).reduce((sum, value) => sum + (Number(value) || 0), 0) : row.total;
-          return '<div style="display:flex;width:' + minWidth + 'px;min-width:' + minWidth + 'px;height:40px">'
-            + '<div data-id="weekly-row-label-' + rowIndex + '" title="' + escape(row.label) + '" aria-label="' + escape(row.label) + '" style="box-sizing:border-box;position:sticky;left:0;z-index:2;display:flex;align-items:center;min-width:0;overflow:hidden;flex:0 0 '
-            + firstWidth + 'px;height:40px;padding:0 14px;background:' + backgroundFill(background) + ';border-bottom:1px solid '
-            + colors.line + ';border-right:1px solid ' + colors.line + ';color:' + colors.text
-            + ';font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'
-            + escape(row.label) + '</div>' + cells
-            + '<div data-id="weekly-row-total-' + rowIndex
-            + '" title="' + escape(format(total)) + '" style="box-sizing:border-box;position:sticky;right:0;z-index:2;display:flex;align-items:center;justify-content:flex-end;min-width:0;overflow:hidden;flex:0 0 '
-            + totalWidth + 'px;height:40px;padding:0 14px;background:' + backgroundFill(colors.total) + ';border-bottom:1px solid '
-            + colors.line + ';border-left:1px solid var(--g-color-line-info,#B2CCFF);color:var(--g-color-text-info,#1849A9)'
-            + ';font-size:13px;font-weight:800;white-space:nowrap;cursor:help">' + format(total) + '</div></div>';
+
+        // Весь ряд, включая закреплённые края, имеет общую высоту и ширину.
+        function rowHtml(cells, sticky = '') {
+          const style =
+            `display:flex;width:${minWidth}px;min-width:${minWidth}px;min-height:40px;` +
+            (sticky ? `position:sticky;${sticky}:0;z-index:4;` : '');
+          return `<div style="${style}">${cells.join('')}</div>`;
+        }
+        const group = table.first_column_label || (en ? 'Group' : 'Группа');
+        const head = rowHtml([
+          cell(group, 'key', header, '', true),
+          ...weeks.map(week => cell(week.label, 'period', header, '', true)),
+          cell(totalLabel, 'total', total, '', true)
+        ], 'top');
+        const body = rows.map((row, i) => {
+          const fill = i % 2 ? alternate : surface;
+          const values = row.values.map((value, j) =>
+            cell(number(value), 'period', fill, `weekly-cell-${i}-${j}`));
+          return rowHtml([
+            cell(row.label, 'key', fill, `weekly-row-label-${i}`),
+            ...values,
+            cell(number(row.total), 'total', total, `weekly-row-total-${i}`)
+          ]);
         }).join('');
-        const totalValues = Array.isArray(prepared.total_values) ? prepared.total_values
-          : weeks.map((week, index) => rows.reduce((sum, row) => sum + (Number((row.values || [])[index]) || 0), 0));
-        const grandTotal = prepared.grand_total === undefined
-          ? totalValues.reduce((sum, value) => sum + (Number(value) || 0), 0) : prepared.grand_total;
-        const totalCells = totalValues.map(value => '<div title="' + escape(format(value)) + '" style="box-sizing:border-box;display:flex;align-items:center;justify-content:flex-end;min-width:0;overflow:hidden;flex:0 0 '
-          + periodWidth + 'px;height:42px;padding:0 10px;background:' + backgroundFill(colors.header) + ';border-top:2px solid '
-          + colors.line + ';border-right:1px solid ' + colors.line + ';color:' + colors.text
-          + ';font-size:13px;font-weight:800;white-space:nowrap">' + format(value) + '</div>').join('');
-        const totalRow = '<div style="display:flex;width:' + minWidth + 'px;min-width:' + minWidth + 'px;height:42px">'
-          + '<div style="box-sizing:border-box;position:sticky;left:0;z-index:2;display:flex;align-items:center;min-width:0;overflow:hidden;flex:0 0 '
-          + firstWidth + 'px;height:42px;padding:0 14px;background:' + backgroundFill(colors.header) + ';border-top:2px solid '
-          + colors.line + ';border-right:1px solid ' + colors.line + ';font-size:13px;font-weight:800">TOTAL</div>'
-          + totalCells + '<div title="' + escape(format(grandTotal)) + '" style="box-sizing:border-box;position:sticky;right:0;z-index:2;display:flex;align-items:center;justify-content:flex-end;min-width:0;overflow:hidden;flex:0 0 '
-          + totalWidth + 'px;height:42px;padding:0 14px;background:' + backgroundFill(colors.total) + ';border-top:2px solid '
-          + colors.line + ';border-left:1px solid ' + colors.line + ';font-size:13px;font-weight:800">'
-          + format(grandTotal) + '</div></div>';
-        heading += '<div style="box-sizing:border-box;flex:1 1 auto;min-height:0;width:100%;overflow:auto;border-radius:8px;border:1px solid ' + colors.line
-          + ';background:' + colors.surface + '"><div style="position:sticky;top:0;z-index:4;display:flex;width:'
-          + minWidth + 'px;min-width:' + minWidth + 'px;height:42px"><div style="box-sizing:border-box;position:sticky;left:0;z-index:5;display:flex;align-items:center;min-width:0;overflow:hidden;flex:0 0 '
-          + firstWidth + 'px;height:42px;padding:0 14px;background:' + backgroundFill(colors.header) + ';border-bottom:1px solid '
-          + colors.line + ';border-right:1px solid ' + colors.line + ';font-size:12px;font-weight:800">'
-          + escape(table.first_column_label || 'Group') + '</div>' + weekHeaders
-          + '<div style="box-sizing:border-box;position:sticky;right:0;z-index:5;display:flex;align-items:center;justify-content:flex-end;min-width:0;overflow:hidden;flex:0 0 '
-          + totalWidth + 'px;height:42px;padding:0 14px;background:' + backgroundFill(colors.total) + ';border-bottom:1px solid '
-          + colors.line + ';border-left:1px solid ' + colors.line + ';font-size:12px;font-weight:800">TOTAL</div></div>'
-          + '<div>' + bodyRows + totalRow + '</div></div>';
-        return Editor.generateHtml('<div style="box-sizing:border-box;width:100%;height:100%;min-height:0;display:flex;flex-direction:column;padding:'
-          + spacing + 'px;background:' + colors.surface + ';color:' + colors.text
-          + ';font-family:Inter,Arial,sans-serif;overflow:hidden">' + heading + '</div>');
-      },
-      args: [data, config]
+        const bottom = rowHtml([
+          cell(totalLabel, 'key', header),
+          ...prepared.total_values.map(value => cell(number(value), 'period', header)),
+          cell(number(prepared.grand_total), 'total', total)
+        ], options.height >= 130 ? 'bottom' : '');
+        const title = presentation.visible_title;
+        const heading = title.visible && title.owner === 'body' ?
+          `<div style="font-weight:700">${escape(title.text)}</div>` : '';
+        const spacing = presentation.geometry.spacing;
+        const style =
+          'box-sizing:border-box;width:100%;height:100%;min-height:0;display:flex;' +
+          `flex-direction:column;padding:${spacing}px;background:${surface};color:${ink};` +
+          'font-family:Inter,Arial,sans-serif;overflow:hidden';
+        const scroll =
+          'min-height:0;width:100%;overflow:auto;border-radius:8px;flex:1 1 auto';
+        return Editor.generateHtml(
+          `<div style="${style}">${heading}<div style="${scroll}">` +
+          head + body + bottom + '</div></div>');
+      }
     }),
     tooltip: {
       renderer: Editor.wrapFn({
+        args: [prepared, config],
         fn: function(event, prepared, presentation) {
-          const escape = value => String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-          const id = event && event.target && event.target.getAttribute
-            ? String(event.target.getAttribute('data-id') || '') : '';
-          const labelMatch = id.match(/^weekly-row-label-(\d+)$/);
-          if (labelMatch) {
-            const row = (prepared.rows || [])[Number(labelMatch[1])] || {};
-            return Editor.generateHtml('<div style="padding:10px;white-space:pre-wrap">' + escape(row.label) + '</div>');
-          }
-          const match = id.match(/^weekly-cell-(\d+)-(\d+)$/);
+          // @include displayNumber
+          // Экранируем текст из источника до вставки в разметку.
+          const escape = value => String(value ?? '').replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          const id = event.target?.getAttribute('data-id') || '';
+          const match = id.match(/^weekly-(row-label|row-total|cell)-(\d+)(?:-(\d+))?$/);
           if (!match) return '';
-          const row = (prepared.rows || [])[Number(match[1])] || {};
-          const week = (prepared.weeks || [])[Number(match[2])] || {};
-          const value = (row.values || [])[Number(match[2])];
-          const unit = presentation.tooltip.unit === true || presentation.tooltip.unit === 'from_field'
-            ? '' : String(presentation.tooltip.unit || presentation.labels.unit || '');
-          return Editor.generateHtml('<div style="padding:10px"><strong>' + escape(row.label || '')
-            + '</strong><div>' + escape(week.date_from || '') + ' — ' + escape(week.date_to || '')
-            + '</div><div>' + escape(value == null ? '—' : value) + (unit ? ' ' + escape(unit) : '') + '</div></div>');
-        },
-        args: [data, config]
+          const row = prepared.rows[Number(match[2])];
+          if (!row) return '';
+          let content = '<strong>' + escape(row.label) + '</strong>';
+          if (match[1] === 'cell') {
+            const week = prepared.weeks[Number(match[3])];
+            const range = [week.date_from, week.date_to].filter(Boolean).join(' — ');
+            content += '<div>' + escape(range || week.label) + '</div>';
+          }
+          if (match[1] !== 'row-label') {
+            const value = match[1] === 'cell' ? row.values[Number(match[3])] : row.total;
+            const labels = presentation.labels;
+            const unit = ['from_field', 'count'].includes(labels.unit) ? '' : labels.unit;
+            const format = 'decimal' + (labels.precision || 0);
+            content += '<div>' + escape(displayNumber(value, presentation, format, unit)) +
+              '</div>';
+          }
+          return Editor.generateHtml(
+            `<div style="padding:10px;white-space:pre-wrap">${content}</div>`);
+        }
       })
     }
   };

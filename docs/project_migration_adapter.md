@@ -1,5 +1,10 @@
 # Подключение существующего проекта
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](./tools_en.md) or [русский справочник](./tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 Проект с собственными командами проверки, save и publish подключается через manifest. Сервер не запускает команды, которые в нём не объявлены.
 
 ## Последовательность
@@ -27,3 +32,5 @@
 `confirm_delete`; перемещение и permission changes не добавляются.
 
 Шаблоны находятся в `templates/project_live_workflows/`.
+
+</details>

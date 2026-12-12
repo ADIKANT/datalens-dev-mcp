@@ -1,5 +1,10 @@
 # Editor SQL Static Lint
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](../tools_en.md) or [русский справочник](../tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 Editor SQL static lint catches generated Source/Editor SQL patterns that have
 failed in live ClickHouse/DataLens runs. It is a preflight gate, not runtime SQL
 execution.
@@ -67,3 +72,5 @@ manual UI smoke.
 Static lint is evidence level `STATIC_SQL_LINT`. It is not runtime execution.
 Use recorded read-only provider output with `dl_diagnose` for
 `ENGINE_SCHEMA_PROBE` or `ENGINE_STAGE_PROBE` evidence.
+
+</details>

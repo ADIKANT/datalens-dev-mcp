@@ -213,7 +213,7 @@ def test_numeric_matrix_does_not_invent_release_headers():
         {"width": 640, "height": 200},
     )
     assert "RELEASE SCOPE" not in html
-    assert "Current" in html and "Previous" in html
+    assert "Текущий" in html and "Предыдущий" in html
 
 
 def test_kpi_fractional_precision_groups_only_integer_part():
@@ -227,7 +227,7 @@ def test_kpi_fractional_precision_groups_only_integer_part():
         },
         {"width": 640, "height": 260},
     )
-    assert "1 234.5678" in html and "1 000.1234" in html
+    assert "1 234,5678" in html and "1 000,1234" in html
 
 
 def test_kpi_previous_keeps_metric_unit_without_inventing_missing_value():
@@ -239,7 +239,7 @@ def test_kpi_previous_keeps_metric_unit_without_inventing_missing_value():
     }
     html = render("kpi_sparkline", bindings, {"width": 320, "height": 180})
     previous = html.split('data-id="kpi-previous"', 1)[1].split("</div>", 1)[0]
-    assert "80.15 <small>%</small>" in previous
+    assert "80,15%" in previous
     bindings["prepared_data"]["previous"] = None
     missing = render("kpi_sparkline", bindings, {"width": 320, "height": 180})
     previous = missing.split('data-id="kpi-previous"', 1)[1].split("</div>", 1)[0]

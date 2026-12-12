@@ -1,24 +1,25 @@
 # Покрытие DataLens API
 
-[Официальный API Reference](https://yandex.cloud/ru/docs/datalens/openapi-ref/) · [Инструменты](../tools.md) · [Совместимость SDK](../testing/sdk-v3-compatibility.md)
+[Инструменты](../tools.md) · [Обновление спецификаций](../contract-updates.md) · [Реестр](../../src/datalens_dev_mcp/schemas/supported-operations.json)
 
-Сервер использует SDK 3.2.0 и API v3. `tools/list` возвращает точные схемы закрытого набора typed-инструментов. `dl_method_schema` возвращает выбранные operation metadata, ограничения и ссылки; это не полная JSON Schema провайдера и не произвольный RPC gateway.
+Снимок 12 декабря 2026 года охватывает 186 разных маршрутов Public API v3. Для каждого сочетания редакции и метода хранится собственный контракт. Дата продукта, номер API и версия Python SDK 3.3.1 учитываются отдельно.
 
-| Возможность | Публичный путь | Граница проверки |
-| --- | --- | --- |
-| Известный объект | `dl_object_get` | Тип, branch и ревизия; summary/projection не заменяют полный snapshot для замены |
-| Workbook inventory | `dl_workbooks_list`, `dl_workbook_entries` | Ограниченные числовые страницы, явная неполнота и ошибки контейнера |
-| Зависимости | `dl_object_relations`, `dl_dashboard_snapshot` | Прямые связи, opaque continuation; полнота обхода не гарантирует общий snapshot |
-| История известного entry | `dl_object_revisions` | Одна страница по умолчанию 25, provider order, `rev_ids`, opaque continuation; отсутствие записи не доказывает неприменение |
-| Dataset | `dl_dataset_validate`, `dl_dataset_preview` | Локальные проверки либо явная provider validation без сохранения; preview доказывает только запрос данных |
-| Создание/изменение | `dl_object_create`, `dl_object_update` | Типизированный контракт, revision guards, saved readback и квитанция |
-| Публикация | `dl_object_publish` | Свежая saved revision и published readback; отображение проверяется отдельно |
-| Существующая вкладка dashboard | `dashboard_patch` в `dl_object_update` / `dl_object_diff` | Компактный delta по identity, сохранение соседних вкладок и связей |
-| Неизвестный эффект | `dl_operation_get`, `dl_operation_reconcile` | Чтение доказательств без повтора записи; новый operation ID не разрешает retry |
-| Удаление в заданном scope | `dl_cleanup_preview`, `dl_cleanup_apply` | Свежая dependency-safe preview, точный `confirmed_delete`, preserve checks и readback |
+| Редакция | Страницы | Методы с отдельным описанием | Контракты v3 | Схемы | Проверено на синтетических запросах и ответах | Есть исполнитель |
+|---|---:|---:|---:|---:|---:|---:|
+| Cloud | 890 | 159 | 179 | 677 | 179 | 48 |
+| Enterprise | 621 | 76 | 128 | 574 | 128 | 47 |
 
-Wizard V1 get/update экспериментальны. Используются `data.sources` и visualization role slots; сохранение multi-dataset конфигурации не доказывает опубликованное исполнение. Схема `UpdateDashboardV2Args` относится к `/rpc/updateDashboard`, а canonical QL create называется `createQLChart`. Технологию существующего объекта следует сохранять; QL используется только по прямому запросу.
+У [Cloud OpenAPI](https://api.datalens.tech/json/) 74 экспериментальных операции. Девять без `x-mcp-scope` получили явную оценку последствий. Это создание ссылок на передачу файлов, сохранение QL и работа с подписками. Чтение данных может запускать запрос в источнике, а снимок с доставкой в S3 передаёт данные. Наличие метода в справочнике не подтверждает право выполнения.
 
-Standalone HTML Page authoring остаётся закрыт: `GetHtmlPageResult` содержит произвольный `data`, но не документирует чтение исходного HTML. Доступные metadata/publication не доказывают содержимое. HTML внутри Editor имеет отдельный контракт. В текущем Public API нет универсального `renderChart`/execution-log и операций mailing lists; новая UI-документация не создаёт такие возможности.
+[Спецификация Enterprise SDK](https://github.com/datalens-tech/datalens-sdk/blob/4945a4b1dc60b667120e56510e4887c2da7b1f8b/spec/enterprise.json) содержит 127 маршрутов. Ещё один, `exchangeServiceAccountToken`, описан в [руководстве по подключению](https://datalens.ru/on-premises/docs/ru/operations/api-start.html). Для 52 методов только из SDK обязательна проверка Swagger. Отдельно учитываются `getChartScreenshot`, `getDashScreenshot` и `getTenantDetails` из истории релизов. Их доступность определяется совместимой схемой установки. Каталог не содержит результатов работы с реальным Enterprise.
 
-Проверен выбранный контракт из corpus 2026-09-17: 97 путей, OpenAPI SHA256 `13d9a6d48c4d932071b8d9ef81e81b8529b61a4534ae3747718eaa1dfecd21aa`. Это не утверждение поддержки всех путей или даты появления `getRevisions`. [Происхождение и область применения](../../skills/datalens-inspect/references/upstream-provenance.md).
+Для прежних установок есть отдельные контракты [Cloud v2](https://api.datalens.tech/2/json/) и [Enterprise v2](https://github.com/datalens-tech/datalens-sdk/blob/v0.9.0/spec/enterprise.json), 95 и 88 соответственно. Требуется совпадение со Swagger активной версии. Чтение прежней структуры не разрешает отправку нового формата в старый API. Неподдерживаемые преобразования блокируются по каждому методу отдельно.
+
+## Проверка конкретной возможности
+
+1. Посмотрите `dl_server_info`. Счётчики реестра, реализации и активной установки независимы. Неизвестная версия продукта возвращается как `null`.
+2. Выполните `dl_capabilities` с нужным фильтром. `refresh=true` проверяет только выбранную установку. Параметры `implemented`, `available`, `changed`, `permission_check`, `effect`, `experimental` разделяют разные вопросы. Список выводится по страницам. Для настроек используйте `visualization`, `connector_type` или `editor_variant`.
+3. Откройте `dl_method_schema` с `detail=true` и `section="request"`, `"response"` или `"both"`. Смотрите обязательные поля, ограничения и связанные определения. Для аргументов инструмента MCP используйте `tools/list`.
+4. Убедитесь в правах на нужный объект и источник. Согласуйте эффект с запросом, проверьте результат чтением и при необходимости в браузере. Отсутствие ответа не даёт основания повторить запись.
+
+В реестре `documented`, `schema_available`, `contract_tested` и `implemented` описывают исходный код и синтетические проверки. `installation_available`, `permission_verified`, `provider_verified`, `readback_verified` и `visual_verified` требуют отдельного подтверждения. Технические результаты синтетического транспорта не доказывают приёмку на стороне провайдера.

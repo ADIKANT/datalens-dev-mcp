@@ -1,5 +1,10 @@
 # Safe Apply
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](./tools_en.md) or [русский справочник](./tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 > Archived pre-1.0 runtime documentation. Its manifest/task lifecycle is not the current contract. Use [direct operations](usage-flow_en.md) and the installed `tools/list`.
 
 [Русский](safe-apply.md) · **English** · [Workflows](usage-flow_en.md) · [Safety](local-only-safety-model_en.md)
@@ -171,3 +176,5 @@ for that same plan. Any target or plan change invalidates the confirmation.
 Whole-object QL deletion is unsupported.
 
 Removing a legend, filter, column, tab, or widget inside an object is an update and follows the normal write safeguards.
+
+</details>

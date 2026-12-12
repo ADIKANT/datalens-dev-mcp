@@ -1,0 +1,119 @@
+"""Reviewed ownership and effects. A provider specification cannot enable execution."""
+from __future__ import annotations
+
+from typing import Any
+
+OBJECTS = {
+    "Connection": "connection", "Dataset": "dataset", "EditorChart": "editor_chart",
+    "WizardChart": "wizard_chart", "QLChart": "ql_chart", "Dashboard": "dashboard",
+    "HtmlPage": "html_page", "Workbook": "workbook",
+}
+# Explicit closed bindings. Only domain handlers may select these operations.
+OWNERS = {
+    "dl_auth_refresh": ["exchangeServiceAccountToken"],
+    "dl_workbooks_list": ["getWorkbooksList"],
+    "dl_workbook_entries": ["getWorkbookEntries"],
+    "dl_object_get": ["get" + kind for kind in OBJECTS] + ["getHtmlPagePreviewUrl"],
+    "dl_object_create": ["create" + kind for kind in OBJECTS],
+    "dl_object_update": ["update" + kind for kind in OBJECTS] + ["renameEntry"],
+    "dl_cleanup_apply": ["delete" + kind for kind in OBJECTS],
+    "dl_dataset_validate": ["validateDataset"],
+    "dl_dataset_preview": ["getDatasetData"],
+    "dl_object_relations": ["getEntriesRelations"],
+    "dl_object_revisions": ["getRevisions"],
+    "dl_admin_inventory": ["getLicenses", "getLicensesLimit"],
+    "dl_admin_assign_licenses": ["assignLicenses"],
+    "dl_chart_data": ["getChartData"],
+    "dl_screenshot": ["getChartScreenshot", "getDashScreenshot"],
+    "dl_entry_state_get": ["getEntryState"],
+    "dl_entry_state_create": ["createEntryState"],
+}
+SDK_OPERATIONS = {verb + name for verb in ("get", "create", "update", "delete") for name in OBJECTS} - {
+    "updateDataset", "getHtmlPage", "updateHtmlPage", "deleteHtmlPage",
+} | {"renameEntry", "getHtmlPagePreviewUrl"}
+READ_EFFECTS = {"read", "data_read", "validation", "render"}
+PERMISSION_CHANGES = {
+    "modifyPermissions", "updateCollectionAccessBindings", "updateWorkbookAccessBindings",
+    "updateSharedEntryAccessBindings", "createSharedEntryBinding", "updateSharedEntryBinding", "deleteSharedEntryBinding",
+}
+COMPUTE = {"TrinoClusters", "SparkClusters", "SparkJobs", "SparkApplications", "AirflowClusters",
+           "CloudEnvironments", "RestCatalogs", "DataTransfers"}
+EFFECTS = {
+    "exchangeServiceAccountToken": "authentication", "getDatasetData": "data_read", "getChartData": "data_read",
+    "validateDataset": "validation", "getChartScreenshot": "render", "getDashScreenshot": "render",
+    "createEntryState": "state_create", "assignLicenses": "licensing", "setLicenseLimit": "licensing",
+    "createBucketDownloadUrl": "data_export", "createBucketUploadUrl": "data_upload",
+    "startWorkbookExport": "data_export", "startWorkbookImport": "import", "getWorkbookExportResult": "data_read",
+    "createEmbeddingSecret": "secret_create", "deleteEmbeddingSecret": "secret_delete",
+    "createSubscription": "delivery", "updateSubscription": "delivery", "deleteSubscription": "delete",
+    "getSubscription": "read", "getSubscriptions": "read", "createQLChart": "write", "updateQLChart": "write",
+    "createEmbed": "embedding", "updateEmbed": "embedding", "activateDataTransfer": "data_transfer",
+    "deactivateDataTransfer": "stop_transfer", "getAsyncSqlQueryResult": "data_read",
+}
+
+
+def effect_of(method: str, group: str) -> str:
+    if method in EFFECTS:
+        return EFFECTS[method]
+    if method in PERMISSION_CHANGES:
+        return "permission_change"
+    if method.startswith(("get", "list", "search", "batchList", "check", "dlsSuggest")):
+        return "read"
+    if method.startswith("run"):
+        return "sql_execution"
+    if method.startswith("cancel"):
+        return "cancel"
+    if method.startswith(("move", "rename")):
+        return "structural"
+    if method.startswith("delete"):
+        return "resource_delete" if group in COMPUTE else "delete"
+    if group in COMPUTE:
+        return "resource_change"
+    return "write"
+
+
+def completion_of(method: str, group: str, effect: str) -> str:
+    if effect in READ_EFFECTS or effect == "authentication":
+        return "response"
+    if method == "createConnection":
+        return "connection_operation_and_readback"
+    if group in {"WorkbookImport", "WorkbookExport"}:
+        return group + "Status"
+    if method.startswith(("runAsync", "cancelAsync")):
+        return "sql_statement_status_and_results"
+    if method.startswith("run"):
+        return "statement_results"
+    if group in COMPUTE:
+        return "resource_operation_and_readback"
+    if method in {"createBucketDownloadUrl", "createBucketUploadUrl"}:
+        return "private_url"
+    return "readback_required"
+
+
+def policy(operation: dict[str, Any]) -> dict[str, Any]:
+    method, group = operation["method"], operation["group"]
+    tool = next((name for name, methods in OWNERS.items() if method in methods), None)
+    effect = effect_of(method, group)
+    backend = "official_sdk" if method in SDK_OPERATIONS else "public_api_adapter"
+    if operation.get("api_version") == "2" and operation.get("legacy_format"):
+        if method in {"createDashboard", "updateDashboard", "createWizardChart", "updateWizardChart",
+                      "createReport", "updateReport"}:
+            tool = None
+        if method in {"getDashboard", "getWizardChart", "getReport"}:
+            backend = "legacy_read_adapter"
+    if method == "getDatasetData":
+        backend = "official_sdk"
+    if method == "exchangeServiceAccountToken":
+        backend = "enterprise_credentials"
+    return {
+        "tool": tool, "backend": backend if tool else None, "effect": effect, "readonly": effect in READ_EFFECTS,
+        "completion": completion_of(method, group, effect),
+        "object_type": next((kind for name, kind in OBJECTS.items() if method.endswith(name)), group),
+        "revision_adapter": "public_api_adapter" if method == "getDatasetData" else None,
+        "conditional_effects": ["s3_upload"] if effect == "render" else [],
+        "implementation_status": "implemented" if tool else "documented",
+        "verification_status": "schema_available",
+        "documented": True, "schema_available": True, "implemented": bool(tool),
+        "contract_tested": False, "installation_available": None, "permission_verified": None,
+        "provider_verified": False, "readback_verified": False, "visual_verified": False,
+    }

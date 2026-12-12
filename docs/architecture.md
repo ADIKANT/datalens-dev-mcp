@@ -1,5 +1,10 @@
 # Архитектура — historical
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](./tools_en.md) or [русский справочник](./tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 > Archived pre-1.2 direct-domain replacement design. Task tools, task journals and planner paths below are not the current runtime. See [current instruction ownership](architecture/runtime_instruction_model.md) and the five installed domain skills. Mutation receipts retain write evidence; they are not task journals.
 
 `datalens-dev-mcp` — локальный stdio MCP-сервер с исходящим клиентом DataLens API. MCP-клиент управляет жизненным циклом процесса. Сервер не открывает HTTP-порт.
@@ -64,3 +69,5 @@ Stdout зарезервирован для MCP JSON-RPC. Логи и диагн�
 ## Поставка
 
 Поддерживаемый формат поставки — Python-пакет с локальным stdio entrypoint. Все необходимые runtime-ресурсы входят в пакет. MCP-клиенты используют одинаковые command, args и env независимо от своего интерфейса.
+
+</details>

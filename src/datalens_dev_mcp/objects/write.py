@@ -8,6 +8,7 @@ from functools import wraps
 from typing import Any, Protocol
 from uuid import uuid4
 
+from datalens_dev_mcp.api.connections import CREDENTIAL_KEYS as _CREDENTIAL_KEYS
 from datalens_dev_mcp.api.errors import (
     ERROR_DIAGNOSTIC_FIELDS,
     DataLensApiError,
@@ -18,6 +19,7 @@ from datalens_dev_mcp.api.errors import (
     error_response,
     safe_error_text,
 )
+from datalens_dev_mcp.authoring.advice import advice, unique
 from datalens_dev_mcp.authoring.artifacts import resolve_artifact
 from datalens_dev_mcp.editor.formatting import format_editor_payload
 from datalens_dev_mcp.editor.validation import TAB_FIELDS as _EDITOR_ARTIFACT_TABS
@@ -112,6 +114,15 @@ class ObjectMutationService:
         self.store = store or OperationStore()
         self.provider_scope = provider_scope
 
+    def _active_registry(self, draft):
+        caps = getattr(self.backend, "capabilities", None)
+        methods = {"wizard_chart": "createWizardChart", "dashboard": "createDashboard",
+                   "ql_chart": "createQLChart", "connection": "createConnection"}
+        if caps and draft.get("object_type") in methods:
+            caps.require(methods[draft["object_type"]])
+            return caps.registry
+        return None
+
     def diff(
         self, object_type: str, object_id: str, patch: dict[str, Any] | None = None, *,
         dashboard_patch: dict[str, Any] | None = None, include_proposed: bool = False,
@@ -141,7 +152,7 @@ class ObjectMutationService:
                 raise InputContractError("dashboard_patch requires complete full saved state")
             proposed, _ = apply_dashboard_patch(current["object"], dashboard_patch)
         else:
-            proposed = semantic_merge(current["object"], format_editor_payload(patch, object_type))
+            proposed = semantic_merge(current["object"], format_editor_payload(patch, object_type, current=current["object"]))
         changes = semantic_diff(_recordable(current["object"], object_type), _recordable(proposed, object_type))
         result = {
             "ok": True,
@@ -149,6 +160,7 @@ class ObjectMutationService:
             "changes": _compact_diff(changes),
             "changed_field_count": len(changes),
             "diff_complete": len(changes) <= 50,
+            "warnings": advice(patch or dashboard_patch or {}, current=current["object"]),
         }
         if include_proposed:
             result["proposed"] = _recordable(proposed, object_type)
@@ -187,12 +199,17 @@ class ObjectMutationService:
                 continue
             try:
                 draft = drafts[index] = format_editor_payload(draft, str(draft.get("object_type")))
-                if any(key in draft for key in ("wizard", "dashboard", "recipe_id")):
-                    errors, _ = _validate_supported_draft(draft, str(draft.get("object_type")))
+                registry = self._active_registry(draft)
+                items[index]["warnings"] = advice(draft, prefix=f"drafts/{index}/", registry=registry)
+                if any(key in draft for key in ("wizard", "dashboard", "recipe_id", "connection", "ql")):
+                    errors, _ = _validate_supported_draft(
+                        draft, str(draft.get("object_type")),
+                        installation=getattr(getattr(self.backend, "config", None), "installation", "yacloud"),
+                        registry=registry)
                     if errors:
                         error = errors[0]
                         raise InputContractError(f"{error['path']}: {error['message']}")
-            except (ValueError, TypeError) as exc:
+            except (DataLensApiError, ValueError, TypeError) as exc:
                 self._failure(items[index], exc)
                 invalid = True
         if invalid:
@@ -334,7 +351,9 @@ class ObjectMutationService:
                     )
                     self._save(record)
                     continue
-                patch = format_editor_payload(change.get("patch") or {}, object_type)
+                patch = format_editor_payload(change.get("patch") or {}, object_type, current=current["object"])
+                item["warnings"] = advice(patch or change.get("dashboard_patch") or {},
+                                          current=current["object"], prefix=f"changes/{index}/")
                 if (object_type == "dashboard" and "data" in patch
                         and "data" not in current["object"]
                         and isinstance(current["object"].get("entry"), dict)
@@ -459,6 +478,8 @@ class ObjectMutationService:
         value = self.store.get(operation_id)
         if value is None:
             return {"ok": False, "status": "not_found", "operation_id": operation_id}
+        if value.get("provider_scope") and value["provider_scope"] != self.provider_scope:
+            raise DataLensSafetyError("Operation belongs to a different provider scope")
         return normalize_operation(value)
 
     def reconcile(self, operation_id: str, *, investigate_create: bool = False) -> dict[str, Any]:
@@ -868,6 +889,9 @@ class ObjectMutationService:
         return record["results"]
 
     def _save(self, record: dict[str, Any]) -> dict[str, Any]:
+        warnings = unique([w for item in record.get("results", []) for w in item.get("warnings", [])])
+        if warnings:
+            record["warnings"] = warnings
         statuses = [str(item.get("status") or "pending") for item in record.get("results", [])]
         if any(value == "uncertain" for value in statuses):
             status = "uncertain"
@@ -1174,13 +1198,6 @@ def _publish_content(snapshot: dict[str, Any]) -> dict[str, Any]:
     return content
 
 
-_CREDENTIAL_KEYS = frozenset({
-    "password", "passwd", "secret", "token", "iam_token", "access_token", "refresh_token",
-    "oauth_token", "api_key", "apikey", "private_key", "client_secret", "credentials",
-    "authorization", "cookie", "cookies", "secure_params",
-})
-
-
 def _is_redacted(value: Any) -> bool:
     return isinstance(value, dict) and value == {"$protected_value": "unverifiable"}
 
@@ -1211,7 +1228,7 @@ def default_mutation_service() -> ObjectMutationService:
     return ObjectMutationService(
         reader=ObjectReadService(api=runtime.api, sdk=runtime.sdk),
         backend=runtime.sdk,
-        provider_scope=_digest(runtime.config.runtime_identity()[:3]),
+        provider_scope=runtime.config.scope_id(),
     )
 
 

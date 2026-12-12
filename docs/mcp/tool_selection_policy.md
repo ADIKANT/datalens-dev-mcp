@@ -1,5 +1,10 @@
 # Выбор инструментов
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](../tools_en.md) or [русский справочник](../tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 `tools/list` по умолчанию содержит восемь task-level инструментов `autonomous-v2`. Выбор начинается с цели пользователя, а low-level lifecycle остаётся server-owned.
 
 ## Рекомендуемый порядок
@@ -17,3 +22,5 @@
 Произвольное удаление целого объекта недоступно. Manifest action
 `retire_legacy_objects` требует `confirm_delete=true` для совпадающего плана.
 Удаление содержимого внутри объекта остаётся update.
+
+</details>

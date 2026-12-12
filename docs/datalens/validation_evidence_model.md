@@ -1,5 +1,10 @@
 # Модель подтверждения результата
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](../tools_en.md) or [русский справочник](../tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 `dl_build_validation_evidence_report` фиксирует, что именно было проверено:
 
 - синтаксис JavaScript и статический SQL lint;
@@ -41,3 +46,5 @@ Browser evidence с контрактом `datalens.browser_capture` фиксир
 `overlap_pairs`. Для успешного evidence оба массива пусты. Наличие обрезанного
 текста или пересечения объектов блокирует visual runtime gate. Исторические
 форматы evidence не принимаются.
+
+</details>

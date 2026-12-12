@@ -446,7 +446,7 @@ def test_public_editor_one_tab_preserves_others_and_strips_secrets(install_runti
 
 @pytest.mark.parametrize("variant, supported", [("table_node", True), ("d3_node", True),
                                                ("control_node", True), ("markdown_node", False),
-                                               ("advanced-chart_node", False)])
+                                               ("advanced-chart_node", True)])
 def test_public_editor_activities_carrier_preserves_subtype_contract(install_runtime, variant, supported):
     provider = Provider(editor_state())
     provider.state["type"] = variant
@@ -803,7 +803,7 @@ def test_server_info_keeps_loaded_sdk_identity_when_disk_distribution_changes(mo
         identity.metadata, "version", lambda name: "future-installed" if name == "datalens-sdk" else "other-package"
     )
     after = dl_server_info()
-    assert before["runtime"]["sdk_version"] == "3.2.0"
+    assert before["runtime"]["sdk_version"] == "3.3.1"
     assert after["runtime"]["sdk_version"] == before["runtime"]["sdk_version"]
     assert after["installed_sdk_version"] == "future-installed"
     assert after["active_sdk_matches_installed"] is False
@@ -811,7 +811,7 @@ def test_server_info_keeps_loaded_sdk_identity_when_disk_distribution_changes(mo
 
 def test_raw_editor_create_cannot_bypass_activities_contract(install_runtime):
     provider = Provider(editor_state())
-    runtime = install_runtime(provider)
+    runtime = install_runtime(provider, "enterprise")
     snapshot = editor_state()
     snapshot["data"].pop("secrets", None)
     snapshot["data"]["activities"] = "module.exports={};"
@@ -992,6 +992,10 @@ def test_preview_refresh_uses_runtime_owner_once(monkeypatch):
     calls, refreshes = [], []
 
     def network(transport, request):
+        if request.method == "GET":
+            assert request.url.path == "/3/json/"
+            assert "authorization" not in request.headers
+            return httpx.Response(404)
         calls.append(request.headers.get("authorization"))
         if len(calls) == 1:
             return httpx.Response(401, json={"code": "UNAUTHORIZED", "message": "expired"})
@@ -1447,3 +1451,107 @@ def test_acknowledged_dataset_create_can_resolve_changed_provider_state(install_
     assert item['continuation_requires_fresh_cas'] is True
     assert resolved['write_replayed'] is False
     assert len(provider.writes) == 1
+
+
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+@pytest.mark.parametrize("location", ["folder", "workbook"])
+def test_typed_connection_uses_edition_and_exact_location(install_runtime, edition, location):
+    class NewConnection(Provider):
+        def handle(self, request):
+            if request.url.path.endswith("/createConnection"):
+                body = json.loads(request.content)
+                self.writes.append(("createConnection", body))
+                self.state.update(body)
+                self.state.pop("dir_path", None)
+                return httpx.Response(200, json={"id": "new"})
+            return super().handle(request)
+
+    provider = NewConnection({"id": "new"})
+    install_runtime(provider, installation=edition)
+    destination = {"path": "Synthetic"} if location == "folder" else {"workbook_id": "book"}
+    params = {"port": 5432, "host": "synthetic.invalid", "description": "Synthetic"}
+    if edition == "enterprise" and location == "workbook":
+        params["dir_path"] = "Synthetic"
+    draft = {"object_type": "connection", "client_ref": "db", "name": "Postgres", "connection": {"type": "postgres", "parameters": params}}
+    result = call_tool("dl_object_create", {"drafts": [draft], "destination": destination})
+    assert result["status"] == "completed", result
+    expected = {"name": "Postgres", "type": "postgres", **params,
+                **({"dir_path": "Synthetic"} if location == "folder" else destination)}
+    assert provider.writes == [("createConnection", expected)]
+    assert result["results"][0]["target"]["object_id"] == "new"
+
+
+@pytest.mark.parametrize("patch", [{"port": "wrong"}, {"future_unconfirmed": True}, {"host": 123}])
+def test_connection_update_only_accepts_supported_changes(install_runtime, patch):
+    provider = Provider({"id": "sample", "name": "Postgres", "type": "postgres", "host": "synthetic.invalid",
+                         "port": 5432, "future": {"kept": True}})
+    install_runtime(provider)
+    result = call_tool("dl_object_update", {"changes": [{"object_type": "connection", "object_id": "sample",
+                                                        "patch": patch}]})
+    assert result["status"] == "failed" and not provider.writes, result
+
+
+def test_typed_enterprise_incomplete_batch_preflight(install_runtime):
+    provider = Provider({})
+    install_runtime(provider, installation="enterprise")
+    draft = {"object_type": "connection", "client_ref": "db", "name": "Postgres",
+             "connection": {"type": "postgres", "parameters": {"port": 5432, "host": "synthetic.invalid"}}}
+    first = deepcopy(draft)
+    first["client_ref"] = "first"
+    first["connection"]["parameters"]["dir_path"] = "Synthetic"
+    result = call_tool("dl_object_create", {"drafts": [first, draft], "destination": {"workbook_id": "book"}})
+    assert result["status"] == "failed" and not provider.writes, result
+    assert "dir_path" in str(result["results"][1])
+
+
+@pytest.mark.parametrize("mode,kind,level", [("sql", "postgres", "dashsql"), ("promql", "promql", None),
+                                            ("monitoringql", "monitoring", None)])
+def test_ql_chart_builder_keeps_direct_source_and_query(install_runtime, mode, kind, level):
+    class QLProvider(Provider):
+        def handle(self, request):
+            method = request.url.path.rsplit("/", 1)[-1]
+            if method == "getConnection":
+                return httpx.Response(200, json={"id": "db", "name": "Source", "type": kind,
+                                                 "raw_sql_level": level, "data_export_forbidden": True})
+            if method == "createQLChart":
+                wire = json.loads(request.content)
+                self.writes.append((method, wire))
+                self.state.update(wire)
+            return httpx.Response(200, json=self.state)
+
+    provider = QLProvider({"entryId": "chart", "type": "ql", "name": "Series", "revId": "r1", "savedId": "r1"})
+    install_runtime(provider)
+    ql = {"visualization": "line", "language": mode, "connection_id": "db",
+          "roles": {"x": [{"name": "day", "cast": "genericdatetime"}], "y": [{"name": "n", "cast": "integer"}]}}
+    if mode == "sql":
+        ql.update(query="SELECT\n  day,\n  count(*) AS n\nFROM events\nWHERE region IN ({{region}})\nGROUP BY day",
+                  params=[{"name": "region", "type": "string", "default": "sample"}])
+    else:
+        ql.update(queries=[{"name": "A", "value": "sum(up)" if mode == "promql" else "sum({sensor='sample'})"}])
+    draft = {"client_ref": "ql", "object_type": "ql_chart", "name": "Series", "ql": ql}
+    report = call_tool("dl_editor_validate", {"drafts": [draft]})
+    assert report["ok"] and "ql_static_contract" in str(report), report
+    assert not provider.writes
+    result = call_tool("dl_object_create", {"drafts": [draft], "destination": {"workbook_id": "book"}})
+    assert result["status"] == "completed", result
+    assert [method for method, _ in provider.writes] == ["createQLChart"]
+    data = provider.writes[0][1]["data"]
+    assert data["connection"] == {"type": kind, "entryId": "db", "dataExportForbidden": True}
+    assert data["chartType"] == mode and data["extraSettings"]["legendMode"] == "hide"
+    assert all(p["settings"]["grid"] == "off" for p in data["visualization"]["placeholders"] if "grid" in p["settings"])
+    if mode == "sql":
+        assert data["queryValue"] == ql["query"] and data["params"][0]["defaultValue"] == "sample"
+    else:
+        assert data["queries"][0]["value"] == ql["queries"][0]["value"] and not data["queryValue"]
+
+
+@pytest.mark.parametrize("kind,level", [("postgres", "off"), ("mysql", "subselect"), ("promql", None),
+                                        ("postgres", None), ("monitoring", "template")])
+def test_ql_preflight_without_rights_never_dispatches_write(install_runtime, kind, level):
+    provider = Provider({"id": "db", "type": kind, "name": "Source", "raw_sql_level": level})
+    install_runtime(provider)
+    draft = {"client_ref": "chart", "object_type": "ql_chart", "name": "Chart",
+             "ql": {"connection_id": "db", "visualization": "indicator", "language": "sql",
+                    "query": "SELECT count(*) AS n FROM events", "roles": {"measures": ["n"]}}}
+    result = call_tool("dl_object_create", {"drafts": [draft], "destination": {"workbook_id": "book"}})
+    assert result["status"] == "failed" and not provider.writes and provider.reads >= 1, result

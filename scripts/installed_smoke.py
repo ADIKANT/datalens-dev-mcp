@@ -32,6 +32,8 @@ assert info['active_sdk_matches_installed'] is True
 assert info['capability_revision']
 assert len(info['build']['package_content_sha256']) == 64
 assert info['build']['commit_status'] == 'clean'
+assert info['skills_match_build'] is True
+assert info['skills_version'] == info['version']
 assert info['build']['source_commit']
 assert info['build']['sdk_pin'] == info['runtime']['sdk_version']
 print(json.dumps({"version": datalens_dev_mcp.__version__, "tools": names, 'active': info}))
@@ -40,6 +42,7 @@ print(json.dumps({"version": datalens_dev_mcp.__version__, "tools": names, 'acti
 
 def main() -> None:
     env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    env["DATALENS_PLUGIN_ROOT"] = str(Path(__file__).resolve().parents[1])
     with tempfile.TemporaryDirectory(prefix="datalens-installed-") as directory:
         probe = subprocess.run([sys.executable, "-I", "-c", PROBE], cwd=directory, env=env,
                                check=True, capture_output=True, text=True, timeout=20)

@@ -41,6 +41,8 @@ class ReadSdk(Protocol):
 class ObjectReadService:
     def __init__(self, *, api: ReadApi, sdk: ReadSdk) -> None:
         self.api = api
+        config = getattr(api, "config", None)
+        self.connection_scope = config.scope_id() if hasattr(config, "scope_id") else None
         self.sdk = sdk
 
     def object_revisions(
@@ -135,7 +137,7 @@ class ObjectReadService:
             raise ValueError(f"page_size must be between 1 and {page_limit}")
         if not 1 <= max_pages <= 1000:
             raise ValueError("max_pages must be between 1 and 1000")
-        binding = [method, base_payload, page_size]
+        binding = [method, base_payload, page_size, self.connection_scope]
         state = _inventory_state(continuation, binding)
         start_page = state.get("next_page", 0)
         objects: dict[str, dict[str, Any]] = {}
@@ -236,7 +238,20 @@ class ObjectReadService:
             raise InputContractError("branch must be saved or published")
         if revision_id is not None and (not isinstance(revision_id, str) or not revision_id):
             raise InputContractError("revision_id must be a nonempty string when supplied")
-        if object_type == "html_page":
+        caps = getattr(self.api, "capabilities", None)
+        legacy_method = {"dashboard": ("getDashboard", "dashboardId"),
+                         "wizard_chart": ("getWizardChart", "chartId")}.get(requested_type)
+        if (legacy_method and caps and caps.config.api_version == "2"
+                and caps.require(legacy_method[0]).get("legacy_format")):
+            method, key = legacy_method
+            request = {key: object_id, **({"revId": revision_id} if revision_id else {"branch": branch})}
+            caps.registry.validate(method, request)
+            raw = self.api.read(method, request)
+            caps.registry.validate(method, raw, response=True)
+            # Preserve v1 document coordinates, schemeVersion and legacy chart data.
+            # Passing this object through a v3 SDK converter would silently migrate it.
+            payload = raw.get("entry", raw)
+        elif object_type == "html_page":
             request = {"entryId": object_id, **({"revId": revision_id} if revision_id else {"branch": branch})}
             raw = self.api.read("getHtmlPage", request)
             payload = _unwrap(raw) if isinstance(raw, Mapping) else raw
@@ -245,6 +260,10 @@ class ObjectReadService:
         if not isinstance(payload, Mapping):
             raise DataLensApiError("Provider object response must be an object", remote_code="invalid_response",
                                    stage="response_validation", response_received=True, dispatch_state="dispatched")
+        if requested_type == "connection":
+            from datalens_dev_mcp.api.connections import clean_connection
+
+            payload = clean_connection(dict(payload), reading=True)
         observed_id, observed_type = object_identity(payload)
         entry = payload.get("entry") if isinstance(payload.get("entry"), Mapping) else {}
         observed_subtype = payload.get("type") or entry.get("type")
@@ -443,7 +462,7 @@ class ObjectReadService:
         _validate_view(view, fields)
         if not 1 <= page_size <= 1000 or not 1 <= max_pages <= 1000:
             raise ValueError("page_size and max_pages must be between 1 and 1000")
-        binding = [dashboard_id, branch, revision_id, reference_dashboard_id, view, fields, "from"]
+        binding = [dashboard_id, branch, revision_id, reference_dashboard_id, view, fields, "from", self.connection_scope]
         state = _continuation_state(continuation, binding)
         target = self.object_get("dashboard", dashboard_id, branch=branch, revision_id=revision_id)
         reasons = [reason for reason in state.get("reasons", []) if reason not in {

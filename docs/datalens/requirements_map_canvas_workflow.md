@@ -1,5 +1,10 @@
 # Карта требований и canvas дашборда
 
+> **Historical reference.** These workflows and names have been retired. Use the [current tools](../tools_en.md) or [русский справочник](../tools.md).
+
+<details>
+<summary>Archived design and prior examples</summary>
+
 Шаблоны из `templates/requirements/` помогают зафиксировать требования до планирования объектов.
 
 ## Dashboard Map
@@ -20,3 +25,5 @@ Canvas одного дашборда содержит цель, аудитори
 6. Выполните plan-only, save-only или полный цикл согласно пользовательскому запросу.
 
 Отсутствующие audience, business action, freshness, metric definition, fields или relations должны приводить к точному вопросу. Селекторы указывают targets и reset/default behavior. Native title и hint сохраняются.
+
+</details>

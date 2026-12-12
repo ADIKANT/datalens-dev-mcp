@@ -30,7 +30,7 @@ from datalens_dev_mcp.api.errors import (
 from datalens_dev_mcp.authoring.validation import validate_entry_name
 from datalens_dev_mcp.config import DataLensConfig
 
-SDK_VERSION = "3.2.0"
+SDK_VERSION = "3.3.1"
 
 WIZARD_VARIANTS = {
     "area",
@@ -57,6 +57,9 @@ class _ConfiguredHTTPClient(DataLensHTTPClient):
     """Use the public SDK transport and its sole retry loop with configured limits."""
 
     def __init__(self, config: DataLensConfig, **kwargs: Any) -> None:
+        kwargs.setdefault("api_version", config.api_version)
+        if config.ca_bundle and "transport" not in kwargs:
+            kwargs["transport"] = httpx.HTTPTransport(verify=config.tls_context(), retries=0)
         super().__init__(**kwargs)
         self.config = config
 
@@ -65,7 +68,7 @@ class _ConfiguredHTTPClient(DataLensHTTPClient):
 
         method = path.rsplit("/", 1)[-1]
         try:
-            readonly = OperationRegistry.load().get(method)["effect"] == "read"
+            readonly = OperationRegistry.load(self.config.installation).get(method)["readonly"]
         except KeyError:
             readonly = False
         budget = current_budget.get()
@@ -131,17 +134,23 @@ class SdkAdapter:
         *,
         client: Any | None = None,
         token_refresher: Callable[[], str] | None = None,
+        credential: Any = None,
+        capabilities: Any = None,
+        api: Any = None,
     ) -> None:
         actual = getattr(datalens_sdk, "__version__", "")
         if actual != SDK_VERSION:
             raise RuntimeError(f"datalens-sdk version mismatch: expected {SDK_VERSION}, got {actual or '<unknown>'}")
-        # SDK 3.2.0 logs raw provider message/details (including SQL or HTML).
+        # SDK 3.3.1 logs raw provider message/details (including SQL or HTML).
         # Keep failures in our sanitized tool results; do not duplicate bodies on stderr.
         logging.getLogger("datalens_sdk.http").disabled = True
         self._config = config
         self._client = client
         self._http_client: _ConfiguredHTTPClient | None = None
         self._token_refresher = token_refresher
+        self._credential = credential
+        self.capabilities = capabilities
+        self._api = api
         self._write_dispatches = 0
         self._responses = 0
         self._tracks_dispatch = False
@@ -156,6 +165,8 @@ class SdkAdapter:
             budget.sdk_targets.clear()
         self.close()
         self._config = config
+        if self._api is not None:
+            self._api.config = config
         self._client = None
 
     def _sdk_client(self) -> Any:
@@ -165,7 +176,7 @@ class SdkAdapter:
             raise RuntimeError("DataLensConfig is required for SDK operations")
         self._config.require_auth()
         if self._config.installation == "enterprise":
-            auth = datalens_sdk.AuthorizationTokenAuthProvider(token=self._config.iam_token, token_type="Bearer")
+            auth = self._credential or datalens_sdk.AuthorizationTokenAuthProvider(token=self._config.iam_token, token_type="Bearer")
             client_type = datalens_sdk.DataLensClientEnterprise
         else:
             auth = datalens_sdk.StaticYCIAMAuthProvider(org_id=self._config.org_id, token=self._config.iam_token)
@@ -181,6 +192,10 @@ class SdkAdapter:
 
     def _observe_response(self, response: httpx.Response) -> None:
         self._responses += 1
+        if self.capabilities:
+            self.capabilities.observe(response.headers)
+        if self._credential and response.status_code == 401:
+            self._credential.close()
         self._observe_rate_limit(response)
         # The SDK reads response.content itself. Consume decoded HTTPX chunks
         # under the owned limit before its parser can materialize unbounded JSON.
@@ -203,7 +218,7 @@ class SdkAdapter:
 
     @staticmethod
     def _observe_rate_limit(response: httpx.Response) -> None:
-        # SDK 3.2.0 retries 429 before translation with a backoff that ignores
+        # SDK 3.3.1 retries 429 before translation with a backoff that ignores
         # Retry-After. Surface it before that loop; do not add another retry owner.
         budget = current_budget.get()
         if budget is not None:
@@ -224,8 +239,11 @@ class SdkAdapter:
         from datalens_dev_mcp.api.schemas import OperationRegistry
 
         method = request.url.path.rsplit("/", 1)[-1]
+        if self.capabilities:
+            self.capabilities.require(method)
+            self.capabilities.admit(method)
         try:
-            readonly = OperationRegistry.load().get(method)["effect"] == "read"
+            readonly = OperationRegistry.load(self.config.installation).get(method)["readonly"]
         except KeyError:
             readonly = False
         remaining = check_dispatch(readonly=readonly)
@@ -325,7 +343,7 @@ class SdkAdapter:
                             "DataLens token refresh returned no credential",
                             method=f"get:{object_type}",
                         ) from exc
-                    if self._config is not None and self._config.iam_token != token:
+                    if not self._credential and self._config is not None and self._config.iam_token != token:
                         self.replace_config(replace(self._config, iam_token=token, credential_source="runtime_refresh"))
                     auth_refreshed = True
                     continue
@@ -365,7 +383,7 @@ class SdkAdapter:
                     token = self._token_refresher().strip()
                     if not token:
                         raise DataLensApiError("DataLens token refresh returned no credential", method="getDatasetData") from exc
-                    if self._config is not None and self._config.iam_token != token:
+                    if not self._credential and self._config is not None and self._config.iam_token != token:
                         self.replace_config(replace(self._config, iam_token=token, credential_source="runtime_refresh"))
                     auth_refreshed = True
                     continue
@@ -389,14 +407,32 @@ class SdkAdapter:
         be read; pending Dataset GUIDs come from the batch's own declared fields.
         No build/save/publish is called, and write-time freshness checks still run.
         """
-        from datalens_sdk.converter.wizard import WizardChartConverter
-
-        from datalens_dev_mcp.wizard.authoring import wizard_builder
+        from datalens_dev_mcp.wizard.authoring import prepare_wizard_create
 
         datasets: dict[str, Any] = {}
         errors: list[tuple[int, Exception]] = []
         for index, draft in enumerate(drafts):
             if index in (skip_indices or set()):
+                continue
+            if draft.get("object_type") == "ql_chart" and "ql" in draft:
+                try:
+                    self._prepare_ql(draft, _entry_location(destination))
+                except (DataLensApiError, InputContractError) as exc:
+                    errors.append((index, exc))
+                except (ValueError, TypeError, KeyError):
+                    errors.append((index, InputContractError("Invalid QL chart configuration")))
+                continue
+            if draft.get("object_type") == "connection" and "connection" in draft:
+                from datalens_dev_mcp.api.connections import prepare_connection
+
+                try:
+                    prepare_connection(draft, _draft_name(draft), _entry_location(destination),
+                                       self._registry("createConnection"),
+                                       installation=getattr(self._config, "installation", "yacloud"))
+                except (DataLensApiError, InputContractError) as exc:
+                    errors.append((index, exc))
+                except (ValueError, TypeError, KeyError):
+                    errors.append((index, InputContractError("Invalid connector configuration")))
                 continue
             specification = draft.get("wizard")
             if not isinstance(specification, dict):
@@ -416,9 +452,8 @@ class SdkAdapter:
                     if dataset_ref not in datasets:
                         datasets[dataset_ref] = self._get_domain("dataset", str(dataset_ref))
                     dataset = datasets[dataset_ref]
-                builder = wizard_builder(self._sdk_client(), dataset, specification,
-                                         name=_draft_name(draft), location=_entry_location(destination))
-                WizardChartConverter.from_domain_create(builder.to_spec()).to_payload()
+                prepare_wizard_create(self._sdk_client(), dataset, specification, name=_draft_name(draft),
+                                      location=_entry_location(destination), capabilities=self.capabilities)
             except (ValueError, TypeError, KeyError, StopIteration) as exc:
                 errors.append((index, InputContractError(f"wizard: {safe_error_text(exc)}")))
             except SdkApiError as exc:
@@ -429,6 +464,34 @@ class SdkAdapter:
                 errors.append((index, _provider_error(exc, "getDataset")))
 
         return errors
+
+    def _prepare_ql(self, draft, location):
+        from datalens_dev_mcp.authoring.ql import prepare_ql
+
+        if "snapshot" in draft:
+            raise InputContractError("Use either ql or a compatible source snapshot")
+        registry = self._registry("createQLChart")
+        connection = self._get_domain("connection", draft["ql"]["connection_id"])
+        return prepare_ql(self._sdk_client(), draft["ql"], name=_draft_name(draft), location=location,
+                          registry=registry, connection=connection)
+
+    def _direct_api(self):
+        if self._api is None:
+            from datalens_dev_mcp.api.client import DataLensApiClient
+
+            if self._config is None:
+                raise RuntimeError("DataLensConfig is required for API operations")
+            self._api = DataLensApiClient(self._config, credential=self._credential,
+                                          token_refresher=self._token_refresher, capabilities=self.capabilities)
+        return self._api
+
+    def _registry(self, method):
+        from datalens_dev_mcp.api.schemas import OperationRegistry
+
+        if self.capabilities:
+            self.capabilities.require(method)
+            return self.capabilities.registry
+        return OperationRegistry.load(getattr(self._config, "installation", "yacloud"))
 
     def prepare_create(self, draft: dict[str, Any], destination: dict[str, Any]) -> dict[str, Any] | None:
         """Freeze a workbook dashboard's exact SDK payload before dispatch.
@@ -444,7 +507,7 @@ class SdkAdapter:
         from datalens_sdk.domain.specs.raw_resource import RawCreateSpec
 
         if isinstance(draft.get("dashboard"), dict):
-            _, payload = _dashboard_create(self._sdk_client(), draft, destination)
+            _, payload = _dashboard_create(self._sdk_client(), draft, destination, registry=self._registry("createDashboard"))
         else:
             snapshot = draft.get("snapshot")
             if not isinstance(snapshot, dict):
@@ -478,6 +541,7 @@ class SdkAdapter:
         if self._config is not None:
             validate_entry_name(name, object_type, installation=self._config.installation, base_url=self._config.base_url)
         expected_readback = None
+        direct = False
         effect_started = False
         dispatch_before = self._write_dispatches
         try:
@@ -489,17 +553,15 @@ class SdkAdapter:
                 effect_started = True
                 value = builder.build()
             elif object_type == "wizard_chart" and "wizard" in draft:
-                from datalens_sdk.converter.wizard import WizardChartConverter
-
-                from datalens_dev_mcp.wizard.authoring import wizard_builder
+                from datalens_dev_mcp.wizard.authoring import prepare_wizard_create
 
                 specification = draft["wizard"]
                 if not isinstance(specification, dict):
                     raise ValueError("draft.wizard must be an object")
                 dataset = self._get_domain("dataset", str(specification["dataset_id"]))
                 client = self._sdk_client()
-                builder = wizard_builder(client, dataset, specification, name=name, location=location)
-                payload = WizardChartConverter.from_domain_create(builder.to_spec()).to_payload()
+                builder, payload = prepare_wizard_create(client, dataset, specification, name=name,
+                                                         location=location, capabilities=self.capabilities)
                 expected_readback = {"data": payload["data"]}
                 effect_started = True
                 value = builder.build()
@@ -509,7 +571,7 @@ class SdkAdapter:
                 )
                 from datalens_dev_mcp.editor.validation import TAB_FIELDS, allowed_editor_fields, validate_editor_source
 
-                allowed = allowed_editor_fields(str(draft.get("variant") or ""))
+                allowed = allowed_editor_fields(str(draft.get("variant") or ""), self._registry("createEditorChart"))
                 issues = validate_editor_source(draft["tabs"])
                 if issues:
                     raise InputContractError(f"{issues[0]['path']}: {issues[0]['message']}")
@@ -521,7 +583,7 @@ class SdkAdapter:
                     method = getattr(builder, tab, None) if tab else None
                     if not callable(method):
                         raise InputContractError(
-                            f"SDK 3.2.0 create carrier does not support {filename}; "
+                            f"SDK 3.3.1 create carrier does not support {filename}; "
                             "the documented tab is retained in the draft, no create was dispatched")
                     if not isinstance(content, str):
                         raise ValueError(f"Editor tab must contain source text: {filename}")  # noqa: TRY004
@@ -530,6 +592,25 @@ class SdkAdapter:
                 expected_readback = {"data": expected_tabs}
                 effect_started = True
                 value = builder.build()
+            elif object_type == "ql_chart" and "ql" in draft:
+                builder, wire = self._prepare_ql(draft, location)
+                expected_readback = {key: val for key, val in wire.items() if key in {"data", "annotation", "name"}}
+                effect_started = True
+                value = builder.build()
+            elif object_type == "connection" and "connection" in draft:
+                from datalens_dev_mcp.api.connections import prepare_connection
+
+                snapshot, wire = prepare_connection(draft, name, location, self._registry("createConnection"),
+                                                    installation=getattr(self._config, "installation", "yacloud"))
+                expected_readback = {key: val for key, val in wire.items() if key != "dir_path"}
+                if snapshot is None:
+                    direct = True
+                    effect_started = True
+                    value = self._direct_api().write("createConnection", wire)
+                else:
+                    builder = client.raw.create.connection(response_snapshot=snapshot, name=name, location=location)
+                    effect_started = True
+                    value = builder.build()
             elif object_type == "dataset" and isinstance(draft.get("dataset"), dict):
                 from datalens_dev_mcp.authoring.typed_graph import dataset_builder
 
@@ -537,19 +618,27 @@ class SdkAdapter:
                 connection_id = specification.get("connection_id")
                 if not isinstance(connection_id, str) or not connection_id:
                     raise ValueError("typed Dataset requires connection_id")
+                from datalens_dev_mcp.api.connections import validate_dataset_source
+
                 connection = self._get_domain("connection", connection_id)
+                validate_dataset_source(connection, specification["source"]["source_type"], self._registry("createDataset"))
                 client = self._sdk_client()
                 builder = dataset_builder(client, connection, specification, name=name, location=location)
                 expected_readback = {"name": name}
                 effect_started = True
                 value = builder.build()
             elif object_type == "dashboard" and isinstance(draft.get("dashboard"), dict):
-                builder, payload = _dashboard_create(client, draft, destination)
+                builder, payload = _dashboard_create(client, draft, destination, registry=self._registry("createDashboard"))
                 expected_readback = {"entry": {"data": payload["entry"]["data"]}}
                 effect_started = True
                 value = builder.build()
             else:
                 snapshot = draft.get("snapshot")
+                if object_type == "connection":
+                    from datalens_dev_mcp.api.connections import clean_connection
+
+                    if isinstance(snapshot, dict):
+                        snapshot = clean_connection(snapshot)
                 if not isinstance(snapshot, dict):
                     raise ValueError("draft.snapshot is required for this object type")
                 if object_type == "dashboard":
@@ -561,7 +650,8 @@ class SdkAdapter:
                     expected_readback = {key: entry[key] for key in ("data", "meta", "annotation") if key in entry}
                     expected_readback["name"] = name
                 if object_type == "editor_chart":
-                    _validate_editor_changes(_chart_entry(snapshot), {"data": {}})
+                    _validate_editor_changes(_chart_entry(snapshot), {"data": {}}, self._registry("createEditorChart"),
+                                             method="createEditorChart")
                 if object_type == "wizard_chart":
                     _validate_wizard_snapshot(_chart_entry(snapshot))
                 factory = getattr(client.raw.create, object_type)
@@ -588,12 +678,13 @@ class SdkAdapter:
                     ).to_payload()
                 effect_started = True
                 value = builder.build()
-            result = {"object_id": _result_id(value), "object": _json_object(value), "backend": "official_sdk"}
+            result = {"object_id": _result_id(value), "object": _json_object(value),
+                      "backend": "typed_http" if direct else "official_sdk"}
             if expected_readback is not None:
                 result["expected_readback"] = expected_readback
             return result
         except Exception as exc:
-            raise self._mutation_error(exc, f"create:{object_type}", effect_started=effect_started,
+            raise self._mutation_error(exc, f"create:{object_type}", effect_started=effect_started, direct=direct,
                                        dispatch_before=dispatch_before) from exc
 
     def update(self, object_type: str, object_id: str, snapshot: dict[str, Any], *, mode: str = "save") -> dict[str, Any]:
@@ -630,11 +721,9 @@ class SdkAdapter:
 
     def delete(self, object_type: str, object_id: str) -> dict[str, Any]:
         if object_type == "html_page":
-            from datalens_dev_mcp.api.client import DataLensApiClient
-
             if self._config is None:
                 raise RuntimeError("DataLensConfig is required for HTML operations")
-            return DataLensApiClient(self._config).write("deleteHtmlPage", {"entryId": object_id})
+            return self._direct_api().write("deleteHtmlPage", {"entryId": object_id})
         effect_started = False
         dispatch_before = self._write_dispatches
         try:
@@ -680,14 +769,12 @@ class SdkAdapter:
         return read_html_preview(url)
 
     def _html_update(self, object_id: str, snapshot: dict[str, Any], *, publish: bool) -> dict[str, Any]:
-        from datalens_dev_mcp.api.client import DataLensApiClient
-
         if self._config is None:
             raise RuntimeError("DataLensConfig is required for HTML operations")
         revision = _saved_revision(snapshot)
         if not revision:
             raise WritePreconditionError("HTML Page publication requires the observed saved revision")
-        api = DataLensApiClient(self._config)
+        api = self._direct_api()
         try:
             latest = api.read("getHtmlPage", {"entryId": object_id, "branch": "saved"})
         except DataLensApiError as exc:
@@ -743,10 +830,30 @@ class SdkAdapter:
                     raise WritePreconditionError("SDK target identity changed; re-read the exact target")
                 if canonical not in {"connection", "workbook"} and entry.get("branch", "saved") != "saved":
                     raise WritePreconditionError("SDK target branch changed; re-read the saved target")
+            if canonical == "connection":
+                from datalens_dev_mcp.api.connections import clean_connection, validate_connection_update
+
+                snapshot = clean_connection(snapshot, current=latest)
+                validate_connection_update(latest, snapshot, self._registry("updateConnection"))
+                latest = clean_connection(latest, reading=True)
             if canonical == "editor_chart":
-                _validate_editor_changes(snapshot, latest)
+                _validate_editor_changes(snapshot, latest, self._registry("updateEditorChart"))
             if canonical == "wizard_chart":
                 _validate_wizard_snapshot(snapshot)
+                if not publish:
+                    from datalens_dev_mcp.api.schemas import OperationRegistry
+                    from datalens_dev_mcp.wizard.native import validate_native_change
+
+                    if self.capabilities:
+                        self.capabilities.require("updateWizardChart")
+                    registry = (self.capabilities.registry if self.capabilities else
+                                OperationRegistry.load(getattr(self._config, "installation", "yacloud")))
+
+                    def load_fields(dataset_id):
+                        dataset = self._get_domain("dataset", dataset_id)
+                        return {field["guid"]: field for field in dataset.result_schema}
+
+                    validate_native_change(latest, snapshot, registry, load_fields=load_fields)
             if canonical == "dashboard":
                 _validate_dashboard_snapshot(snapshot)
             if publish and canonical in {"dashboard", "wizard_chart", "editor_chart"}:
@@ -771,11 +878,9 @@ class SdkAdapter:
                     return {"object_id": object_id, "object": _json_object(value), "backend": "official_sdk"}
                 rename_to = snapshot["name"]
             if canonical == "dataset":
-                # SDK 3.2.0 raw replacement still strips dataset.revision_id.
+                # SDK 3.3.1 raw replacement still strips dataset.revision_id.
                 # Keep one narrow full-state API v3 adapter with both revision
                 # guards; see docs/testing/sdk-v3-compatibility.md.
-                from datalens_dev_mcp.api.client import DataLensApiClient
-
                 content = snapshot.get("dataset")
                 observed = latest.get("dataset")
                 revision = content.get("revision_id") if isinstance(content, dict) else None
@@ -794,7 +899,7 @@ class SdkAdapter:
                     raise RuntimeError("DataLensConfig is required for Dataset update")
                 effect_started = True
                 direct = True
-                value = DataLensApiClient(self._config).write(
+                value = self._direct_api().write(
                     "updateDataset", {"datasetId": object_id, "data": {"dataset": deepcopy(content),
                                                                        "mode": "publish" if publish else "save"}}
                 )
@@ -865,19 +970,25 @@ def _saved_revision(snapshot: dict[str, Any]) -> str | None:
     return None
 
 
-def _dashboard_create(client: Any, draft: dict[str, Any], destination: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+def _dashboard_create(client: Any, draft: dict[str, Any], destination: dict[str, Any], *, registry=None) -> tuple[Any, dict[str, Any]]:
     from datalens_sdk.converter.dashboard import DashboardConverter
 
     from datalens_dev_mcp.authoring.typed_graph import dashboard_builder
 
-    builder = dashboard_builder(client, draft["dashboard"], name=_draft_name(draft), location=_entry_location(destination))
+    builder = dashboard_builder(client, draft["dashboard"], name=_draft_name(draft), location=_entry_location(destination),
+                                registry=registry)
     payload = getattr(builder, "response_snapshot", None)
     if payload is None:
         payload = DashboardConverter.from_domain_create(builder.to_spec()).to_payload()
+    else:
+        from datalens_sdk.domain.specs.raw_resource import RawCreateSpec
+
+        raw = RawCreateSpec(response_snapshot=payload, name=_draft_name(draft), location=_entry_location(destination))
+        payload = DashboardConverter.from_raw_create(raw).to_payload()
     return builder, payload
 
 
-def prepare_dashboard_wire(draft: dict[str, Any], destination: dict[str, Any], *, installation: str) -> bytes:
+def prepare_dashboard_wire(draft: dict[str, Any], destination: dict[str, Any], *, installation: str, registry=None) -> bytes:
     """Use the create converter and HTTPX JSON encoder, with no transport available."""
     if getattr(datalens_sdk, "__version__", "") != SDK_VERSION:
         raise InputContractError("Installed SDK differs from the supported pin")
@@ -888,7 +999,9 @@ def prepare_dashboard_wire(draft: dict[str, Any], destination: dict[str, Any], *
     client_type = datalens_sdk.DataLensClientEnterprise if installation == "enterprise" else datalens_sdk.DataLensClientYC
     # Builders and converters cannot dispatch through this sentinel.
     client = client_type(http_client=object())
-    _, payload = _dashboard_create(client, draft, destination)
+    from datalens_dev_mcp.api.schemas import OperationRegistry
+
+    _, payload = _dashboard_create(client, draft, destination, registry=registry or OperationRegistry.load(installation))
     return httpx.Request("POST", "https://example.invalid", json=payload).content
 
 
@@ -963,7 +1076,7 @@ def _provider_error(exc: Exception, method: str) -> DataLensApiError:
     if isinstance(exc, DataLensApiError):
         return exc
     if isinstance(exc, (httpx.TransportError, SdkTransportError)):
-        # SDK 3.2.0 chains the actual HTTPX transport error. Its reason/URL can
+        # SDK 3.3.1 chains the actual HTTPX transport error. Its reason/URL can
         # contain private content: retain only a known class and the RPC basename.
         cause = exc.__cause__ if isinstance(exc, SdkTransportError) else exc
         transport_codes = {
@@ -997,7 +1110,7 @@ def _provider_error(exc: Exception, method: str) -> DataLensApiError:
                                response_received=False if stage in {"transport_connect", "transport_pool"} else None)
     if isinstance(exc, SdkApiError):
         # The SDK message/details can contain SQL, data or an entire HTML body.
-        # SDK 3.2.0 chains the HTTPStatusError; context itself has no headers.
+        # SDK 3.3.1 chains the HTTPStatusError; context itself has no headers.
         # Read bounded structured diagnostics from the actual response only.
         # Messages, details and business values are never returned.
         cause = exc.__cause__
@@ -1101,7 +1214,8 @@ def _result_id(value: Any) -> str:
     return str(raw.get("id") or raw.get("entryId") or raw.get("entry_id") or "")
 
 
-def _validate_editor_changes(snapshot: dict[str, Any], latest: dict[str, Any]) -> None:
+def _validate_editor_changes(snapshot: dict[str, Any], latest: dict[str, Any], registry=None, *,
+                             method="updateEditorChart") -> None:
     """Raw SDK replacement preserves unknown state but does not validate tabs."""
     from datalens_sdk._generated import dto
     from pydantic import TypeAdapter, ValidationError
@@ -1117,9 +1231,9 @@ def _validate_editor_changes(snapshot: dict[str, Any], latest: dict[str, Any]) -
     }
     carrier = getattr(dto, carriers.get(str(snapshot.get("type")), ""), None)
     if carrier is None:
-        raise InputContractError("Unsupported Editor renderer in SDK 3.2.0 installation contract")
+        raise InputContractError("Unsupported Editor renderer in SDK 3.3.1 installation contract")
     allowed = {field.alias or name: field for name, field in carrier.model_fields.items()}
-    documented = allowed_editor_fields(str(snapshot.get("type")))
+    documented = allowed_editor_fields(str(snapshot.get("type")), registry, method=method)
     data, previous = snapshot.get("data") or {}, latest.get("data") or {}
     changed_source = {}
     for key, value in data.items():
@@ -1129,8 +1243,8 @@ def _validate_editor_changes(snapshot: dict[str, Any], latest: dict[str, Any]) -
             raise InputContractError(f"Unsupported Editor tab or UI-managed field: {key}; no public SDK setter")
         changed_source[key] = value
         try:
-            # Activities is absent from the generated DTO, but the existing raw
-            # replacement carrier preserves data verbatim (SDK transport checked).
+            # Only use the string carrier when the installation advertises
+            # activities and the pinned DTO does not declare a setter.
             TypeAdapter(allowed[key].rebuild_annotation() if key in allowed else str).validate_python(value)
         except ValidationError as exc:
             raise InputContractError(f"Editor tab {key} has an invalid value type for its SDK carrier") from exc
@@ -1154,7 +1268,7 @@ def _validate_dashboard_snapshot(snapshot: dict[str, Any], *, from_artifact: boo
 
     for _, path in manual_input_field_types(snapshot):
         raise InputContractError(
-            f"{path}: fieldType is not supported for sourceType=manual, elementType=input by SDK 3.2.0; "
+            f"{path}: fieldType is not supported for sourceType=manual, elementType=input by SDK 3.3.1; "
             'omit fieldType, e.g. source={"elementType":"input","fieldName":"rate","defaultValue":"50"}'
         )
     data = entry.get("data") or {}
@@ -1172,6 +1286,6 @@ def _validate_wizard_snapshot(snapshot: dict[str, Any]) -> None:
     data = snapshot.get("data") or {}
     if snapshot.get("version", 1) != 1 or "datasetsPartialFields" in data or "datasetsIds" in data:
         raise InputContractError(
-            "Legacy Wizard V2 artifact is incompatible with SDK 3.2.0 document V1. "
+            "Legacy Wizard V2 artifact is incompatible with SDK 3.3.1 document V1. "
             "Re-export through API v3 or rebuild with the typed Wizard recipe using exact Dataset GUIDs."
         )
