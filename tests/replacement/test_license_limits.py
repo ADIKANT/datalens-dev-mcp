@@ -40,8 +40,9 @@ def licenses(site, active=2, limit=9):
     return limits, stored
 
 
-def test_filter_inventory_validates_limits_sort_and_cursor(installation):
-    site = installation()
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_filter_inventory_validates_limits_sort_and_cursor(installation, edition):
+    site = installation(edition)
     _, stored = licenses(site)
     site.routes["assignLicenses"]({"userIds": ["first"]})
     stored["first"].update(isQuarantined=True, quarantineEndsAt="2027-01-01T00:00:00Z")

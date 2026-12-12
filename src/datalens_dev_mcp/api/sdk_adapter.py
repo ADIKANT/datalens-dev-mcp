@@ -556,8 +556,10 @@ class SdkAdapter:
                 collection = (datalens_sdk.EntryLocation.collection(str(destination["collection_id"]))
                               if destination.get("collection_id") else None)
                 builder = client.create.workbook(name=name, collection=collection)
+                expected_readback = {"title": name, "collectionId": destination.get("collection_id")}
                 if "description" in draft:
                     builder.description(draft["description"])
+                    expected_readback["description"] = draft["description"]
                 effect_started = True
                 value = builder.build()
             elif object_type == "wizard_chart" and "wizard" in draft:
@@ -631,8 +633,13 @@ class SdkAdapter:
                 connection = self._get_domain("connection", connection_id)
                 validate_dataset_source(connection, specification["source"]["source_type"], self._registry("createDataset"))
                 client = self._sdk_client()
-                builder = dataset_builder(client, connection, specification, name=name, location=location)
-                expected_readback = {"name": name}
+                from datalens_dev_mcp.dataset.creation import validated_dataset_builder
+
+                request = dataset_builder(client, connection, specification, name=name, location=location,
+                                          registry=self._registry("createDataset"))
+                builder, expected_readback = validated_dataset_builder(
+                    client, request, self._direct_api(), self._registry("validateDataset"), self._registry("createDataset"),
+                )
                 effect_started = True
                 value = builder.build()
             elif object_type == "dashboard" and isinstance(draft.get("dashboard"), dict):
@@ -695,7 +702,8 @@ class SdkAdapter:
             raise self._mutation_error(exc, f"create:{object_type}", effect_started=effect_started, direct=direct,
                                        dispatch_before=dispatch_before) from exc
 
-    def update(self, object_type: str, object_id: str, snapshot: dict[str, Any], *, mode: str = "save") -> dict[str, Any]:
+    def update(self, object_type: str, object_id: str, snapshot: dict[str, Any], *,
+               mode: str = "save", expected_connection: dict | None = None) -> dict[str, Any]:
         if mode not in {"save", "publish"} or mode == "publish" and object_type != "dataset":
             raise InputContractError("content publish is supported only for Dataset; other types publish a saved revision")
         if object_type == "report":
@@ -713,7 +721,7 @@ class SdkAdapter:
                 changed = False
                 for field in ("name", "description"):
                     if field in snapshot:
-                        getattr(builder, field)(str(snapshot[field]))
+                        getattr(builder, field)(snapshot[field])
                         changed = True
                 if not changed:
                     raise InputContractError("workbook update supports name and description")
@@ -723,7 +731,8 @@ class SdkAdapter:
             except Exception as exc:
                 raise self._mutation_error(exc, "update:workbook", effect_started=effect_started,
                                            dispatch_before=dispatch_before) from exc
-        return self._replace(object_type, object_id, snapshot, publish=mode == "publish")
+        return self._replace(object_type, object_id, snapshot, publish=mode == "publish",
+                             expected_connection=expected_connection)
 
     def publish(self, object_type: str, object_id: str, saved: dict[str, Any]) -> dict[str, Any]:
         if object_type == "report":
@@ -887,7 +896,8 @@ class SdkAdapter:
                 "provider_warnings": result.get("warnings", []),
                 "publication_semantics": "existing_revision" if publish else "new_content_revision"}
 
-    def _replace(self, object_type: str, object_id: str, snapshot: dict[str, Any], *, publish: bool) -> dict[str, Any]:
+    def _replace(self, object_type: str, object_id: str, snapshot: dict[str, Any], *, publish: bool,
+                 expected_connection: dict | None = None) -> dict[str, Any]:
         canonical = _canonical_object_type(object_type)
         if publish and canonical in {"connection", "workbook"}:
             raise ValueError(f"{canonical} has no publish branch")
@@ -918,11 +928,13 @@ class SdkAdapter:
                 if canonical not in {"connection", "workbook"} and entry.get("branch", "saved") != "saved":
                     raise WritePreconditionError("SDK target branch changed; re-read the saved target")
             if canonical == "connection":
-                from datalens_dev_mcp.api.connections import clean_connection, validate_connection_update
+                from datalens_dev_mcp.api.connections import clean_connection, connection_update_fields
 
                 snapshot = clean_connection(snapshot, current=latest)
-                validate_connection_update(latest, snapshot, self._registry("updateConnection"))
                 latest = clean_connection(latest, reading=True)
+                if expected_connection is not None and latest != expected_connection:
+                    raise WritePreconditionError("Connection settings changed. Read the full current connection.")
+                fields_to_write = connection_update_fields(latest, snapshot, self._registry("updateConnection"))
             if canonical == "editor_chart":
                 _validate_editor_changes(snapshot, latest, self._registry("updateEditorChart"))
             if canonical == "wizard_chart":
@@ -964,6 +976,11 @@ class SdkAdapter:
                     value = target.rename(snapshot["name"])
                     return {"object_id": object_id, "object": _json_object(value), "backend": "official_sdk"}
                 rename_to = snapshot["name"]
+            if canonical == "connection":
+                # SDK derives the connector from this snapshot and strips id
+                # and type. Do not copy masks or unrelated provider defaults.
+                identity = {key: latest[key] for key in ("name", "key", "type") if key in latest}
+                snapshot = {"id": object_id, **identity, **fields_to_write}
             if canonical == "dataset":
                 # SDK 3.3.1 raw replacement still strips dataset.revision_id.
                 # Keep one narrow full-state API v3 adapter with both revision
@@ -990,6 +1007,13 @@ class SdkAdapter:
                     "updateDataset", {"datasetId": object_id, "data": {"dataset": deepcopy(content),
                                                                        "mode": "publish" if publish else "save"}}
                 )
+            elif canonical == "connection" and "mode" not in fields_to_write:
+                # The public SDK patch builder accepts installed connector
+                # types not yet known to the raw-import converter. It reserves
+                # mode for publication, so connector mode uses the raw DTO.
+                builder = target.update
+                for key, new_value in fields_to_write.items():
+                    builder.set(key, new_value)
             else:
                 builder = getattr(client.raw.replace, canonical)(target=target, response_snapshot=snapshot)
             if canonical == "dataset":
@@ -1232,10 +1256,17 @@ def _json_object(value: Any) -> dict[str, Any]:
     raw = getattr(value, "raw", None)
     if isinstance(raw, dict) and raw:
         return dict(raw)
+    # A successful updateConnection may acknowledge with {}. This contains
+    # no state to compare. Do not deepcopy the SDK operations/client graph.
+    if isinstance(snapshot, dict) or isinstance(raw, dict):
+        return {}
     if is_dataclass(value):
-        result = asdict(value)
-        result.pop("_operations", None)
-        return result
+        from dataclasses import fields
+
+        return {
+            field.name: deepcopy(getattr(value, field.name))
+            for field in fields(value) if not field.name.startswith("_")
+        }
     raise DataLensApiError("SDK returned an unsupported object representation", remote_code="invalid_response",
                            stage="response_validation", response_received=True, dispatch_state="dispatched")
 

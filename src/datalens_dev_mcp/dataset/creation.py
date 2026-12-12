@@ -1,0 +1,95 @@
+"""Guard the gap between SDK validation and a typed Dataset create."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+
+from datalens_sdk.converter.dataset import DatasetConverter
+from datalens_sdk.domain.specs.raw_resource import RawCreateSpec
+
+from datalens_dev_mcp.api.errors import InputContractError
+from datalens_dev_mcp.dataset.contracts import dataset_validation_summary
+
+
+def _index(state: dict, key: str, identifier: str) -> dict:
+    rows = state.get(key)
+    if not isinstance(rows, list) or not rows:
+        raise InputContractError(f"validateDataset returned no {key}")
+    result = {}
+    for row in rows:
+        identity = row.get(identifier) if isinstance(row, dict) else None
+        if not isinstance(identity, str) or not identity or identity in result:
+            raise InputContractError(f"validateDataset returned a missing or duplicate {key}.{identifier}")
+        if row.get("valid") is False or row.get("disabled") is True:
+            raise InputContractError(f"validateDataset returned an invalid or disabled {key} component")
+        result[identity] = row
+    return result
+
+
+def _check_actions(actions: list, state: dict) -> None:
+    if dataset_validation_summary(state)["status"] == "invalid":
+        raise InputContractError("validateDataset returned component errors")
+    sources = _index(state, "sources", "id")
+    avatars = _index(state, "source_avatars", "id")
+    fields = _index(state, "result_schema", "guid")
+    if set(sources) != {op["source"]["id"] for op in actions if op["action"] == "add_source"}:
+        raise InputContractError("validateDataset changed the set of requested sources")
+    for op in actions:
+        if op["action"] == "add_source":
+            expected = op["source"]
+            actual = sources[expected["id"]]
+            if any(actual.get(key) != expected[key] for key in ("connection_id", "source_type")):
+                raise InputContractError("validateDataset changed the connection or source type")
+            params = actual.get("parameters") or {}
+            if any(params.get(k) != v for k, v in expected.get("parameters", {}).items()):
+                raise InputContractError("validateDataset changed source parameters")
+        if op["action"] == "add_source_avatar":
+            expected = op["source_avatar"]
+            if avatars.get(expected["id"], {}).get("source_id") != expected["source_id"]:
+                raise InputContractError("validateDataset lost a source avatar or changed its binding")
+        if op["action"] == "add_field":
+            expected = op["field"]
+            actual = fields.get(expected["guid"])
+            if actual is None:
+                raise InputContractError("validateDataset omitted an authored field GUID")
+            for key in (
+                "title",
+                "calc_mode",
+                "source",
+                "avatar_id",
+                "formula",
+                "cast",
+                "aggregation",
+                "default_value",
+                "parameter_type",
+            ):
+                if key in expected and expected[key] != actual.get(key):
+                    raise InputContractError(f"validateDataset changed an authored field's {key}")
+            if "type" in expected and str(actual.get("type", "")).lower() != expected["type"].lower():
+                raise InputContractError("validateDataset changed a field role")
+
+
+def validated_dataset_builder(client, builder, api, validation_registry, create_registry):
+    """Freeze the validated state and use SDK raw creation once, without a second validation round trip."""
+    spec = builder.to_spec()
+    payload = DatasetConverter.from_domain_create_validate_step(
+        sources=spec.sources,
+        relations=spec.relations,
+        existing_state=None,
+        refresh_sources=True,
+        actions=spec.actions,
+    )
+    validation_registry.validate("validateDataset", payload)
+    reply = api.read("validateDataset", payload)
+    validation_registry.validate("validateDataset", reply, response=True)
+    state = deepcopy(reply["dataset"])
+    _check_actions(payload["data"]["updates"], state)
+    state["description"] = spec.description
+    state = DatasetConverter.apply_rls2_changes(state, spec.rls2_changes)
+    # SDK requires a local source identity when importing a snapshot. Only
+    # name, location and validated content are serialized to the provider.
+    snapshot = {"id": "validated-template", "dataset": state}
+    args = {"response_snapshot": snapshot, "name": spec.name, "location": spec.location}
+    body = DatasetConverter.from_raw_create(RawCreateSpec(**args)).to_payload()
+    create_registry.validate("createDataset", body)
+    return client.raw.create.dataset(**args), {"name": spec.name, "dataset": body["dataset"]}

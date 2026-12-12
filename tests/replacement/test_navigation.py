@@ -68,8 +68,9 @@ def test_collection_and_directory_pagination_are_not_interchangeable(installatio
     assert len(site.calls) == 3
 
 
-def test_batch_preserves_order_and_does_not_infer_deletion(installation):
-    site = installation()
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_batch_preserves_order_and_does_not_infer_deletion(installation, edition):
+    site = installation(edition)
     rows = [{**site.sample("getWorkbooksByIds")[0], "workbookId": key} for key in ["b", "a"]]
     site.routes["getWorkbooksByIds"] = rows
     result = site.invoke("collections", action="workbooks", workbook_ids=["a", "b", "missing"])
@@ -79,8 +80,9 @@ def test_batch_preserves_order_and_does_not_infer_deletion(installation):
     assert not site.invoke("collections", action="workbooks", workbook_ids=["a", "b"])["ok"]
 
 
-def test_workbook_filter_binding_and_requested_order(installation):
-    site = installation()
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_workbook_filter_binding_and_requested_order(installation, edition):
+    site = installation(edition)
     sample = site.sample("getWorkbookEntries")["entries"][0]
     site.routes["getWorkbookEntries"] = {
         "entries": [
@@ -90,7 +92,7 @@ def test_workbook_filter_binding_and_requested_order(installation):
                 "entryId": entry,
                 "scope": "report",
                 "type": "",
-                "permissions": {"read": True, "edit": False},
+                "permissions": {"read": True, "edit": False, "execute": False, "admin": False},
             }
             for entry in ("z", "a")
         ],

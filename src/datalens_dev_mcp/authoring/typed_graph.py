@@ -85,7 +85,8 @@ class _DashboardCreateWithPlacement:
         ).build()
 
 
-def dataset_builder(client: Any, connection: Any, specification: Mapping[str, Any], *, name: str, location: Any) -> Any:
+def dataset_builder(client: Any, connection: Any, specification: Mapping[str, Any], *, name: str, location: Any,
+                    registry: OperationRegistry | None = None) -> Any:
     """Build one Dataset from a known connection through the installed SDK builders.
 
     This function only configures a builder. Its caller owns the single external
@@ -110,11 +111,27 @@ def dataset_builder(client: Any, connection: Any, specification: Mapping[str, An
         raise ValueError("Dataset source requires alias and source_type")
     if not isinstance(parameters, Mapping):
         raise TypeError("Dataset source parameters must be an object")
-    source = client.create.source(using=connection).raw(
-        alias=alias,
-        source_type=source_type.upper(),
-        parameters=dict(parameters),
-    )
+    source_type = source_type.upper()
+    if source_type in {"STARROCKS_TABLE", "STARROCKS_SUBSELECT"}:
+        from uuid import uuid4
+
+        from datalens_sdk import Source
+
+        from datalens_dev_mcp.api.connections import validate_dataset_source
+
+        if (not registry or not registry.metadata.get("installation_verified")
+                or connection.installation != "enterprise" or connection.type != "starrocks"):
+            raise ValueError("StarRocks requires a matching Enterprise connection and installation Swagger")
+        validate_dataset_source(connection, source_type, registry)
+        # SDK 3.3.1 has the public Source type but its builder predates these two variants.
+        source = Source(id=str(uuid4()), source_type=source_type, title=alias,
+                        connection_id=connection_id, connection_type=connection.type, parameters=dict(parameters))
+    else:
+        source = client.create.source(using=connection).raw(
+            alias=alias,
+            source_type=source_type,
+            parameters=dict(parameters),
+        )
     builder = client.create.dataset(name=name, location=location).add_source(source)
     if specification.get("description") is not None:
         builder.description(str(specification["description"]))

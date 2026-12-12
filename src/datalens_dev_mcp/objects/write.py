@@ -40,7 +40,8 @@ _EDITOR_ARTIFACT_TYPES = frozenset(
 
 class MutationBackend(Protocol):
     def create(self, draft: dict[str, Any], destination: dict[str, Any]) -> dict[str, Any]: ...
-    def update(self, object_type: str, object_id: str, snapshot: dict[str, Any]) -> dict[str, Any]: ...
+    def update(self, object_type: str, object_id: str, snapshot: dict[str, Any], *,
+               mode: str = "save", expected_connection: dict | None = None) -> dict[str, Any]: ...
     def publish(self, object_type: str, object_id: str, saved: dict[str, Any]) -> dict[str, Any]: ...
 
 
@@ -48,6 +49,18 @@ class ObjectReader(Protocol):
     def object_get(
         self, object_type: str, object_id: str, *, branch: str = "saved", revision_id: str | None = None
     ) -> dict[str, Any]: ...
+
+
+def _workbook_patch(patch: dict[str, Any]) -> dict[str, str]:
+    """Keep the public name alias while comparing the provider's title field."""
+    if not isinstance(patch, dict) or set(patch) - {"title", "name", "description"}:
+        raise InputContractError("Workbook edits support only title (or name) and description")
+    if "title" in patch and "name" in patch:
+        raise InputContractError("Use either title or name for a workbook")
+    normalized = {"title" if key == "name" else key: value for key, value in patch.items()}
+    if any(not isinstance(value, str) for value in normalized.values()) or not normalized.get("title", "x").strip():
+        raise InputContractError("Workbook title must be nonempty and description must be a string")
+    return normalized
 
 
 def semantic_merge(base: Any, patch: Any) -> Any:
@@ -164,6 +177,8 @@ class ObjectMutationService:
                 raise InputContractError("dashboard_patch requires complete full saved state")
             proposed, _ = apply_dashboard_patch(current["object"], dashboard_patch)
         else:
+            if object_type == "workbook":
+                patch = _workbook_patch(patch)
             proposed = semantic_merge(current["object"], format_editor_payload(patch, object_type, current=current["object"]))
         changes = semantic_diff(_recordable(current["object"], object_type), _recordable(proposed, object_type))
         result = {
@@ -367,6 +382,8 @@ class ObjectMutationService:
                     self._save(record)
                     continue
                 patch = format_editor_payload(change.get("patch") or {}, object_type, current=current["object"])
+                if object_type == "workbook":
+                    patch = _workbook_patch(patch)
                 item["warnings"] = advice(patch or change.get("dashboard_patch") or {},
                                           current=current["object"], prefix=f"changes/{index}/")
                 if (object_type == "dashboard" and "data" in patch
@@ -424,9 +441,16 @@ class ObjectMutationService:
                     item.pop("next_action", None)
                     self._save(record)
                     continue
+                if object_type == "workbook":
+                    # SDK update is a delta. Sending the full read can overwrite
+                    # untouched values, in particular a null description.
+                    proposed = {"name" if key == "title" else key: value for key, value in patch.items()
+                                if value != current["object"].get(key)}
                 self._begin(record, item)
-                response = (self.backend.update(object_type, object_id, proposed, mode="publish") if delivery_mode == "publish"
-                            else self.backend.update(object_type, object_id, proposed))
+                options = {"mode": "publish"} if delivery_mode == "publish" else {}
+                if object_type == "connection":
+                    options["expected_connection"] = current["object"]
+                response = self.backend.update(object_type, object_id, proposed, **options)
                 self._returned(record, item, response)
                 self._verify_readback(item, branch="published" if delivery_mode == "publish" else "saved")
             except ReceiptPersistenceError:
@@ -760,6 +784,9 @@ class ObjectMutationService:
         item["response_revision"] = revision
         item["response_revision_role"] = "precondition" if precondition else "result" if revision else "not_returned"
         item["verification_status"] = "pending"
+        if item.get("target", {}).get("object_type") == "workbook" and isinstance(value.get("operation"), dict):
+            item["workbook_operation"] = {"id": safe_diagnostic_id(value["operation"].get("id")),
+                                          "done": value["operation"].get("done") is True}
         if item.get("target", {}).get("object_type") == "connection" and value.get("operation") is not None:
             item["connection_operation"] = _recordable(value["operation"], "connection")
         self._save(record)
@@ -837,6 +864,13 @@ class ObjectMutationService:
             revision_matches = False
         item["verification_checks"] = {"full_read": _usable_full_read(readback), "identity": correct_identity,
                                        "content": content_matches, "revision": revision_matches}
+        if target["object_type"] == "workbook":
+            waiting = item.get("workbook_operation", {}).get("done") is False
+            if payload.get("status", None if waiting else "active") != "active":
+                item.update(status="uncertain", code="workbook_operation_incomplete", write_verified=False,
+                            verification_status="inconclusive",
+                            next_action="Wait for active workbook status and reconcile. Do not repeat the write.")
+                return
         if complete and correct_identity and content_matches and revision_matches:
             item.update(status="completed", code="readback_verified", observed_revision=identity.get("revision_id"))
             item["evidence"] = "published_revision_pointer" if metadata_publish else f"{allowed_branch}_readback"

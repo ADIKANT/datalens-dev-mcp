@@ -98,32 +98,30 @@ def prepare_connection(draft: dict, name: str, location, registry: OperationRegi
     return (snapshot if sdk_wire == wire else None), wire
 
 
-def validate_connection_update(latest: dict, proposed: dict, registry: OperationRegistry):
-    """Validate just the requested delta. Retained unknown fields belong to the observed object."""
-    if proposed.get("type") != latest.get("type"):
-        raise InputContractError("Connection type cannot change in an existing connector")
-    update = resolve(registry.get("updateConnection")["request_schema"], registry.schemas)
-    choices = resolve(update["properties"]["data"], registry.schemas)
+def connection_update_fields(latest: dict, proposed: dict, registry: OperationRegistry) -> dict:
+    """Send the requested delta plus only fields required by the active connector."""
     kind = latest.get("type")
-    ref = choices.get("discriminator", {}).get("mapping", {}).get(kind)
-    if not ref:
-        # Cloud describes alternatives with anyOf; their component names identify the connector.
-        ref = next((item["$ref"] for item in choices.get("anyOf", [])
-                    if item.get("$ref") == f"#/components/schemas/{kind}2"), None)
-    if not ref:
-        raise InputContractError("Cannot determine the connector update contract for this installation")
-    contract = resolve({"$ref": ref}, registry.schemas)
+    if proposed.get("type") != kind:
+        raise InputContractError("Connection type cannot change in an existing connector")
+    if kind not in registry.schemas.get("ConnectionCreate", {}).get("discriminator", {}).get("mapping", {}):
+        raise InputContractError("The selected installation does not confirm the connector type")
+    contract = registry.connection_update_schema(kind)
     changed = {key: value for key, value in proposed.items() if key != "name"
-               and (key not in latest or value != latest[key])}
-    for key, value in changed.items():
+               and (key not in latest or value != latest[key] or type(latest[key]) is not type(value))}
+    if not changed:
+        return {}
+    reserved = {"id", "key", "workbook_id", "collection_id", "dir_path", "created_at", "updated_at", "meta"}
+    for key in changed:
         prop = contract["properties"].get(key)
-        if not prop or prop.get("readOnly") or key in {"id", "key", "workbook_id", "collection_id", "dir_path",
-                                                       "created_at", "updated_at", "meta"}:
+        if prop is None or prop.get("readOnly") or key in reserved:
             raise InputContractError(f"connection/{key}: unsupported update field")
-        validator = ProviderValidator({"components": {"schemas": registry.schemas}, "allOf": [prop]})
-        error = next(validator.iter_errors(value), None)
-        if error:
-            raise InputContractError(f"connection/{key}: {error.validator}")
+    for key in contract.get("required", []):
+        if key not in changed:
+            if key in reserved or key.lower() in CREDENTIAL_KEYS or key not in latest:
+                raise InputContractError(f"connection/{key}: required for this connector update")
+            changed[key] = latest[key]
+    registry.validate("updateConnection", {"connectionId": latest["id"], "data": changed}, connector_type=kind)
+    return changed
 
 
 # Dataset source discriminators differ from connection discriminators. Intersect
@@ -166,7 +164,7 @@ def validate_dataset_source(connection, source_type: str, registry: OperationReg
     if kind in QL_ONLY:
         raise InputContractError("Monium and Prometheus require a QL chart, not a Dataset")
     features = connector_features(kind, registry)
-    if features.get("sources") and source_type.upper() not in features["sources"]:
+    if not isinstance(source_type, str) or source_type.upper() not in features.get("sources", ()):
         raise InputContractError("The dataset source type is unavailable for this connector")
     if source_type.upper().endswith("_SUBSELECT") and getattr(connection, "raw", {}).get("raw_sql_level") == "off":
         raise InputContractError("connection.raw_sql_level disables subqueries")

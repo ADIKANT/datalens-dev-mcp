@@ -132,14 +132,38 @@ def test_dashboard_builder_rejects_external_selector_without_registered_defaults
         )
 
 
+def _dataset_validation(payload):
+    # Provider applies the requested actions before SDK builds the create body.
+    data = deepcopy(payload["data"]["dataset"])
+    for op in payload["data"]["updates"]:
+        if op["action"] == "add_source":
+            data["sources"].append({**op["source"], "valid": True})
+        if op["action"] == "add_source_avatar":
+            data["source_avatars"].append({**op["source_avatar"], "managed_by": "user", "valid": True})
+        if op["action"] == "add_field":
+            field = op["field"]
+            data["result_schema"].append(
+                {
+                    **field,
+                    "type": field["type"].upper(),
+                    "data_type": field.get("cast", "integer"),
+                    "valid": True,
+                }
+            )
+    return {"dataset": data}
+
+
 def test_sdk_adapter_typed_dataset_and_dashboard_create_call_build_once() -> None:
     built: list[str] = []
     with DataLensClientYC(auth=None) as official:
 
-        def dataset_factory(**kwargs):
-            builder = official.create.dataset(**kwargs)
-            builder.build = lambda: built.append("dataset") or {"id": "dataset-id"}
-            return builder
+        def raw_dataset_factory(**kwargs):
+            assert kwargs["response_snapshot"]["dataset"]["result_schema"][-1]["guid"] == "order_count"
+            return SimpleNamespace(build=lambda: built.append("dataset") or {"id": "dataset-id"})
+
+        def validate(method, payload):
+            assert method == "validateDataset"
+            return _dataset_validation(payload)
 
         def dashboard_factory(**kwargs):
             return official.create.dashboard(**kwargs)
@@ -154,12 +178,12 @@ def test_sdk_adapter_typed_dataset_and_dashboard_create_call_build_once() -> Non
             get=SimpleNamespace(connection=lambda **_: connection),
             create=SimpleNamespace(
                 source=official.create.source,
-                dataset=dataset_factory,
+                dataset=official.create.dataset,
                 dashboard=dashboard_factory,
             ),
-            raw=SimpleNamespace(create=SimpleNamespace(dashboard=raw_dashboard_factory)),
+            raw=SimpleNamespace(create=SimpleNamespace(dashboard=raw_dashboard_factory, dataset=raw_dataset_factory)),
         )
-        adapter = SdkAdapter(client=client)
+        adapter = SdkAdapter(client=client, api=SimpleNamespace(read=validate))
         dataset = adapter.create(
             {"object_type": "dataset", "name": "Synthetic dataset", "dataset": DATASET_SPEC},
             {"workbook_id": "workbook"},

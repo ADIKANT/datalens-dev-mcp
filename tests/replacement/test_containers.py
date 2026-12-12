@@ -235,8 +235,9 @@ def test_sdk_singleton_lifecycle(installation, edition, kind):
     ]
 
 
-def test_bulk_collections_and_exact_descendants(installation):
-    site = installation()
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_bulk_collections_and_exact_descendants(installation, edition):
+    site = installation(edition)
     collections, _, _ = structure(site)
     for k in ("c", "d"):
         collections[k] = collection(site, k)
@@ -263,8 +264,9 @@ def test_bulk_collections_and_exact_descendants(installation):
     assert sorted(collections) == ["a", "z"]
 
 
-def test_folder_lifecycle(installation):
-    site = installation()
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_folder_lifecycle(installation, edition):
+    site = installation(edition)
     sites = {}
     sample = site.sample("listDirectory")["entries"][0]
     folder = dict(
@@ -293,11 +295,12 @@ def test_folder_lifecycle(installation):
         sites.clear()
         return {}
 
-    site.routes["getTenantDetails"] = {
-        **site.sample("getTenantDetails"),
-        "orgId": site.config.org_id,
-        "foldersEnabled": True,
-    }
+    if edition == "yacloud":
+        site.routes["getTenantDetails"] = {
+            **site.sample("getTenantDetails"),
+            "orgId": site.config.org_id,
+            "foldersEnabled": True,
+        }
     site.routes.update(
         createFolder=create,
         deleteFolder=delete,

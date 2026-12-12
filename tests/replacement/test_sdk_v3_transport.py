@@ -1300,7 +1300,14 @@ def test_connection_preserves_observed_access_without_sdk_defaults(install_runti
         result = update("connection", "synthetic-connection", {"description": "after"})
     assert result["status"] == "completed", result
     assert len(provider.writes) == 1
-    payload = provider.writes[0][1] if create else provider.writes[0][1]["data"]
+    if create:
+        payload = provider.writes[0][1]
+    else:
+        # Test what is preserved on the provider. A narrow patch must not
+        # resubmit read-only, unsupported or independently managed fields.
+        required = {"host": "synthetic.invalid", "port": 8443} if installation == "enterprise" else {}
+        assert provider.writes[0][1]["data"] == {"description": "after", **required}
+        payload = provider.state
     assert ("ai_access_level" in payload) == (access != "absent")
     if access != "absent":
         assert payload["ai_access_level"] == access
