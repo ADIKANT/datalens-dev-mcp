@@ -50,3 +50,12 @@ Ordinary DataLens work uses this plugin's typed `dl_*` tools, current project de
 An explicit independent Python SDK scripting request is separate: inspect its selected interpreter, package version and environment, then consult that installed version's docs. Do not bootstrap, install or upgrade dependencies in a dashboard project for a metadata read. For SDK 3.0.0, `agent_skill_paths()` exists and returns skill directories; verify that callable in the actual installed package before using it on another version. Read only the relevant returned reference as technical documentation. Package preflight/bootstrap scripts may write files or install dependencies; reading documentation is not authorization to run them.
 
 The version-bound API/builders reference is SDK tag `v3.0.0`, not the wrapper's stale 0.x description. Check active SDK/API compatibility during migration or a relevant diagnosis, not on every tool call. This guidance imports neither the upstream blanket script route nor its Browser and business-metric exclusions: this plugin retains BI-semantic checks and read-only rendered verification requested by the task.
+
+## Selecting an older Public API
+
+Use `dl_server_info` and `dl_capabilities(refresh=true)` on the selected installation. Only run v2 when the versioned Swagger or matching export verifies that method. Keep the numeric API, product version, SDK version and visual profile version separate. Review the method's `adapter_note` before editing. Read and write generations must match.
+
+- DashboardV1 requires scheme 8 and the original 36-column layout. Use native IDs for targeted changes. Preserve unrelated fields and require the observed saved revision.
+- Wizard uses a reviewed version-15 document. New charts require real field GUIDs. Retain existing layers, parameter bindings and filters. Updates support description and selected display settings. Report unavailable settings without silently converting technology.
+- A metadata-only HTML page cannot authorize a content replacement. Verify the saved revision before publishing and report limitations of readback.
+- `unverified_source_type` on a dataset means a source is outside the reviewed union. Its metadata can be inspected. Exclude this object from replacement and restore until the source contract is verified. Future menu options alone do not prove support for a connector.

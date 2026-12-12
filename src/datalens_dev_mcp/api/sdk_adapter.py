@@ -5,6 +5,7 @@ import json
 import logging
 import re
 from collections.abc import Callable
+from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import asdict, is_dataclass, replace
 from datetime import UTC, datetime
@@ -26,6 +27,14 @@ from datalens_dev_mcp.api.errors import (
     WritePreconditionError,
     response_diagnostics,
     safe_error_text,
+)
+from datalens_dev_mcp.api.legacy_documents import (
+    PreparedDashboard,
+    create_legacy,
+    dashboard_payload,
+    legacy_write_registry,
+    remove_legacy,
+    save_legacy,
 )
 from datalens_dev_mcp.authoring.validation import validate_entry_name
 from datalens_dev_mcp.config import DataLensConfig
@@ -53,24 +62,47 @@ WIZARD_VARIANTS = {
 }
 
 
+# The SDK drops the connector discriminator from the final wire patch. Only
+# the just-read target can supply it, and only during that exact update.
+_active_connector: ContextVar[tuple[str, str] | None] = ContextVar("active_datalens_connector", default=None)
+
+
 class _ConfiguredHTTPClient(DataLensHTTPClient):
     """Use the public SDK transport and its sole retry loop with configured limits."""
 
-    def __init__(self, config: DataLensConfig, **kwargs: Any) -> None:
+    def __init__(self, config: DataLensConfig, *, capabilities=None, **kwargs: Any) -> None:
         kwargs.setdefault("api_version", config.api_version)
         if config.ca_bundle and "transport" not in kwargs:
             kwargs["transport"] = httpx.HTTPTransport(verify=config.tls_context(), retries=0)
         super().__init__(**kwargs)
         self.config = config
+        self.capabilities = capabilities
 
     def post_json(self, path, body, *, retry_policy=DEFAULT_RETRY_POLICY, accept_response=None):
         from datalens_dev_mcp.api.schemas import OperationRegistry
 
         method = path.rsplit("/", 1)[-1]
-        try:
-            readonly = OperationRegistry.load(self.config.installation).get(method)["readonly"]
-        except KeyError:
-            readonly = False
+        registry = None
+        if self.capabilities:
+            operation = self.capabilities.require(method)
+            registry = self.capabilities.registry
+            readonly = operation["readonly"]
+            if method == "getWorkbook":
+                # Permissions are required by the response schema, but returned
+                # only when explicitly requested. They are never synthesized.
+                body = {**body, "includePermissionsInfo": True}
+            connector = None
+            if method == "updateConnection":
+                binding = _active_connector.get()
+                if not binding or body.get("connectionId") != binding[0]:
+                    raise InputContractError("Connector update target differs from the verified connection")
+                connector = binding[1]
+            registry.validate(method, dict(body), connector_type=connector)
+        else:
+            try:
+                readonly = OperationRegistry.load(self.config.installation, self.config.api_version).get(method)["readonly"]
+            except KeyError:
+                readonly = False
         budget = current_budget.get()
         seconds = budget.check() if budget else self.config.read_budget_sec
         policy = replace(retry_policy, total_timeout=seconds,
@@ -78,7 +110,16 @@ class _ConfiguredHTTPClient(DataLensHTTPClient):
                          connect_timeout=self.config.request_timeout_sec,
                          max_attempts=self.config.read_retries + 1 if readonly else 1)
         try:
-            return super().post_json(path, body, retry_policy=policy, accept_response=accept_response)
+            result = super().post_json(path, body, retry_policy=policy, accept_response=accept_response)
+            if registry:
+                try:
+                    registry.validate_response(method, result)
+                except DataLensApiError as exc:
+                    if readonly:
+                        raise
+                    raise UncertainWriteError("SDK received an invalid write acknowledgment. Reconcile before retrying.",
+                                              method=method, response_received=True, stage="response_validation") from exc
+            return result
         except (SdkTransportError, SdkApiError) as exc:
             exc._datalens_request_diagnostics = _request_diagnostics(body)
             # Classify at this RPC, not the outer SDK operation: a subsequent
@@ -182,7 +223,7 @@ class SdkAdapter:
             auth = datalens_sdk.StaticYCIAMAuthProvider(org_id=self._config.org_id, token=self._config.iam_token)
             client_type = datalens_sdk.DataLensClientYC
         self._http_client = _ConfiguredHTTPClient(
-            self._config, installation=self._config.installation, sdk_version=SDK_VERSION,
+            self._config, installation=self._config.installation, sdk_version=SDK_VERSION, capabilities=self.capabilities,
             auth=_ProviderAuth(auth), base_url=self._config.base_url,
             event_hooks={"request": [self._observe_dispatch], "response": [self._observe_response]},
         )
@@ -243,7 +284,7 @@ class SdkAdapter:
             self.capabilities.require(method)
             self.capabilities.admit(method)
         try:
-            readonly = OperationRegistry.load(self.config.installation).get(method)["readonly"]
+            readonly = OperationRegistry.load(self.config.installation, self.config.api_version).get(method)["readonly"]
         except KeyError:
             readonly = False
         remaining = check_dispatch(readonly=readonly)
@@ -414,6 +455,13 @@ class SdkAdapter:
         for index, draft in enumerate(drafts):
             if index in (skip_indices or set()):
                 continue
+            try:
+                kind = draft.get("object_type")
+                if legacy_write_registry(self, kind, creating=True) and "snapshot" in draft:
+                    raise InputContractError("Legacy creation requires a typed draft. Raw artifacts cannot be converted safely")
+            except (DataLensApiError, InputContractError) as exc:
+                errors.append((index, exc))
+                continue
             if draft.get("object_type") == "ql_chart" and "ql" in draft:
                 try:
                     self._prepare_ql(draft, _entry_location(destination))
@@ -507,6 +555,9 @@ class SdkAdapter:
         from datalens_sdk.converter.dashboard import DashboardConverter
         from datalens_sdk.domain.specs.raw_resource import RawCreateSpec
 
+        legacy = legacy_write_registry(self, "dashboard", creating=True)
+        if legacy and not isinstance(draft.get("dashboard"), dict):
+            raise InputContractError("Legacy dashboard creation requires a typed draft")
         if isinstance(draft.get("dashboard"), dict):
             _, payload = _dashboard_create(self._sdk_client(), draft, destination, registry=self._registry("createDashboard"))
         else:
@@ -523,10 +574,13 @@ class SdkAdapter:
         entry["meta"] = {**(entry.get("meta") or {}), "datalens_dev_mcp_create_id": marker}
         expected = {"entry": {key: deepcopy(entry[key]) for key in ("data", "meta", "annotation") if key in entry},
                     "name": _draft_name(draft)}
-        entry["entryId"] = "typed-dashboard-template"
-        entry["version"] = 2
         prepared = {key: deepcopy(value) for key, value in draft.items() if key != "dashboard"}
-        prepared["snapshot"] = {"entry": entry}
+        if legacy:
+            prepared["_prepared"] = PreparedDashboard({"entry": entry})
+        else:
+            entry["entryId"] = "typed-dashboard-template"
+            entry["version"] = 2
+            prepared["snapshot"] = {"entry": entry}
         return {"draft": prepared, "expected_readback": expected,
                 "recovery": {"kind": "dashboard_meta_v1", "marker": marker,
                              "workbook_id": destination["workbook_id"]}}
@@ -546,6 +600,25 @@ class SdkAdapter:
         name = _draft_name(draft)
         if self._config is not None:
             validate_entry_name(name, object_type, installation=self._config.installation, base_url=self._config.base_url)
+        legacy = legacy_write_registry(self, object_type, creating=True)
+        if legacy:
+            if object_type == "dashboard":
+                if isinstance(draft.get("_prepared"), PreparedDashboard):
+                    wire = draft["_prepared"].wire
+                elif isinstance(draft.get("dashboard"), dict):
+                    _, wire = _dashboard_create(self._sdk_client(), draft, destination, registry=legacy)
+                else:
+                    raise InputContractError("Legacy dashboard creation requires a typed draft")
+            else:
+                from datalens_dev_mcp.wizard.authoring import prepare_wizard_create
+
+                specification = draft.get("wizard")
+                if not isinstance(specification, dict):
+                    raise InputContractError("Legacy Wizard creation requires a typed draft")
+                dataset = self._get_domain("dataset", str(specification["dataset_id"]))
+                _, wire = prepare_wizard_create(self._sdk_client(), dataset, specification, name=name,
+                                                 location=location, registry=legacy)
+            return create_legacy(self._direct_api(), legacy, object_type, wire)
         expected_readback = None
         direct = False
         effect_started = False
@@ -745,6 +818,9 @@ class SdkAdapter:
         return self._replace(object_type, object_id, snapshot, publish=True)
 
     def delete(self, object_type: str, object_id: str) -> dict[str, Any]:
+        legacy = legacy_write_registry(self, object_type, deleting=True)
+        if legacy:
+            return remove_legacy(self._direct_api(), legacy, object_type, object_id)
         if object_type == "datalens_skill":
             return self._direct_api().write("deleteSkill", {"entryId": object_id})
         if object_type == "report":
@@ -840,6 +916,10 @@ class SdkAdapter:
                      lang: str | None = None, theme: str | None = None) -> str:
         from datalens_dev_mcp.api.private import secure_delivery_url
 
+        if self.capabilities:
+            self.capabilities.require("getHtmlPagePreviewUrl")
+        elif self._config and self._config.api_version == "2":
+            raise InputContractError("HTML preview URLs are unavailable in the archived v2 contract")
         try:
             options = {"rev_id": revision_id, "branch": branch, "lang": lang, "theme": theme}
             url = self._sdk_client().get.html_page_preview_url(
@@ -898,6 +978,9 @@ class SdkAdapter:
     def _replace(self, object_type: str, object_id: str, snapshot: dict[str, Any], *, publish: bool,
                  expected_connection: dict | None = None) -> dict[str, Any]:
         canonical = _canonical_object_type(object_type)
+        legacy = legacy_write_registry(self, canonical)
+        if legacy:
+            return save_legacy(self._direct_api(), legacy, canonical, object_id, snapshot, publish=publish)
         if publish and canonical in {"connection", "workbook"}:
             raise ValueError(f"{canonical} has no publish branch")
         effect_started = False
@@ -981,6 +1064,10 @@ class SdkAdapter:
                 identity = {key: latest[key] for key in ("name", "key", "type") if key in latest}
                 snapshot = {"id": object_id, **identity, **fields_to_write}
             if canonical == "dataset":
+                from datalens_dev_mcp.dataset.observed import source_warnings
+
+                if self.capabilities and source_warnings(latest, self.capabilities.registry.schemas):
+                    raise WritePreconditionError("Dataset replacement would overwrite an unverified source type")
                 # SDK 3.3.1 raw replacement still strips dataset.revision_id.
                 # Keep one narrow full-state API v3 adapter with both revision
                 # guards; see docs/testing/sdk-v3-compatibility.md.
@@ -1024,6 +1111,13 @@ class SdkAdapter:
                 builder = builder.mode("publish" if publish else "save")
                 effect_started = True
                 value = builder.execute()
+            elif canonical == "connection":
+                token = _active_connector.set((object_id, latest["type"]))
+                try:
+                    effect_started = True
+                    value = builder.execute()
+                finally:
+                    _active_connector.reset(token)
             else:
                 effect_started = True
                 value = builder.execute()
@@ -1095,6 +1189,8 @@ def _dashboard_create(client: Any, draft: dict[str, Any], destination: dict[str,
 
         raw = RawCreateSpec(response_snapshot=payload, name=_draft_name(draft), location=_entry_location(destination))
         payload = DashboardConverter.from_raw_create(raw).to_payload()
+    if registry and registry.get("createDashboard").get("legacy_format"):
+        return None, dashboard_payload(payload, registry)
     return builder, payload
 
 

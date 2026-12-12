@@ -41,6 +41,8 @@ def report_site(installation, edition="yacloud", **config):
         collectionId=None,
         key="Summary",
     )
+    if site.config.api_version == "2":
+        doc["data"]["version"] = 1
     doc["data"]["slideGroups"][0]["items"][0]["data"]["future"] = {"value": 0}
 
     def read(body):
@@ -244,6 +246,8 @@ def test_v2_report_translates_legacy_version_only_on_confirmed_api(installation,
     assert created["ok"], created
     assert site.calls[0][1]["data"]["version"] == 1
     assert "version" not in draft["report"]["data"]
+    result = site.invoke("object_get", object_type="report", object_id="report", branch="saved")
+    assert result["ok"] and result["object"]["data"]["version"] == 1, result
     edit = {"group_id": "slide", "item_id": "t", "data": {"text": "Updated"}}
     result = site.invoke(
         "object_update",

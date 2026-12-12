@@ -601,7 +601,12 @@ def _validate_wizard(draft: Mapping[str, Any], *, installation: str = "yacloud",
                 from datalens_dev_mcp.api.schemas import OperationRegistry
 
                 registry = registry or OperationRegistry.load(installation or "yacloud")
-                apply_native(compiled, registry, {"type": WIRE_TYPES.get(visualization, visualization)})
+                if registry.get("createWizardChart").get("legacy_format"):
+                    from datalens_dev_mcp.wizard.legacy import validate_legacy_settings
+
+                    validate_legacy_settings(specification)
+                else:
+                    apply_native(compiled, registry, {"type": WIRE_TYPES.get(visualization, visualization)})
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             code = "native_feature_unavailable" if "native_feature_unavailable" in str(exc) else "wizard_compilation_invalid"
             errors.append(_error(code, "wizard", str(exc)))

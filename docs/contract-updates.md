@@ -35,7 +35,7 @@ python scripts/sync_contracts.py --edition enterprise --spec "$SDK_ENTERPRISE" -
 
 Define the effect, completion and exact typed owner in `api/policy.py`. Update request and response validation, the owning SDK adapter or narrow HTTP path, capability gates, object preservation, diagnostics and scoped recovery. Compare the latest stable SDK against the pinned one. Add positive and negative tests through the public domain tool. No route is enabled merely by downloading a Swagger document. Never accept a caller-selected RPC name, arbitrary header map or unrestricted request body.
 
-The release suite runs `python -m pytest tests/replacement -q --verify-domain-coverage`. The gate observes successful calls from each assigned public tool to a synthetic provider. Both directions must pass validation for that edition. Each new route needs an exercise through its actual owner. Background reads from another owner do not count. Keep the complete gate separate from fast focused tests.
+The release suite runs `python -m pytest tests/replacement -q --verify-domain-coverage`. The gate observes successful calls from each assigned public tool to a synthetic provider. Both directions must pass validation for that edition and API version. Each new route needs an exercise through its actual owner. Background reads from another owner do not count. Keep the complete gate separate from fast focused tests.
 
 Compare distinct local references in `oneOf` and `anyOf` by identity. Inserting a new alternative should leave existing variants accessible. Confirm the discriminator mapping and retain explicit exclusions. Review any replacement, duplicate, removed reference, header change or changed constraint before extending support.
 
@@ -61,3 +61,27 @@ Repeat the preparation commands with `--evidence "$DATALENS_CONTRACT_EVIDENCE_DI
 | December 12 | 179 | 677 | Asynchronous SQL, revisions, Wizard, license types, Trino deletion |
 
 The net change is 47 additions and six removals. The 20 OpenAPI-only Cloud routes span SQL, Airflow, entry states, shared entries, DataLens Skills and Spark. Include these when comparing the Markdown index.
+
+## Reproduce the Public API v2 Wizard defaults
+
+The current runtime uses SDK 3.3.1. The v2 OpenAPI leaves parts of Wizard data open. The [historical converter](https://github.com/datalens-tech/datalens-sdk/tree/v0.9.0) provides an offline reference for synthetic inputs. In a disposable development checkout with the test and development dependencies installed, isolate the reference wheel from the runtime and rebuild only the normalized defaults and request fingerprints.
+
+```bash
+set -e
+LEGACY_DIR="$(mktemp -d)"
+python -m pip download --no-deps --only-binary=:all: -d "$LEGACY_DIR" datalens-sdk==0.9.0
+python - "$LEGACY_DIR" <<'PY'
+from hashlib import sha256
+from pathlib import Path
+from sys import argv
+wheel, = Path(argv[1]).glob("*.whl")
+if sha256(wheel.read_bytes()).hexdigest() != "3f4549a0f58e2781440ab362010079721ae0b73020d9707c3da806524ec87936":
+    raise SystemExit("Verify the historical wheel before importing it")
+PY
+python -m pip install --no-deps --target "$LEGACY_DIR" "$LEGACY_DIR"/*.whl
+PYTHONPATH="$LEGACY_DIR:src" python scripts/build_legacy_contracts.py
+git diff --exit-code -- src/datalens_dev_mcp/schemas/wizard-v2-templates.json
+python -m pytest tests/replacement/test_legacy_wizard.py tests/replacement/test_legacy_authoring.py -q
+```
+
+Verify the fingerprints with the current SDK in the final step. Never install the reference SDK as a runtime dependency. The public-tool gate covers 307 v3 and 183 v2 edition contracts. A response tolerated only by an explicit read adapter does not count as a strict schema pass.

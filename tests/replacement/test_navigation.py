@@ -2,6 +2,7 @@ import pytest
 
 
 @pytest.mark.parametrize("edition", ["enterprise", "yacloud"])
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_search_uses_closed_fields_and_opaque_tokens(installation, edition):
     site = installation(edition)
     site.routes["getEntries"] = {"entries": [], "nextPageToken": "next"}
@@ -16,6 +17,12 @@ def test_search_uses_closed_fields_and_opaque_tokens(installation, edition):
         "page_size": 5,
         "include_links": True,
     }
+    singleton = edition == "enterprise" and site.config.api_version == "2"
+    if singleton:
+        assert not site.invoke("navigation", **args)["ok"]
+        args["scopes"] = ["widget"]
+        assert not site.invoke("navigation", **{**args, "type": ["a", "b"]})["ok"]
+        assert not site.calls
     result = site.invoke("navigation", **args)
     assert result["ok"] and not result["complete"] and result["next_page_token"] == "next", result
     assert site.calls[0] == (
@@ -23,8 +30,8 @@ def test_search_uses_closed_fields_and_opaque_tokens(installation, edition):
         {
             "filters": {"name": "Sample"},
             "ids": ["a"],
-            "type": ["table_node"],
-            "scopes": ["report", "widget"],
+            "type": "table_node" if singleton else ["table_node"],
+            **({"scope": "widget"} if singleton else {"scopes": ["report", "widget"]}),
             "createdBy": ["author"],
             "includeLinks": True,
             "orderBy": {"field": "name", "direction": "asc"},
@@ -69,6 +76,7 @@ def test_collection_and_directory_pagination_are_not_interchangeable(installatio
 
 
 @pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_batch_preserves_order_and_does_not_infer_deletion(installation, edition):
     site = installation(edition)
     rows = [{**site.sample("getWorkbooksByIds")[0], "workbookId": key} for key in ["b", "a"]]
@@ -81,6 +89,7 @@ def test_batch_preserves_order_and_does_not_infer_deletion(installation, edition
 
 
 @pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_workbook_filter_binding_and_requested_order(installation, edition):
     site = installation(edition)
     sample = site.sample("getWorkbookEntries")["entries"][0]
@@ -108,6 +117,10 @@ def test_workbook_filter_binding_and_requested_order(installation, edition):
         "order_direction": "desc",
         "include_permissions": True,
     }
+    if site.config.api_version == "2" and edition == "enterprise":
+        assert not site.invoke("workbook_entries", **args)["ok"]
+        assert not site.calls
+        args["order_field"] = "name"
     result = site.invoke("workbook_entries", **args)
     assert result["ok"], result
     assert [x["id"] for x in result["objects"]] == ["z", "a"]
@@ -119,7 +132,7 @@ def test_workbook_filter_binding_and_requested_order(installation, edition):
         "pageSize": 2,
         "page": 0,
         "includePermissionsInfo": True,
-        "orderBy": {"field": "scope", "direction": "desc"},
+        "orderBy": {"field": args["order_field"], "direction": "desc"},
     }
     assert not site.invoke("workbook_entries", continuation=result["continuation"], name="other", **args)["ok"]
     site.routes["getWorkbooksList"] = {"workbooks": []}

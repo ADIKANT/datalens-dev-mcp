@@ -88,6 +88,7 @@ def apply(site, plan, **override):
 
 
 @pytest.mark.parametrize("edition", ["enterprise", "yacloud"])
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_scoped_batch_move_and_delete_with_preservation(installation, edition):
     site = installation(edition)
     _, books, _ = structure(site)
@@ -183,6 +184,7 @@ def test_failure_after_acceptance_keeps_ack_and_no_new_write(installation):
 
 @pytest.mark.parametrize("edition", ["enterprise", "yacloud"])
 @pytest.mark.parametrize("kind", ["collection", "workbook"])
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_sdk_singleton_lifecycle(installation, edition, kind):
     site = installation(edition)
     collections, books, entries = structure(site)
@@ -236,6 +238,7 @@ def test_sdk_singleton_lifecycle(installation, edition, kind):
 
 
 @pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_bulk_collections_and_exact_descendants(installation, edition):
     site = installation(edition)
     collections, _, _ = structure(site)
@@ -265,6 +268,7 @@ def test_bulk_collections_and_exact_descendants(installation, edition):
 
 
 @pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_folder_lifecycle(installation, edition):
     site = installation(edition)
     sites = {}
@@ -295,7 +299,7 @@ def test_folder_lifecycle(installation, edition):
         sites.clear()
         return {}
 
-    if edition == "yacloud":
+    if "getTenantDetails" in site.registry.catalog()["operations"]:
         site.routes["getTenantDetails"] = {
             **site.sample("getTenantDetails"),
             "orgId": site.config.org_id,

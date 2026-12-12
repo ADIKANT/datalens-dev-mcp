@@ -3,6 +3,10 @@ import pytest
 from datalens_dev_mcp.api.errors import DataLensApiError
 
 
+def license_type(site):
+    return "creator" if site.config.installation == "enterprise" and site.config.api_version == "2" else "viewer"
+
+
 def licenses(site, active=2, limit=9):
     limits = {
         "current": {
@@ -29,7 +33,7 @@ def licenses(site, active=2, limit=9):
                 **site.sample("assignLicenses")[0],
                 "userId": k,
                 "licenseId": "grant-" + k,
-                "licenseType": "viewer",
+                "licenseType": license_type(site),
                 "isActive": True,
             }
             stored[k] = {**row, "lastLoginAt": None}
@@ -41,11 +45,13 @@ def licenses(site, active=2, limit=9):
 
 
 @pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_filter_inventory_validates_limits_sort_and_cursor(installation, edition):
     site = installation(edition)
     _, stored = licenses(site)
     site.routes["assignLicenses"]({"userIds": ["first"]})
-    stored["first"].update(isQuarantined=True, quarantineEndsAt="2027-01-01T00:00:00Z")
+    if license_type(site) == "viewer":
+        stored["first"].update(isQuarantined=True, quarantineEndsAt="2027-01-01T00:00:00Z")
     assert not site.invoke("admin_inventory", limit=2.2)["ok"]
     assert not site.invoke("admin_inventory", limit=201)["ok"]
     assert not site.calls
@@ -58,7 +64,9 @@ def test_filter_inventory_validates_limits_sort_and_cursor(installation, edition
         status="active",
         user_ids=["first"],
     )
-    assert result["licenses"]["licenses"][0]["isQuarantined"]
+    assert result["licenses"]["licenses"][0]["licenseType"] == license_type(site)
+    if license_type(site) == "viewer":
+        assert result["licenses"]["licenses"][0]["isQuarantined"]
     assert (
         "getLicenses",
         {
@@ -75,6 +83,7 @@ def test_filter_inventory_validates_limits_sort_and_cursor(installation, edition
 
 
 @pytest.mark.parametrize("edition", ["enterprise", "yacloud"])
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_current_and_next_limit_review_and_readback(installation, edition):
     site = installation(edition)
     limits, _ = licenses(site, active=2, limit=3)
@@ -91,7 +100,7 @@ def test_current_and_next_limit_review_and_readback(installation, edition):
     assert changed["readback_verified"] and changed["limits"]["next"]["value"] == 10, changed
     assigned = site.invoke("admin_assign_licenses", user_ids=["first", "next"], operation_id="test-license")
     assert assigned["ok"] and assigned["readback_verified"], assigned
-    assert [r["licenseType"] for r in assigned["result"]] == ["viewer", "viewer"]
+    assert [r["licenseType"] for r in assigned["result"]] == [license_type(site)] * 2
     assert [p for m, p in site.calls if m == "assignLicenses"] == [{"userIds": ["first", "next"]}]
 
 

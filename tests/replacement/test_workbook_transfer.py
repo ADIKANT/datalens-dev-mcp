@@ -21,7 +21,7 @@ def transfer_provider(site):
         displayKey="Report",
     )
     entries["first"].append(row)
-    if site.config.installation == "yacloud":
+    if "getTenantDetails" in site.registry.catalog()["operations"]:
         site.routes["getTenantDetails"] = {**site.sample("getTenantDetails"), "orgId": site.config.org_id}
     site.routes.update(
         startWorkbookExport={"exportId": "exported"},
@@ -95,6 +95,7 @@ def begin_import(site, artifact, cross=False):
 
 
 @pytest.mark.parametrize("edition", ["enterprise", "yacloud"])
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_portable_file_round_trip_and_remapped_ids(installation, edition):
     site = installation(edition)
     transfer_provider(site)
@@ -152,6 +153,7 @@ def test_no_export_when_disabled_or_wrong_file_or_modified_content(installation)
 
 
 @pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_cancel_only_pending_owned_export_and_no_import_cancel(installation, edition):
     site = installation(edition)
     transfer_provider(site)

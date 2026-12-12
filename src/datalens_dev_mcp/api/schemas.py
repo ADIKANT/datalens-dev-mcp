@@ -195,6 +195,27 @@ class OperationRegistry:
 
     def schema(self, method: str, *, detail: bool = False, section: str = "both") -> JSON:
         row = self.get(method)
+        if method == "getDataset":
+            row["adapter_note"] = (
+                "Read-only metadata may include future menu tags and a null database label. "
+                "An unknown selected source yields unverified_source_type and prevents replacement."
+            )
+        if row.get("legacy_format") and row["api_version"] == "2":
+            if method in {"createWizardChart", "updateWizardChart"}:
+                row["adapter_note"] = (
+                    "v2 Wizard requires a verified version-15 template. Create supports 15 reviewed chart "
+                    "types with confirmed GUIDs. Edit only annotation.description and supported display settings."
+                )
+            elif method in {"createDashboard", "updateDashboard"}:
+                row["adapter_note"] = (
+                    "v2 uses DashboardV1, schemeVersion 8 and a 36-column grid. "
+                    "Edit the saved revision by native ID and preserve existing fields."
+                )
+            elif method == "updateHtmlPage":
+                row["adapter_note"] = (
+                    "v2 can publish a verified saved revision. Replacing content requires exact source "
+                    "readback, unavailable through the archived metadata contract."
+                )
         if method == "updateConnection":
             row["variant_source"] = "getConnection.type"
             if self._known_name_conflict(row):
@@ -266,6 +287,20 @@ class OperationRegistry:
             branch["required"].remove("name")
         return branch
 
+    def validate_response(self, method: str, value: Any) -> None:
+        """Validate live envelopes. The strict schema and evidence gate stay unchanged."""
+        schema = self._operations[method]["response_schema"]
+        if (method not in {"getDataset", "createDataset", "updateDataset", "validateDataset"}
+                or schema.get("$ref") != REF + "DatasetRead"):
+            self.validate(method, value, response=True)
+            return
+        from datalens_dev_mcp.dataset.observed import metadata_extension
+
+        validator = ProviderValidator({"components": {"schemas": self.schemas}, "allOf": [schema]})
+        for error in validator.iter_errors(value):
+            if not metadata_extension(method, error, self.schemas):
+                raise _response_mismatch(method, error)
+
     def validate(self, method: str, value: Any, *, response: bool = False,
                  connector_type: str | None = None) -> None:
         op = self._operations[method]
@@ -290,12 +325,17 @@ class OperationRegistry:
         error = next(validator.iter_errors(value), None)
         if error is None:
             return
-        location = "/".join(str(i) for i in error.absolute_path)
         if response:
-            raise DataLensApiError(f"{method}: response contract mismatch at /{location} ({error.validator})",
-                                   method=method, remote_code="invalid_response", response_received=True,
-                                   stage="response_validation")
+            raise _response_mismatch(method, error)
+        location = "/".join(str(i) for i in error.absolute_path)
         raise InputContractError(f"{method}: request contract mismatch at /{location} ({error.validator})")
+
+
+def _response_mismatch(method: str, error: ValidationError) -> DataLensApiError:
+    location = "/".join(str(i) for i in error.absolute_path)
+    return DataLensApiError(f"{method}: response contract mismatch at /{location} ({error.validator})",
+                            method=method, remote_code="invalid_response", response_received=True,
+                            stage="response_validation")
 
 
 def get_method_schema(method: str, installation: str = "yacloud") -> JSON:

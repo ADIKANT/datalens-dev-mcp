@@ -160,6 +160,8 @@ class ObjectMutationService:
         if dashboard_patch is not None and object_type != "dashboard":
             raise InputContractError("dashboard_patch requires object_type dashboard")
         current = self.reader.object_get(object_type, object_id, branch="saved")
+        if current.get("source_contract_verified") is False:
+            raise InputContractError("Cannot prepare a replacement for an unverified Dataset source type")
         if (restore is not None or artifact) and (not _usable_full_read(current)
                 or expected_revision and current.get("identity", {}).get("revision_id") != expected_revision
                 or artifact and artifact.get("artifact_variant") and current.get("observed_identity", {}).get("subtype") != artifact["artifact_variant"]):
@@ -180,6 +182,9 @@ class ObjectMutationService:
             if object_type == "workbook":
                 patch = _workbook_patch(patch)
             proposed = semantic_merge(current["object"], format_editor_payload(patch, object_type, current=current["object"]))
+        from datalens_dev_mcp.api.legacy_documents import validate_legacy_edit
+
+        validate_legacy_edit(self.backend, object_type, current["object"], proposed, addressed=dashboard_patch is not None)
         changes = semantic_diff(_recordable(current["object"], object_type), _recordable(proposed, object_type))
         result = {
             "ok": True,
@@ -362,6 +367,11 @@ class ObjectMutationService:
                     subtype = (current.get("observed_identity") or {}).get("subtype")
                     if subtype != change["artifact_variant"]:
                         raise InputContractError("custom Editor artifact requires the exact observed renderer subtype")
+                if current.get("source_contract_verified") is False:
+                    item.update(status="blocked", code="unverified_source_type", warnings=current["warnings"],
+                                next_action="Verify the source contract before replacing the Dataset.")
+                    self._save(record)
+                    continue
                 if not _usable_full_read(current):
                     item.update(
                         status="blocked",
@@ -417,6 +427,10 @@ class ObjectMutationService:
                     proposed, patch = apply_dashboard_patch(current["object"], change["dashboard_patch"])
                     item["exact_dashboard_tabs"] = True
                 absent_paths = _remove_dashboard_params(proposed, change)
+                from datalens_dev_mcp.api.legacy_documents import validate_legacy_edit
+
+                validate_legacy_edit(self.backend, object_type, current["object"], proposed,
+                                     addressed="dashboard_patch" in change, revision=expected)
                 item.update(
                     target={"object_type": object_type, "object_id": object_id},
                     desired=_recordable(patch, object_type),
@@ -815,19 +829,30 @@ class ObjectMutationService:
         desired = item.get("desired") or {}
         actual_intent = _readback_intent(target["object_type"], _recordable(payload, target["object_type"]))
         desired_intent = _readback_intent(target["object_type"], desired)
+        inline_created = False
         if target["object_type"] == "html_page":
             from datalens_dev_mcp.maintenance import html_semantic_content
 
             authored = desired_intent.get("content")
+            # v2 has no preview URL. An installation may echo the exact original
+            # content under versioned data. Only a byte-identical newly authored
+            # document confirms that creation. Metadata stays ineligible for edit.
+            if (getattr(getattr(self.backend, "config", None), "api_version", None) == "2"
+                    and item.get("intent") and item.get("returned_revision") == identity.get("revision_id")
+                    and identity.get("revision_id") and payload.get("savedId") == payload.get("revId") == identity["revision_id"]
+                    and readback.get("metadata_verified") and isinstance(authored, str) and authored
+                    and isinstance(payload.get("data"), dict) and payload["data"].get("content") == authored):
+                inline_created = True
+                actual_intent["content"] = authored
             if isinstance(authored, str) and isinstance(actual_intent.get("content"), str):
                 expected_tokens = html_semantic_content(authored)
                 skip_csp = expected_tokens == html_semantic_content(authored, ignore_injected_csp=True)
                 desired_intent["content"] = expected_tokens
                 actual_intent["content"] = html_semantic_content(
                     actual_intent["content"], ignore_injected_csp=skip_csp, ignore_provider_policy=True)
-            item["content_status"] = readback.get("content_status", "unavailable")
+            item["content_status"] = "matching_created_bytes" if inline_created else readback.get("content_status", "unavailable")
         metadata_publish = target["object_type"] == "html_page" and bool(item.get("required_published_revision"))
-        complete = _usable_full_read(readback) or (metadata_publish and readback.get("metadata_verified") is True)
+        complete = _usable_full_read(readback) or inline_created or (metadata_publish and readback.get("metadata_verified") is True)
         content_matches = _readback_contains(actual_intent, desired_intent)
         differences = _readback_diff(_recordable(actual_intent), desired_intent)
         item["readback_diff"] = _compact_readback_diff(differences)
@@ -874,6 +899,8 @@ class ObjectMutationService:
         if complete and correct_identity and content_matches and revision_matches:
             item.update(status="completed", code="readback_verified", observed_revision=identity.get("revision_id"))
             item["evidence"] = "published_revision_pointer" if metadata_publish else f"{allowed_branch}_readback"
+            if inline_created:
+                item["evidence"] = "saved_revision_and_matching_content"
             item["write_verified"] = True
             item["verification_status"] = "verified"
             item["readback_diff"] = []

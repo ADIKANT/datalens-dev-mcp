@@ -443,8 +443,14 @@ def policy(operation: dict[str, Any]) -> dict[str, Any]:
             "updateDashboard",
             "createWizardChart",
             "updateWizardChart",
+            "deleteWizardChart",
+            "deleteDashboard",
         }:
-            tool = None
+            backend = "legacy_document_adapter"
+        if method == "updateHtmlPage":
+            # v2 has no preview method to verify source before replacing a page.
+            tool = "dl_object_publish"
+            backend = "public_api_adapter"
         if method in {"getDashboard", "getWizardChart", "getReport"}:
             backend = "legacy_read_adapter"
     if method == "getDatasetData":

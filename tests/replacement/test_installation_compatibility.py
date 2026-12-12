@@ -83,5 +83,8 @@ def test_pinned_v2_catalog(edition, expected):
     assert len(registry.list()) == expected
     assert registry.get("getDashboard")["api_version"] == "2"
     assert "DashboardV1" in registry.schema("getDashboard", detail=True)["components"]["schemas"]
-    assert not registry.get("createDashboard")["implemented"]
+    for method in ("createDashboard", "updateDashboard", "createWizardChart", "updateWizardChart"):
+        op = registry.get(method)
+        assert op["implemented"] and op["requires_installation_check"]
+        assert op["backend"] == "legacy_document_adapter"
     assert registry.get("getDashboard")["backend"] == "legacy_read_adapter"

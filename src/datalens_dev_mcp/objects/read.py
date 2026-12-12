@@ -256,18 +256,14 @@ class ObjectReadService:
         if revision_id is not None and (not isinstance(revision_id, str) or not revision_id):
             raise InputContractError("revision_id must be a nonempty string when supplied")
         caps = getattr(self.api, "capabilities", None)
-        legacy_method = {"dashboard": ("getDashboard", "dashboardId"),
-                         "wizard_chart": ("getWizardChart", "chartId")}.get(requested_type)
-        if (legacy_method and caps and caps.config.api_version == "2"
-                and caps.require(legacy_method[0]).get("legacy_format")):
-            method, key = legacy_method
-            request = {key: object_id, **({"revId": revision_id} if revision_id else {"branch": branch})}
-            caps.registry.validate(method, request)
-            raw = self.api.read(method, request)
-            caps.registry.validate(method, raw, response=True)
-            # Preserve v1 document coordinates, schemeVersion and legacy chart data.
-            # Passing this object through a v3 SDK converter would silently migrate it.
-            payload = raw.get("entry", raw)
+        if caps and caps.config.api_version == "2" and requested_type in {"dashboard", "wizard_chart"}:
+            from datalens_dev_mcp.api.legacy_documents import FAMILIES, read_legacy
+
+            method = "get" + FAMILIES[requested_type]
+            if caps.require(method).get("legacy_format"):
+                payload = read_legacy(self.api, method, object_id, branch, revision_id)
+            else:
+                payload = self.sdk.get_object(object_type, object_id, branch=branch, revision_id=revision_id)
         elif requested_type == "datalens_skill":
             request = {"entryId": object_id, "includePermissions": True,
                        **({"revId": revision_id} if revision_id else {"branch": branch})}
@@ -331,6 +327,12 @@ class ObjectReadService:
             "object": payload,
             "observed_identity": observed,
         }
+        if requested_type == "dataset" and caps:
+            from datalens_dev_mcp.dataset.observed import source_warnings
+
+            warnings = source_warnings(payload, caps.registry.schemas)
+            if warnings:
+                result.update(full_state=False, source_contract_verified=False, warnings=warnings)
         if requested_type == "datalens_skill":
             result["untrusted_content"] = True
         if object_type == "html_page":
@@ -657,6 +659,7 @@ def _read_view(result: dict[str, Any], *, view: str, fields: list[str] | None, b
         "ok": result["ok"],
         "identity": identity,
         **({"observed_identity": result["observed_identity"]} if "observed_identity" in result else {}),
+        **{key: result[key] for key in ("warnings", "source_contract_verified") if key in result},
         "read_view": view,
         "full_state": False,
         "complete": payload.get("complete") is not False,

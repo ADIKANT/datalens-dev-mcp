@@ -203,7 +203,7 @@ class HttpJsonTransport:
             shape = {"type": "object"}
         allowed = shape.get("type")
         if "oneOf" in shape or "anyOf" in shape or "allOf" in shape:
-            registry.validate(method, result, response=True)
+            registry.validate_response(method, result)
         elif not ((allowed == "array" and isinstance(result, list))
                   or (allowed == "object" and isinstance(result, dict))
                   or (allowed == "null" and result is None)
@@ -242,7 +242,9 @@ class DataLensApiClient:
         return headers
 
     def _contract(self, method: str, payload: dict, *, readonly: bool) -> OperationRegistry | None:
-        if method not in STRICT_METHODS:
+        # A connected installation must validate all transport envelopes, including
+        # older domains whose unit-level stubs supply their own partial responses.
+        if not self.capabilities and method not in STRICT_METHODS:
             return None
         if self.capabilities:
             self.capabilities.require(method)
@@ -251,13 +253,18 @@ class DataLensApiClient:
             op = registry.get(method)
         except KeyError:
             raise InputContractError(f"{method} is unavailable in this edition") from None
-        if not op["implemented"] or readonly != op["readonly"]:
+        # Both screenshots are provider reads unless an S3 upload was explicitly
+        # requested. Upload dispatch must use the single-attempt write path.
+        upload = "s3_upload" in op["conditional_effects"] and payload.get("s3") is True
+        if not op["implemented"] or readonly != (op["readonly"] and not upload):
             raise InputContractError(f"{method} is unavailable for this version or effect")
         registry.validate(method, payload)
         return registry
 
     def read(self, method: str, payload: dict[str, Any] | None = None, *, allow_auth_refresh: bool = True,
              audit_mode: bool = False) -> dict | list:
+        if self.capabilities and method == "getWorkbook":
+            payload = {**(payload or {}), "includePermissionsInfo": True}
         contract = self._contract(method, dict(payload or {}), readonly=True)
         audit = {}
         if audit_mode:
@@ -286,7 +293,7 @@ class DataLensApiClient:
                 else:
                     result = self.transport.call(method, dict(payload or {}), headers)
                 if contract:
-                    contract.validate(method, result, response=True)
+                    contract.validate_response(method, result)
                 return result
             except DataLensApiError as exc:
                 if (exc.http_status == 401 and allow_auth_refresh and not auth_refreshed
@@ -328,7 +335,7 @@ class DataLensApiClient:
             result = self.transport.call(method, request_payload, headers)
             if contract:
                 try:
-                    contract.validate(method, result, response=True)
+                    contract.validate_response(method, result)
                 except DataLensApiError as exc:
                     raise UncertainWriteError("Provider accepted the request but returned an unexpected response",
                                               method=method, response_received=True, stage="response_validation") from exc

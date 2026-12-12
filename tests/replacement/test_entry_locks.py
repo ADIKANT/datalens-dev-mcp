@@ -7,7 +7,9 @@ from datalens_dev_mcp.api.errors import DataLensApiError
 from datalens_dev_mcp.operation_store import OperationStore
 
 
-@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+@pytest.mark.parametrize(
+    "edition,installation", [("yacloud", "3"), ("enterprise", "3"), ("yacloud", "2")], indirect=["installation"]
+)
 def test_own_lock_only_and_no_plaintext_receipt(installation, edition):
     site = installation(edition)
     secret = "synthetic-ownership-material"

@@ -10,6 +10,21 @@ FAMILIES = [name for name in OBJECTS if name != "Report"]
 BOTH = ["yacloud", "enterprise"]
 
 
+def supported_objects(*, writes=False, deletion=False, update=False):
+    cases = []
+    for edition in BOTH:
+        for version in ("3", "2"):
+            for family in OBJECTS if deletion else FAMILIES:
+                if version == "2" and (
+                    (family == "HtmlPage" and (edition == "enterprise" or update))
+                    or (writes and family in {"Dashboard", "WizardChart"})
+                ):
+                    # The v2 writers have their own lifecycle and artifact checks.
+                    continue
+                cases.append(pytest.param(edition, family, version, id=f"{edition}-{family}-v{version}"))
+    return cases
+
+
 def _connection(site):
     raw = example(site.registry.schemas["clickhouse1"], site.registry.schemas)
     raw.update(
@@ -86,6 +101,8 @@ def _state(site, family):
             "data": {},
         }
     raw = site.sample("get" + family)
+    if site.config.api_version == "2" and family == "WizardChart":
+        raw = {"scope": "widget", "data": {"type": "datalens", "version": "15", "visualization": {"id": "line"}}}
     if family == "Workbook":
         raw.update(workbookId=kind, title="Book", collectionId="collection")
         return raw
@@ -112,8 +129,7 @@ def _install(site, family):
     return raw
 
 
-@pytest.mark.parametrize("edition", BOTH)
-@pytest.mark.parametrize("family", FAMILIES)
+@pytest.mark.parametrize("edition,family,installation", supported_objects(), indirect=["installation"])
 def test_exact_object_identity_and_masked_credentials(installation, edition, family):
     site = installation(edition)
     _install(site, family)
@@ -126,6 +142,7 @@ def test_exact_object_identity_and_masked_credentials(installation, edition, fam
 
 
 @pytest.mark.parametrize("edition", BOTH)
+@pytest.mark.parametrize("installation", ["3", "2"], indirect=True, ids=["v3", "v2"])
 def test_dataset_validation_and_deterministic_source_preview(installation, edition):
     site = installation(edition)
     raw = _install(site, "Dataset")
@@ -136,6 +153,10 @@ def test_dataset_validation_and_deterministic_source_preview(installation, editi
     result = site.invoke("dataset_validate", dataset_id="dataset", provider=True)
     assert result["ok"], result
     assert any(m == "validateDataset" for m, _ in site.calls)
+    if site.config.api_version == "2" and edition == "enterprise":
+        assert not site.invoke("dataset_preview", dataset_id="dataset", columns=["field"])["ok"]
+        assert all(name != "getDatasetData" for name, _ in site.calls)
+        return
     opts = {"branch": "saved"} if edition == "yacloud" else {}
     result = site.invoke("dataset_preview", dataset_id="dataset", columns=["field"], limit=5, **opts)
     assert result["ok"] and result["rows"] == [[0], [1]], result
@@ -143,8 +164,7 @@ def test_dataset_validation_and_deterministic_source_preview(installation, editi
         site.registry.validate(method, payload)
 
 
-@pytest.mark.parametrize("edition", BOTH)
-@pytest.mark.parametrize("family", list(OBJECTS))
+@pytest.mark.parametrize("edition,family,installation", supported_objects(deletion=True), indirect=["installation"])
 def test_delete_through_exact_scoped_cleanup_with_independent_absence(installation, edition, family):
     from test_report_lifecycle import report_site
 
