@@ -101,3 +101,7 @@ Use `datalens-access-admin` for `dl_access`, `dl_shared` and privileged `dl_audi
 Use `datalens-sql` for SQL Editor definitions, query execution and results. Reading a saved definition does not require executing a statement.
 
 Use `datalens-platform` for Platform environment, bucket, catalog, data transfer and compute tasks. A dashboard inspection does not authorize infrastructure changes.
+
+## State and screenshot recovery
+
+Use a unique `operation_id` for `dl_entry_state_create` and an authorized S3 `dl_screenshot` upload. Omit it for local screenshots. Keep signed URLs and credentials out of filters. The state hash belongs to one dashboard. If you have the hash and verification is incomplete, call `dl_operation_reconcile` with the original operation ID for a read-only check. Inspect `dl_operation_get` when no hash arrived. Never replay an uncertain create or upload. The temporary URL is delivered once in structured output and cannot be recovered from receipts. Treat `sensitive_result` as withheld data and narrow the selection before querying again.

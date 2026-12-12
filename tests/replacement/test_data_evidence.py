@@ -11,6 +11,7 @@ from datalens_dev_mcp.config import DataLensConfig
 
 @pytest.fixture
 def fake(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     calls, replies, meta = [], [], []
     def invoke(method, body):
         calls.append((method, body))
@@ -163,3 +164,70 @@ def test_preview_detects_workbook_mismatch_in_camel_case_metadata(fake, monkeypa
     result = server.call_tool("dl_dataset_preview", {"dataset_id": "d", "branch": "saved",
         "columns": ["saved"], "workbook_id": "target"})
     assert result["isError"] and not calls
+
+@pytest.mark.parametrize("table", [
+    {"schema": [{"name": "access_token"}, {"name": "access_token"}],
+     "rows": [["", None], ["", "synthetic-private"]]},
+    {"schema": [{"name": "value"}], "rows": [["https://storage.invalid/a?X-Amz-Signature=synthetic-private"]]},
+    {"rawData": {"data": {"nested": [{"refreshToken": "synthetic-private"}]}}},
+    {"rawData": {"data": {"series": [{"labels": ["Bearer synthetic-private"]}]}}},
+    {"rawData": {"data": {"schema": [{"name": "password"}], "rows": [["synthetic-private"]]}}},
+])
+def test_sensitive_chart_results_never_reach_output_or_artifacts(fake, table, tmp_path):
+    calls, replies, _ = fake
+    replies.append({"chartType": "editor", "results": [table]})
+    result = server.call_tool("dl_chart_data", {"chart_id": "chart", "max_rows": 1})
+    assert result["isError"] and result["structuredContent"]["code"] == "sensitive_result"
+    assert result["structuredContent"]["dispatch_state"] == "dispatched"
+    assert len(calls) == 1 and "synthetic-private" not in str(result)
+    assert not list(tmp_path.rglob("result.json"))
+
+
+@pytest.mark.parametrize("name,value", [
+    ("privateKey", "synthetic-private"),
+    ("column", "https://example.invalid/path?access_token=synthetic-private"),
+])
+def test_dataset_rows_are_checked_by_returned_schema_and_value(fake, name, value):
+    calls, replies, _ = fake
+    replies.append({"schema": [{"guid": "saved", "name": name, "type": "string"}], "rows": [[value]]})
+    result = server.call_tool("dl_dataset_preview", {
+        "dataset_id": "dataset", "columns": ["saved"], "branch": "saved",
+    })
+    assert result["isError"] and result["structuredContent"]["code"] == "sensitive_result"
+    assert len(calls) == 1 and "synthetic-private" not in str(result)
+
+
+@pytest.mark.parametrize("raw", [
+    None, {"tokens": 12, "access_token": None}, {"name": "password", "title": "empty"},
+    {"schema": [{"name": "private_key"}], "rows": [[None]]},
+    {"columns": [{"field": "x"}], "data": [["001"], [0], [None]]},
+])
+def test_raw_data_keeps_benign_metadata_and_empty_values(fake, raw):
+    _, replies, _ = fake
+    table = {"rawData": {"data": raw}}
+    replies.append({"chartType": "editor", "results": [table]})
+    result = server.call_tool("dl_chart_data", {"chart_id": "chart"})["structuredContent"]
+    assert result["ok"] and result["results"] == [table]
+
+@pytest.mark.parametrize("raw", [
+    [["name", "lockToken"], ["one", "synthetic-private"]],
+    {"columns": ["key", "accessToken"], "data": [["one", "synthetic-private"]]},
+    {"result": {"columns": [{"name": "authorization"}], "rows": [["synthetic-private"]]}},
+])
+def test_editor_tabular_raw_data_has_the_same_protection(fake, raw):
+    _, replies, _ = fake
+    replies.append({"chartType": "editor", "results": [{"rawData": {"data": raw}}]})
+    result = server.call_tool("dl_chart_data", {"chart_id": "chart"})
+    assert result["isError"] and result["structuredContent"]["code"] == "sensitive_result"
+    assert "synthetic-private" not in str(result)
+
+
+def test_dataset_artifact_sample_is_also_byte_bounded(fake):
+    _, replies, _ = fake
+    replies.append({"schema": [{"guid": "saved", "name": "Value", "type": "string"}],
+                    "rows": [["я" * 150000]]})
+    result = server.call_tool("dl_dataset_preview", {
+        "dataset_id": "dataset", "columns": ["saved"], "branch": "saved",
+    })["structuredContent"]
+    assert result["ok"] and result["truncated"] and result["rows"] == []
+    assert result["artifact"]["bytes"] > 262144 and result["row_count"] == 1

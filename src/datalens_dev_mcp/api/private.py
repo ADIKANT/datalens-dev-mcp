@@ -8,8 +8,9 @@ import os
 import re
 import stat
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from datalens_dev_mcp.api.errors import DataLensSafetyError, InputContractError
+from datalens_dev_mcp.api.errors import DataLensApiError, DataLensSafetyError, InputContractError
 
 
 def read_private(path: str | Path, *, limit: int, sha256: str | None = None) -> bytes:
@@ -56,14 +57,74 @@ _SECRET_TEXT = re.compile(
 )
 
 
-def check_result_cells(names, rows) -> None:
-    """Do not materialize credentials in tool output, even with duplicate column names."""
-    sensitive = [index for index, name in enumerate(names) if _SENSITIVE.fullmatch(name)]
-    if any(any(row[i] not in (None, "") for i in sensitive) for row in rows):
+def secure_delivery_url(value: object) -> bool:
+    """Validate provider-issued HTTPS capabilities without fetching or logging them."""
+    if not isinstance(value, str) or re.search(r"[\s\x00-\x1f\x7f\\]", value):
+        return False
+    try:
+        link = urlsplit(value)
+        return bool(link.scheme == "https" and link.hostname and link.username is None
+                    and link.password is None and link.port != 0)
+    except ValueError:
+        return False
+
+
+def _check_result_headers(schema: list, rows: list) -> None:
+    # The result may contain several columns with the same name. Keep their positions.
+    positions = []
+    for index, field in enumerate(schema):
+        if isinstance(field, dict):
+            names = (field.get(key) for key in ("name", "title", "guid"))
+        else:
+            names = (field,)
+        if any(isinstance(name, str) and _SENSITIVE.fullmatch(name.strip()) for name in names):
+            positions.append(index)
+    if positions and any(
+        isinstance(row, list) and any(index < len(row) and row[index] not in (None, "") for index in positions)
+        for row in rows
+    ):
         raise DataLensSafetyError("Result contains a credential column. Select only authorized non-secret fields")
-    for row in rows:
-        if any(isinstance(value, str) and _SECRET_TEXT.search(value) for value in row):
-            raise DataLensSafetyError("Result contains sensitive key or authorization material")
+
+
+def check_result_cells(names, rows) -> None:
+    """Check all values before delivery, including rows excluded from the sample."""
+    _check_result_headers(names, rows)
+    check_portable(rows)
+
+
+def check_query_output(method: str, table: dict) -> None:
+    """Protect provider tables, state and opaque Editor data before copying anything into a sample or file."""
+    try:
+        check_portable(table)
+        if "rawData" not in table:
+            if "schema" in table and "rows" in table:
+                _check_result_headers(table["schema"], table["rows"])
+            return
+
+        raw = table["rawData"]["data"]
+        # Editor.setRawData can use a header row, an object with columns or arbitrary nested JSON.
+        if isinstance(raw, list) and raw and isinstance(raw[0], list):
+            _check_result_headers(raw[0], raw[1:])
+        queue = [raw]
+        while queue:
+            item = queue.pop()
+            if isinstance(item, dict):
+                fields = item.get("schema", item.get("columns"))
+                values = item.get("rows", item.get("data"))
+                if isinstance(fields, list) and isinstance(values, list):
+                    _check_result_headers(fields, values)
+                queue.extend(item.values())
+            elif isinstance(item, list):
+                queue.extend(item)
+    except DataLensSafetyError:
+        raise DataLensApiError(
+            "The result includes credential fields or temporary access material. No rows or files were returned.",
+            method=method,
+            remote_code="sensitive_result",
+            stage="response_validation",
+            response_received=True,
+            dispatch_state="dispatched",
+        ) from None
 
 
 def check_portable(value) -> None:

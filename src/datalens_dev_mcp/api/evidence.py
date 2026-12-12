@@ -6,14 +6,16 @@ import binascii
 import hashlib
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 from datalens_dev_mcp.api.discovery import unavailable
-from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError, safe_diagnostic_id
+from datalens_dev_mcp.api.errors import DataLensApiError, DataLensSafetyError, InputContractError, safe_diagnostic_id
+from datalens_dev_mcp.api.private import check_portable, check_query_output, secure_delivery_url
 from datalens_dev_mcp.api.schemas import OperationRegistry, resolve
+from datalens_dev_mcp.operation_store import OperationStore
 
 
 def contracts_for(runtime: Any, method: str) -> OperationRegistry:
@@ -75,6 +77,7 @@ def chart_data(runtime: Any, chart_id: str, branch: str | None = None, revision_
         raise _invalid(method, "too many result tables")
     totals = {"tables": len(tables), "rows": 0, "cells": 0, "columns": 0, "raw_bytes": 0}
     for result in tables:
+        check_query_output(method, result)
         if "rawData" in result:
             size = len(json_bytes(result["rawData"]["data"]))
             if size > 262144:
@@ -111,9 +114,51 @@ def chart_data(runtime: Any, chart_id: str, branch: str | None = None, revision_
     return out
 
 
+def _check_parameters(value: dict) -> None:
+    try:
+        check_portable(value)
+    except DataLensSafetyError:
+        raise DataLensSafetyError("Remove credentials and signed URLs before transferring parameters") from None
+
+
+def _render_error(response: dict) -> dict:
+    return {"status": "render_failed", "ok": False, "provider_code": safe_diagnostic_id(response.get("code")),
+            "provider_status": response.get("status"), "visual_verified": False, "interactive_verified": False}
+
+
+def _upload_screenshot(runtime: Any, registry: OperationRegistry, method: str, request: dict,
+                       operation_id: str | None, summary: dict) -> dict:
+    store = OperationStore()
+    with store.domain_claim(runtime.config.scope_id(), operation_id, "screenshot_upload", request) as (record, prior):
+        if prior:
+            return prior
+        response = runtime.api.write(method, request)
+        registry.validate(method, response, response=True)
+        if "status" in response or "data" not in response:
+            error = _render_error(response)
+            rejected = error["provider_status"] in {400, 401, 403, 404, 409, 422, 429}
+            return store.finish_domain(
+                record, {**summary, "render_status": "render_failed", "provider_code": error["provider_code"],
+                         "provider_status": error["provider_status"]},
+                status="render_failed" if rejected else "uncertain",
+                effect_outcome="not_applied" if rejected else "unknown",
+                next_action="Review provider diagnostics. Do not repeat an unconfirmed upload.",
+            )
+
+        value = response["data"]
+        if not secure_delivery_url(value):
+            raise _invalid(method, "expected a secure temporary URL")
+        # Return the temporary capability once. Neither the signed URL nor the query goes into a receipt.
+        result = store.finish_domain(record, {**summary, "delivery": "s3", "url_retained": False})
+        return {**result, "temporary_url": value}
+
+
 def screenshot(runtime: Any, object_type: str, object_id: str, width: int = 1440, height: int = 900,
                full_page: bool = False, format: str = "png", query_params: dict | None = None,
-               s3: bool = False, allow_upload: bool = False, inline_base64: bool = False) -> dict:
+               s3: bool = False, allow_upload: bool = False, inline_base64: bool = False,
+               operation_id: str | None = None) -> dict:
+    if operation_id is not None and not s3:
+        raise InputContractError("Only a requested S3 delivery accepts operation_id")
     if s3 and (not allow_upload or inline_base64):
         raise InputContractError("S3 delivery requires allow_upload and cannot be combined with inline_base64")
     method, key = {"chart": ("getChartScreenshot", "chartId"), "dashboard": ("getDashScreenshot", "dashId")}[object_type]
@@ -121,19 +166,16 @@ def screenshot(runtime: Any, object_type: str, object_id: str, width: int = 1440
                "base64": not s3, "s3": s3, "queryParams": query_params or {}}
     registry = contracts_for(runtime, method)
     registry.validate(method, request)
-    response = runtime.api.write(method, request) if s3 else runtime.api.read(method, request)
-    registry.validate(method, response, response=True)
-    if "status" in response or "data" not in response:
-        return {"ok": False, "status": "render_failed", "provider_code": safe_diagnostic_id(response.get("code")),
-                "provider_status": response.get("status"), "visual_verified": False}
-    value = response["data"]
-    out = {"ok": True, "object_id": object_id, "format": format, "visual_verified": False,
+    out = {"object_id": object_id, "format": format, "visual_verified": False,
            "interactive_verified": False, "evidence": "provider_screenshot"}
     if s3:
-        url = urlsplit(value)
-        if url.scheme != "https" or not url.hostname or url.username:
-            raise _invalid(method, "expected a secure temporary URL")
-        return {**out, "temporary_url": value}
+        _check_parameters(request["queryParams"])
+        return _upload_screenshot(runtime, registry, method, request, operation_id, out)
+    response = runtime.api.read(method, request)
+    registry.validate(method, response, response=True)
+    if "status" in response or "data" not in response:
+        return _render_error(response)
+    value = response["data"]
     try:
         encoded = value.split(",", 1)[-1] if value.startswith("data:image/") else value
         binary = base64.b64decode(encoded, validate=True)
@@ -144,7 +186,7 @@ def screenshot(runtime: Any, object_type: str, object_id: str, width: int = 1440
     out["artifact"] = private_result(binary, format, runtime.config.scope_id())
     if inline_base64:
         out["base64"] = encoded
-    return out
+    return {"ok": True, **out}
 
 
 def entry_state_get(runtime: Any, entry_id: str, state_hash: str) -> dict:
@@ -156,23 +198,60 @@ def entry_state_get(runtime: Any, entry_id: str, state_hash: str) -> dict:
     registry.validate(method, response, response=True)
     if any(response.get(k) != v for k, v in body.items()):
         raise _invalid(method, "state belongs to a different entry or hash")
+    check_query_output(method, response)
     return {"ok": True, "entry_id": entry_id, "state_hash": state_hash, "data": response["data"],
             "created_at": response["createdAt"]}
 
 
-def entry_state_create(runtime: Any, entry_id: str, data: dict) -> dict:
+def _check_state(runtime: Any, store: OperationStore, record: dict, *, return_data: bool = False) -> dict:
+    progress = record["progress"]
+    try:
+        actual = entry_state_get(runtime, progress["entry_id"], progress["state_hash"])
+        digest = store.intent_digest({"entryId": actual["entry_id"], "data": actual["data"]})
+    except (DataLensApiError, InputContractError):
+        return store.finish_domain(
+            record, progress, status="readback_inconclusive",
+            next_action="Reconcile this operation when reads are available. Do not create a second state.",
+        )
+    # Python considers True == 1. Compare canonical JSON, preserving types and array order.
+    same = digest == record["request_digest"]
+    result = store.finish_domain(
+        record, progress,
+        status="completed" if same else "state_mismatch", verified=same,
+        next_action=None if same else "Inspect this hash and entry before using the state.",
+    )
+    return {**actual, **result} if return_data and same else result
+
+
+def reconcile_state(runtime: Any, operation_id: str) -> dict:
+    """Only a received hash can identify the state. A missing reply cannot justify a POST."""
+    store = OperationStore()
+    with store.mutation_lease(operation_id) as owned:
+        record = store.scoped(operation_id, runtime.config.scope_id(), effect="state_create")
+        if (not owned or not record.get("progress", {}).get("state_hash")
+                or record.get("status") not in {"accepted", "readback_inconclusive", "state_mismatch"}):
+            return store.domain_result(record, reused=True)
+        return _check_state(runtime, store, record)
+
+
+def entry_state_create(runtime: Any, entry_id: str, data: dict, operation_id: str | None = None) -> dict:
     method = "createEntryState"
     registry = contracts_for(runtime, method)
     contracts_for(runtime, "getEntryState")
+    _check_parameters(data)
     body = {"entryId": entry_id, "data": data}
     registry.validate(method, body)
-    response = runtime.api.write(method, body)
-    registry.validate(method, response, response=True)
-    key = response["hash"]
-    try:
-        actual = entry_state_get(runtime, entry_id, key)
-    except DataLensApiError:
-        return {"ok": False, "status": "readback_inconclusive", "entry_id": entry_id, "state_hash": key,
-                "next_action": "Call dl_entry_state_get with this hash. Do not create a second state."}
-    same = actual["data"] == data
-    return {**actual, "ok": same, "readback_verified": same, "status": "completed" if same else "state_mismatch"}
+    store = OperationStore()
+    with store.domain_claim(runtime.config.scope_id(), operation_id, "state_create", body) as (record, prior):
+        if prior:
+            return prior
+        response = runtime.api.write(method, body)
+        registry.validate(method, response, response=True)
+        key = response["hash"]
+        if not key.strip() or "://" in key or re.search(r"[\x00-\x1f\x7f]", key):
+            raise _invalid(method, "invalid state hash")
+        store.finish_domain(
+            record, {"entry_id": entry_id, "state_hash": key}, status="accepted",
+            next_action="Verify the state using dl_operation_reconcile.",
+        )
+        return _check_state(runtime, store, record, return_data=True)

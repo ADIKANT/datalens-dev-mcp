@@ -6,6 +6,7 @@ from copy import deepcopy
 from typing import Any, Protocol
 
 from datalens_dev_mcp.api.errors import DataLensApiError
+from datalens_dev_mcp.api.private import check_query_output
 from datalens_dev_mcp.dataset.contracts import TECHNICAL_MEASURES, validate_dataset_fields
 
 
@@ -236,4 +237,5 @@ def _rows(raw: Mapping[str, Any], *, columns: list[str]) -> list[Any]:
         raise TypeError("getDatasetData response must contain a column schema")
     if [column.get("guid") for column in schema] != columns:
         raise ValueError("getDatasetData response schema must match requested column GUIDs and order")
+    check_query_output("getDatasetData", {"schema": schema, "rows": rows})
     return list(rows)

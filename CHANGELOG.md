@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.3
+
+- Bind dashboard state creation and authorized screenshot uploads to scoped operation IDs. Verify state contents by hash and canonical JSON. Resume an incomplete state readback without repeating the write.
+- Keep temporary links out of text summaries and receipts. Validate HTTPS delivery, reject credential-bearing state and upload parameters, and separate local screenshot reads from uploads.
+- Check positional chart and dataset results, nested Editor data and oversized samples before returning rows or writing a private artifact. Preserve empty cells, zeroes and duplicate columns.
+
 ## 1.7.2
 
 - Keep endpoint dates and readable extrema on dense time axes. Reserve space around all curves, markers and comparison lines. Separate positive and negative segments without duplicating their totals.
