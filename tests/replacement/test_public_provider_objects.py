@@ -148,6 +148,7 @@ def test_dataset_validation_and_deterministic_source_preview(installation, editi
     raw = _install(site, "Dataset")
     site.routes.update(
         validateDataset=raw,
+        getDataset=lambda body: {**raw, "revId": body.get("rev_id", raw["revId"])},
         getDatasetData={"schema": [{"guid": "field", "name": "Count", "type": "integer"}], "rows": [[0], [1]]},
     )
     result = site.invoke("dataset_validate", dataset_id="dataset", provider=True)

@@ -293,7 +293,7 @@ class DataLensApiClient:
                 else:
                     result = self.transport.call(method, dict(payload or {}), headers)
                 if contract:
-                    contract.validate_response(method, result)
+                    contract.validate_response(method, result, request=payload)
                 return result
             except DataLensApiError as exc:
                 if (exc.http_status == 401 and allow_auth_refresh and not auth_refreshed
@@ -335,7 +335,7 @@ class DataLensApiClient:
             result = self.transport.call(method, request_payload, headers)
             if contract:
                 try:
-                    contract.validate_response(method, result)
+                    contract.validate_response(method, result, request=payload)
                 except DataLensApiError as exc:
                     raise UncertainWriteError("Provider accepted the request but returned an unexpected response",
                                               method=method, response_received=True, stage="response_validation") from exc

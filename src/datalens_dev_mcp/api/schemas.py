@@ -287,7 +287,7 @@ class OperationRegistry:
             branch["required"].remove("name")
         return branch
 
-    def validate_response(self, method: str, value: Any) -> None:
+    def validate_response(self, method: str, value: Any, *, request: JSON | None = None) -> None:
         """Validate live envelopes. The strict schema and evidence gate stay unchanged."""
         schema = self._operations[method]["response_schema"]
         if (method not in {"getDataset", "createDataset", "updateDataset", "validateDataset"}
@@ -300,6 +300,10 @@ class OperationRegistry:
         for error in validator.iter_errors(value):
             if not metadata_extension(method, error, self.schemas):
                 raise _response_mismatch(method, error)
+        if method == "getDataset" and request is not None:
+            from datalens_dev_mcp.api.revisions import check_dataset_fetch
+
+            check_dataset_fetch(request, value)
 
     def validate(self, method: str, value: Any, *, response: bool = False,
                  connector_type: str | None = None) -> None:

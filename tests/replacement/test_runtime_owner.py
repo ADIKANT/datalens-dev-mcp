@@ -194,7 +194,8 @@ def test_default_mutation_service_uses_one_runtime_for_reader_and_backend(monkey
     assert service.backend is runtime.sdk
 
 
-def test_sdk_read_uses_the_same_single_refresh_owner(monkeypatch) -> None:
+@pytest.mark.parametrize("confirmed_revision", [True, False])
+def test_sdk_read_uses_the_same_single_refresh_owner(monkeypatch, confirmed_revision) -> None:
     class Get:
         def __init__(self, outcome):
             self.outcome = outcome
@@ -212,7 +213,10 @@ def test_sdk_read_uses_the_same_single_refresh_owner(monkeypatch) -> None:
             return None
 
     unauthorized = UnauthorizedError(APIErrorContext(status_code=401, code="UNAUTHENTICATED", message="expired"))
-    clients = iter([Client(unauthorized), Client({"id": "dataset-synthetic"})])
+    metadata = {"id": "dataset-synthetic"}
+    if confirmed_revision:
+        metadata.update(savedId="after-refresh", revId="after-refresh")
+    clients = iter([Client(unauthorized), Client(metadata)])
     monkeypatch.setattr(datalens_sdk, "DataLensClientYC", lambda **kwargs: next(clients))
     refreshes: list[str] = []
     runtime = DataLensRuntime(
@@ -220,7 +224,12 @@ def test_sdk_read_uses_the_same_single_refresh_owner(monkeypatch) -> None:
         credential_refresher=lambda: refreshes.append("once") or "fresh-synthetic",
     )
 
-    assert runtime.sdk.get_object("dataset", "dataset-synthetic") == {"id": "dataset-synthetic"}
+    if confirmed_revision:
+        assert runtime.sdk.get_object("dataset", "dataset-synthetic") == metadata
+    else:
+        with pytest.raises(DataLensApiError) as error:
+            runtime.sdk.get_object("dataset", "dataset-synthetic")
+        assert error.value.remote_code == "identity_mismatch"
     assert refreshes == ["once"]
     assert runtime.sdk.config is runtime.config
 

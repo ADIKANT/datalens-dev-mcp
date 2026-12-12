@@ -113,7 +113,7 @@ class _ConfiguredHTTPClient(DataLensHTTPClient):
             result = super().post_json(path, body, retry_policy=policy, accept_response=accept_response)
             if registry:
                 try:
-                    registry.validate_response(method, result)
+                    registry.validate_response(method, result, request=dict(body))
                 except DataLensApiError as exc:
                     if readonly:
                         raise
@@ -375,7 +375,13 @@ class SdkAdapter:
         while True:
             responses_before = self._responses
             try:
-                return getattr(self._sdk_client().get, getter_name)(**kwargs)
+                value = getattr(self._sdk_client().get, getter_name)(**kwargs)
+                if self.capabilities and object_type not in {"workbook", "connection"}:
+                    from datalens_dev_mcp.api.revisions import selected_revision
+
+                    selected_revision(_json_object(value), branch=branch, object_id=object_id,
+                                      revision_id=revision_id, dataset=object_type == "dataset")
+                return value
             except SdkApiError as exc:
                 if exc.context.status_code == 401 and not auth_refreshed and self._token_refresher is not None:
                     token = self._token_refresher().strip()

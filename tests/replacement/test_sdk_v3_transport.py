@@ -95,6 +95,10 @@ class Provider:
                 if payload.get("mode") == "publish":
                     self.state["entry"]["publishedId"] = payload["entry"].get("revId", "S3")
                 self.state["entry"]["revId"] = payload["entry"].get("revId", "S3")
+            if method in {"updateWizardChart", "updateEditorChart", "updateDashboard"} and payload.get("mode") == "save":
+                # A successful save advances the saved pointer, not the published pointer.
+                document = self.state.get("entry", self.state)
+                document["savedId"] = document["revId"]
             if self.after_write:
                 self.after_write(self)
         value = deepcopy(self.state)
@@ -601,7 +605,7 @@ def test_global_control_defaults_sdk_roundtrip_and_noop(install_runtime, drift):
     assert len(provider.writes) == 1
     assert provider.writes[0][1]["entry"]["data"] == expected
     change["expected_revision"] = "S3"
-    provider.state["entry"]["savedId"] = "S3"
+    assert provider.state["entry"]["savedId"] == "S3"
     repeated = call_tool("dl_object_update", {"changes": [change], "operation_id": "global-noop"})
     assert repeated["results"][0]["code"] == "no_change", repeated
     assert len(provider.writes) == 1

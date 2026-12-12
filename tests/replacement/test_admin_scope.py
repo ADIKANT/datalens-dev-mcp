@@ -34,6 +34,8 @@ def test_audit_validates_each_requested_object_before_send(installation):
         value = site.sample(method)
         if method == "getQLChart":
             value = {"entry": {"entryId": "synthetic", "scope": "widget", "type": "ql"}}
+        if method == "getDataset":
+            value["id"] = args["object_id"]
         site.routes[method] = value
         result = site.invoke("audit", **args)
         assert result["ok"], (kind, result)

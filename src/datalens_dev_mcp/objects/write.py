@@ -105,6 +105,30 @@ def _json_equal(current: Any, proposed: Any) -> bool:
     return current == proposed
 
 
+_ENTRY_KEYS = frozenset({
+    "id", "entryId", "entry_id", "objectId", "workbookId", "workbook_id", "collectionId", "collection_id",
+    "tenantId", "tenant_id", "organizationId", "orgId", "branch", "key", "scope", "type", "template",
+    "revId", "rev_id", "revisionId", "revision_id", "savedId", "saved_id", "publishedId", "published_id",
+})
+
+
+def _check_patch_identity(current: dict[str, Any], proposed: dict[str, Any]) -> None:
+    """A patch may repeat observed identity fields, never overwrite or erase them."""
+    if not isinstance(proposed, dict):
+        raise InputContractError("Expected an object patch")
+    for name, protected in (("", _ENTRY_KEYS), ("entry", _ENTRY_KEYS), ("dataset", {"id", "revision_id"})):
+        before = current.get(name, {}) if name else current
+        after = proposed.get(name, {}) if name else proposed
+        if not isinstance(before, dict) or not isinstance(after, dict):
+            if _json_equal(before, after):
+                continue
+            raise InputContractError(f"Cannot change the {name} wrapper")
+        for field in sorted(protected & (before.keys() | after.keys())):
+            if field not in before or field not in after or not _json_equal(before[field], after[field]):
+                location = f"{name}/" if name else ""
+                raise InputContractError(f"Provider identity or revision field /{location}{field} is read-only")
+
+
 def _owned_mutation(method):
     @wraps(method)
     def owned(self, *args, operation_id=None, **kwargs):
@@ -160,6 +184,8 @@ class ObjectMutationService:
         if dashboard_patch is not None and object_type != "dashboard":
             raise InputContractError("dashboard_patch requires object_type dashboard")
         current = self.reader.object_get(object_type, object_id, branch="saved")
+        if current.get("revision_status") == "unverified":
+            raise InputContractError("A saved revision is required to prepare a replacement")
         if current.get("source_contract_verified") is False:
             raise InputContractError("Cannot prepare a replacement for an unverified Dataset source type")
         if (restore is not None or artifact) and (not _usable_full_read(current)
@@ -184,6 +210,7 @@ class ObjectMutationService:
             proposed = semantic_merge(current["object"], format_editor_payload(patch, object_type, current=current["object"]))
         from datalens_dev_mcp.api.legacy_documents import validate_legacy_edit
 
+        _check_patch_identity(current["object"], proposed)
         validate_legacy_edit(self.backend, object_type, current["object"], proposed, addressed=dashboard_patch is not None)
         changes = semantic_diff(_recordable(current["object"], object_type), _recordable(proposed, object_type))
         result = {
@@ -429,6 +456,7 @@ class ObjectMutationService:
                 absent_paths = _remove_dashboard_params(proposed, change)
                 from datalens_dev_mcp.api.legacy_documents import validate_legacy_edit
 
+                _check_patch_identity(current["object"], proposed)
                 validate_legacy_edit(self.backend, object_type, current["object"], proposed,
                                      addressed="dashboard_patch" in change, revision=expected)
                 item.update(
@@ -1213,6 +1241,13 @@ def _readback_intent(object_type: str, desired: dict[str, Any]) -> dict[str, Any
         intent = {"entry": intent}
         if name is not None:
             intent["name"] = name
+    # These preconditions were checked on the original read and at dispatch.
+    # Saving may advance them. Keep checking identity, location and the
+    # published pointer, and do not drop similarly named business fields.
+    for document in (intent, intent.get("entry")):
+        if isinstance(document, dict):
+            for key in ("revId", "rev_id", "revisionId", "revision_id", "savedId", "saved_id"):
+                document.pop(key, None)
     if object_type == "dashboard":
         from datalens_dev_mcp.dashboard.composition import manual_input_field_types
 
@@ -1226,7 +1261,7 @@ def _readback_intent(object_type: str, desired: dict[str, Any]) -> dict[str, Any
         # arrays. Apply that same projection to actual state before comparison.
         intent = _recordable(intent)
         # Exact provider-owned preconditions, not recursive business-field filtering.
-        for field in ("revId", "rev_id", "savedId", "saved_id", "publishedId", "published_id"):
+        for field in ("publishedId", "published_id"):
             intent.pop(field, None)
         dataset = intent.get("dataset")
         if isinstance(dataset, dict):

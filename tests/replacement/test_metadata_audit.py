@@ -31,7 +31,10 @@ def test_reviewed_header_allowlist_and_no_leak_into_ordinary_reads(installation,
         site.routes[method] = site.sample(method)
         if method == "getQLChart":
             site.routes[method] = {"entry": {"entryId": "test", "scope": "widget", "type": "ql"}}
-        site.runtime.api.read(method, site.sample(method, response=False), audit_mode=True)
+        body = site.sample(method, response=False)
+        if method == "getDataset":
+            site.routes[method]["id"] = body["datasetId"]
+        site.runtime.api.read(method, body, audit_mode=True)
     assert all(value == "true" for _, value in originals)
     assert {method for method, _ in originals} == allowed
     with pytest.raises((DataLensApiError, ValueError)):
