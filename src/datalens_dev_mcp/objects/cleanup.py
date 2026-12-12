@@ -183,6 +183,10 @@ class CleanupService:
                 snapshots[identity] = get(item)
                 if identity not in preserve:
                     self._check_membership(item)
+                    if item["object_type"] == "datalens_skill":
+                        rights = snapshots[identity]["object"].get("fullPermissions") or {}
+                        if rights.get("delete") is not True:
+                            raise InputContractError("The selected DataLens skill lacks confirmed deletion access")
             except (DataLensApiError, ValueError, TypeError) as exc:
                 if (isinstance(exc, DataLensApiError) and _absent(exc) and identity not in preserve
                         and self._absence_confirmed(item)):

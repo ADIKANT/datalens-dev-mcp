@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0
+
+- Add scoped permission comparisons and individual role changes, shared bindings, delegation, metadata audit and read or cleanup of DataLens skills.
+- Check license assignment and current or future capacity, with explicit limit changes and independent readback.
+- Add embedding administration with owner-only storage for one-time keys and short-lived signed links. Add subscription review with checks for implicit grants, scheduled delivery and SQL or AI use.
+- Bundle the access administration skill. The v3 registry now maps 118 Cloud and 107 Enterprise contracts to typed operations. Provider permissions and active installation support require separate verification.
+
 ## 1.4.0
 
 - Support report lifecycle, chart filters and ID-based slide edits. Add language and theme selection to temporary HTML page previews.

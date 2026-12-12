@@ -441,6 +441,8 @@ class ObjectMutationService:
 
     @_owned_mutation
     def publish_objects(self, targets: list[dict[str, Any]], *, operation_id: str | None = None) -> dict[str, Any]:
+        if any(target.get("object_type") == "datalens_skill" for target in targets):
+            raise InputContractError("DataLens skills have no published revision promotion API")
         if any("revision_id" in target or target.get("branch", "saved") != "saved" for target in targets):
             raise InputContractError("Publish selects the fresh saved revision; use expected_saved_revision, not revision_id or published branch")
         admitted, record = self._record("publish", {"targets": targets}, operation_id)
@@ -1031,6 +1033,8 @@ def _path_absent(payload: dict[str, Any], path: list[str]) -> bool:
 
 
 def _resolve_update_change(change: dict[str, Any], *, scope: str | None = None) -> dict[str, Any]:
+    if change.get("object_type") == "datalens_skill":
+        raise InputContractError("DataLens skills support retrieval and scoped cleanup only")
     if "restore" in change:
         from datalens_dev_mcp.objects.backup import restore_patch
 

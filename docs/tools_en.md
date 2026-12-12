@@ -21,6 +21,12 @@ Read the installed `tools/list` for each tool's input schema and required fields
 | Navigation | `dl_tenant_details`, `dl_navigation`, `dl_collections` | Tenant flags, folders, search, favorites, members, ancestors and page cursors |
 | Structure | `dl_container_preview`, `dl_container_apply`, `dl_entry_lock` | Check complete scope, name conflicts, inherited access risk and lock ownership |
 | Workbook transfer | `dl_workbook_transfer_preview`, `dl_workbook_export`, `dl_workbook_import`, `dl_workbook_transfer_status` | [Transfer guide in Russian](workbook-transfer.md). Verify process status, omissions, object mapping and settings |
+| Access | `dl_access`, `dl_access_preview`, `dl_access_apply` | Direct and inherited roles, exact principal and lockout risk |
+| Shared entries | `dl_shared`, `dl_shared_preview`, `dl_shared_apply` | Source, target, binding and delegation |
+| Audit | `dl_audit` | Permitted interval, continuations and explicit metadata audit authority |
+| Embedding | `dl_embed`, `dl_embed_preview`, `dl_embed_apply`, `dl_embed_url` | Local key storage, export access and protected parameters |
+| Subscriptions | `dl_subscription`, `dl_subscription_preview`, `dl_subscription_apply` | Dashboard or report states, recipients, schedule and delivery conditions |
+| Seat limits | `dl_admin_license_preview`, `dl_admin_set_license_limit` | [Administrative impact](../skills/datalens-access-admin/SKILL.md) on current and scheduled capacity |
 | Licenses | `dl_admin_inventory`, `dl_admin_assign_licenses` | Check authority and limits. Use `user_ids` or unambiguous legacy `assignments` |
 
 ## Read examples

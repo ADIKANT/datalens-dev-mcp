@@ -1,7 +1,6 @@
 """Public regressions at the provider, edition and method boundaries."""
 import io
 import json
-from types import SimpleNamespace
 from urllib import request
 
 import pytest
@@ -13,18 +12,22 @@ from datalens_dev_mcp.api.schemas import OperationRegistry
 from datalens_dev_mcp.config import DataLensConfig
 
 
-def test_license_contract(monkeypatch):
-    calls = []
-    api = SimpleNamespace(write=lambda method, body: calls.append((method, body)) or [{"userId": "sample"}])
-    monkeypatch.setattr(server, "get_runtime", lambda: SimpleNamespace(api=api))
+def test_license_contract(installation):
+    from test_license_limits import licenses
+
+    site = installation()
+    _, stored = licenses(site)
     for inputs in ({"assignments": [{"userId": "sample"}]}, {"user_ids": ["sample"]}):
+        stored.clear()
         result = server.call_tool("dl_admin_assign_licenses", inputs)["structuredContent"]
         assert result["ok"]
-        assert calls[-1] == ("assignLicenses", {"userIds": ["sample"]})
+        assert [row for row in site.calls if row[0] == "assignLicenses"][-1] == ("assignLicenses", {"userIds": ["sample"]})
+    before = len(site.calls)
     for invalid in ({"assignments": [{"userId": "sample", "role": "unexpected"}]},
                     {"user_ids": [], "assignments": [{"userId": "sample"}]}):
         assert not server.call_tool("dl_admin_assign_licenses", invalid)["structuredContent"]["ok"]
-    assert len(calls) == 2
+    assert len(site.calls) == before
+    assert len([method for method, _ in site.calls if method == "assignLicenses"]) == 2
 
 
 def test_array_result_only_for_documented_methods(monkeypatch):

@@ -1,6 +1,6 @@
 # Runtime instruction ownership
 
-Keep the five domain skills as short routing entries. Load a reference only for its addressed decision; schemas and services own deterministic invariants. The host owns the model and task continuation. No runtime prompt compiler, mandatory manifest or second memory system is needed.
+Keep the domain skills as short routing entries. Load a reference only for its addressed decision; schemas and services own deterministic invariants. The host owns the model and task continuation. No runtime prompt compiler, mandatory manifest or second memory system is needed.
 
 | Instruction | Canonical owner |
 | --- | --- |

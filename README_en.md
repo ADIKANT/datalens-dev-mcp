@@ -28,6 +28,10 @@ python3 -m venv .venv
 - Read the relevant revision and inspect the change with `dl_object_diff`. Check the saved readback and real data. For an authorized release publish from that saved revision and verify published data separately, accounting for extract freshness. Inspect interaction in the browser in read-only mode.
 - If a write response was lost, reconcile the known operation with `dl_operation_reconcile`. Deletion requires a fresh dependency preview, exact scope and preservation checks.
 
+## Administration
+
+[Review access and effects](skills/datalens-access-admin/SKILL.md) before changing roles, delegation, licensing, embedding or delivery. Check the active installation, affected principals, current state and independently verified result. Billing and sharing require explicit authority.
+
 ## API and compatibility
 
 The official `datalens-sdk==3.3.1` and typed Public API adapters share one runtime. The December 12, 2026 v3 catalog covers 179 Cloud contracts and 128 Enterprise contracts including SDK candidates. Documentation, implementation, installation availability and user permissions are independent. Use `dl_method_schema(method="getChartData",detail=true)` for the provider schema and `tools/list` for the MCP input contract.

@@ -13,7 +13,7 @@ python3 -m venv .venv
 
 The smoke script checks import from `site-packages` without `PYTHONPATH`, version identity, stdio initialization, and the closed 25-tool surface from a temporary directory. This is offline installation evidence, not live access or rendered acceptance.
 
-Install or enable the repository plugin through the host's supported plugin installation flow. Its [manifest](../.codex-plugin/plugin.json) loads five domain skills and [.mcp.json](../.mcp.json). The bundled stdio configuration is:
+Install or enable the repository plugin through the host's supported plugin installation flow. Its [manifest](../.codex-plugin/plugin.json) loads domain skills and [.mcp.json](../.mcp.json). The bundled stdio configuration is:
 
 ```json
 {
