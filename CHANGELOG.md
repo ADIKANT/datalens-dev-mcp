@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0
+
+- Support report lifecycle, chart filters and ID-based slide edits. Add language and theme selection to temporary HTML page previews.
+- Add tenant, folder, collection, workbook and favorite discovery. Check complete dependency trees and ownership before structural changes or lock release.
+- Run native workbook export and import with separate preflight, private artifacts and readback of members, links and configuration. Bind local snapshots to the selected installation for field-level recovery.
+- Preserve operation IDs on uncertain results. Verify deletion independently of a single HTTP 404.
+
 ## 1.3.0
 
 - Add versioned Cloud and Enterprise contracts, per-installation Swagger comparison, capability discovery and a reproducible documentation and schema diff.

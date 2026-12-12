@@ -37,3 +37,7 @@ The official `datalens-sdk==3.3.1` and typed Public API adapters share one runti
 For development run `python -m pip install -e '.[test,dev]'` and `python -m pytest tests/replacement -q`.
 
 Code is licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES](LICENSES) for additional terms.
+
+## Reports and workbook transfer
+
+Use `object_type="report"` and `report_patch` with native group and item IDs. Inspect every structural change with `dl_container_preview`. Recover selected scalar fields from a verified same-profile snapshot using `dl_object_diff` and a revision-guarded save. For native export and import, follow the [transfer guide in Russian](docs/workbook-transfer.md). Switch profiles explicitly between environments and verify the resulting workbook and its dependencies.

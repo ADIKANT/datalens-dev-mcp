@@ -181,8 +181,11 @@ class CleanupService:
             identity = item["object_id"]
             try:
                 snapshots[identity] = get(item)
+                if identity not in preserve:
+                    self._check_membership(item)
             except (DataLensApiError, ValueError, TypeError) as exc:
-                if isinstance(exc, DataLensApiError) and _absent(exc) and identity not in preserve:
+                if (isinstance(exc, DataLensApiError) and _absent(exc) and identity not in preserve
+                        and self._absence_confirmed(item)):
                     snapshots[identity] = {"absent": True}
                     graph[identity], consumers[identity] = [], []
                     read_cache[("object", identity)] = snapshots[identity]
@@ -341,6 +344,7 @@ class CleanupService:
                         observed = fresh["observed_objects"][target["object_id"]]
                         if _digest(_cleanup_snapshot(current)) != observed["snapshot_digest"]:
                             raise WritePreconditionError("cleanup target or preserve root changed before delete")
+                    self._check_membership(item)
                     budget.phase = "consumer_preflight"
                     live = self.reader.object_relations(item["object_id"], direction="to")
                     if live.get("complete") is not True:
@@ -424,7 +428,7 @@ class CleanupService:
                     budget.check()
                     if self._already_absent(item):
                         item.update(status="already_absent", absence_verified=True, effect_outcome="applied",
-                                    evidence="exact saved-object readback returned confirmed HTTP 404")
+                                    evidence="exact saved-object lookup and independent absence verification")
                     else:
                         # A still-readable object does not prove an admitted request cannot apply later.
                         item.update(evidence="object remains readable; prior dispatch outcome is still unknown")
@@ -434,14 +438,33 @@ class CleanupService:
             record["write_replayed"] = False
             return self._save(record, budget)
 
+    def _check_membership(self, item: dict) -> None:
+        if item["object_type"] != "workbook":
+            return
+        # Entry relations alone cannot prove that deleting a workbook will not cascade.
+        scan = getattr(self.reader, "workbook_entries", None)
+        inventory = scan(item["object_id"], page_size=1, max_pages=1) if scan else {}
+        if inventory.get("complete") is not True or inventory.get("object_count") != 0:
+            raise InputContractError("Use dl_container_preview to review all workbook descendants before deletion")
+
+    def _absence_confirmed(self, item: dict[str, Any]) -> bool:
+        verify = getattr(self.reader, "confirm_absence", None)
+        return bool(verify and verify(item["object_type"], item["object_id"],
+                                      acknowledged=item.get("write_returned") is True))
+
     def _already_absent(self, item: dict[str, Any]) -> bool:
-        return self._read_if_present(item) is None
+        try:
+            return self._read_if_present(item) is None
+        except DataLensApiError as exc:
+            if item.get("write_returned") and _absent(exc):
+                return False
+            raise
 
     def _read_if_present(self, item: dict[str, Any]) -> dict[str, Any] | None:
         try:
             return self.reader.object_get(item["object_type"], item["object_id"], branch="saved")
         except DataLensApiError as exc:
-            if _absent(exc):
+            if _absent(exc) and self._absence_confirmed(item):
                 return None
             raise
 

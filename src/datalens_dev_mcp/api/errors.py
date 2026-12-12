@@ -52,6 +52,7 @@ class DataLensApiError(RuntimeError):
         provider_diagnostics: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
+        self.operation_id: str | None = None
         self.method = safe_diagnostic_id(method)
         self.http_status = http_status
         self.response_received = response_received
@@ -125,7 +126,7 @@ def is_confirmed_rejection(error: BaseException) -> bool:
         isinstance(error, DataLensApiError)
         and not isinstance(error, UncertainWriteError)
         and error.response_received is True
-        and error.http_status in {400, 401, 403, 404, 405, 409, 412, 413, 415, 422, 429}
+        and error.http_status in {400, 401, 403, 404, 405, 409, 412, 413, 415, 422, 423, 429}
     )
 
 
@@ -214,6 +215,8 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
     if status is not None:
         result["http_status"] = status
     if isinstance(error, DataLensApiError):
+        if safe_diagnostic_id(error.operation_id):
+            result["operation_id"] = error.operation_id
         result.update(response_received=error.response_received, stage=error.stage, method=error.method, provider_code=error.remote_code or None,
                       request_id=error.request_id, trace_id=error.trace_id)
         if error.provider_diagnostics is not None:

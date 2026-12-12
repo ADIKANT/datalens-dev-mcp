@@ -1,6 +1,6 @@
 ---
 name: datalens-dashboard
-description: Use when composing, updating, or visually verifying DataLens dashboard tabs, widgets, selectors, parameters, relations, styles, or layout. Not for standalone HTML Pages, SDK scripts, or metadata-only inspection.
+description: Use when composing, updating, or visually verifying DataLens report slides, dashboard tabs, widgets, selectors, parameters, relations, styles, or layout. Not for standalone HTML Pages, SDK scripts, or metadata-only inspection.
 ---
 
 # DataLens Dashboard

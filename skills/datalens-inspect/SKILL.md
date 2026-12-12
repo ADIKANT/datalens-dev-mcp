@@ -1,6 +1,6 @@
 ---
 name: datalens-inspect
-description: Use when reading DataLens metadata, authentication, workbook inventory, relations, current errors, or cloud RLS subject identities without changing objects or access. Not for authoring, backup, or independent SDK scripts.
+description: Use when reading DataLens metadata, authentication, navigation, tenant flags, reports, collection and workbook inventory, relations, current errors, or cloud RLS subject identities without changing objects or access. Not for authoring, backup, or independent SDK scripts.
 ---
 
 # DataLens Inspect

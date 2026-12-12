@@ -1,19 +1,55 @@
 """Reviewed ownership and effects. A provider specification cannot enable execution."""
+
 from __future__ import annotations
 
 from typing import Any
 
 OBJECTS = {
-    "Connection": "connection", "Dataset": "dataset", "EditorChart": "editor_chart",
-    "WizardChart": "wizard_chart", "QLChart": "ql_chart", "Dashboard": "dashboard",
-    "HtmlPage": "html_page", "Workbook": "workbook",
+    "Connection": "connection",
+    "Dataset": "dataset",
+    "EditorChart": "editor_chart",
+    "WizardChart": "wizard_chart",
+    "QLChart": "ql_chart",
+    "Dashboard": "dashboard",
+    "HtmlPage": "html_page",
+    "Workbook": "workbook",
+    "Report": "report",
 }
 # Explicit closed bindings. Only domain handlers may select these operations.
 OWNERS = {
+    "dl_tenant_details": ["getTenantDetails"],
+    "dl_html_page_preview": ["getHtmlPagePreviewUrl"],
+    "dl_navigation": ["getEntries", "listDirectory", "dlsSuggest", "checkFavorites", "listFavorites"],
+    "dl_collections": [
+        "getCollection",
+        "getCollectionBreadcrumbs",
+        "getCollectionContent",
+        "getCollectionsByIds",
+        "getWorkbooksByIds",
+        "getRootCollectionPermissions",
+    ],
+    "dl_container_apply": [
+        "createCollection",
+        "updateCollection",
+        "moveCollection",
+        "moveCollections",
+        "deleteCollection",
+        "deleteCollections",
+        "moveWorkbook",
+        "moveWorkbooks",
+        "deleteWorkbooks",
+        "createFolder",
+        "deleteFolder",
+        "moveFolderEntry",
+    ],
+    "dl_entry_lock": ["createEntryLock", "extendEntryLock", "deleteEntryLock"],
+    "dl_workbook_export": ["startWorkbookExport", "cancelWorkbookExport"],
+    "dl_workbook_import": ["startWorkbookImport"],
+    "dl_workbook_transfer_status": ["getWorkbookExportStatus", "getWorkbookExportResult", "getWorkbookImportStatus"],
     "dl_auth_refresh": ["exchangeServiceAccountToken"],
     "dl_workbooks_list": ["getWorkbooksList"],
     "dl_workbook_entries": ["getWorkbookEntries"],
-    "dl_object_get": ["get" + kind for kind in OBJECTS] + ["getHtmlPagePreviewUrl"],
+    "dl_object_get": ["get" + kind for kind in OBJECTS],
     "dl_object_create": ["create" + kind for kind in OBJECTS],
     "dl_object_update": ["update" + kind for kind in OBJECTS] + ["renameEntry"],
     "dl_cleanup_apply": ["delete" + kind for kind in OBJECTS],
@@ -29,26 +65,106 @@ OWNERS = {
     "dl_entry_state_create": ["createEntryState"],
 }
 SDK_OPERATIONS = {verb + name for verb in ("get", "create", "update", "delete") for name in OBJECTS} - {
-    "updateDataset", "getHtmlPage", "updateHtmlPage", "deleteHtmlPage",
-} | {"renameEntry", "getHtmlPagePreviewUrl"}
+    "updateDataset",
+    "getHtmlPage",
+    "updateHtmlPage",
+    "deleteHtmlPage",
+    "getReport",
+    "createReport",
+    "updateReport",
+    "deleteReport",
+} | {"renameEntry", "getHtmlPagePreviewUrl", "createCollection", "moveCollection",
+     "updateCollection", "moveWorkbook"}
+# Only explicitly admitted adapters enter the strict path. Legacy SDK owners also
+# validate domain-specific DTOs where the provider schema is incomplete.
+STRICT_METHODS = {
+    "getTenantDetails",
+    "getEntries",
+    "listDirectory",
+    "dlsSuggest",
+    "checkFavorites",
+    "listFavorites",
+    "getCollection",
+    "getCollectionBreadcrumbs",
+    "getCollectionContent",
+    "getCollectionsByIds",
+    "getWorkbooksByIds",
+    "getRootCollectionPermissions",
+    "createCollection",
+    "updateCollection",
+    "moveCollection",
+    "moveCollections",
+    "deleteCollection",
+    "deleteCollections",
+    "moveWorkbook",
+    "moveWorkbooks",
+    "deleteWorkbooks",
+    "createFolder",
+    "deleteFolder",
+    "moveFolderEntry",
+    "createEntryLock",
+    "extendEntryLock",
+    "deleteEntryLock",
+    "startWorkbookExport",
+    "cancelWorkbookExport",
+    "startWorkbookImport",
+    "getWorkbookExportStatus",
+    "getWorkbookExportResult",
+    "getWorkbookImportStatus",
+    "getReport",
+    "createReport",
+    "updateReport",
+    "deleteReport",
+}
 READ_EFFECTS = {"read", "data_read", "validation", "render"}
 PERMISSION_CHANGES = {
-    "modifyPermissions", "updateCollectionAccessBindings", "updateWorkbookAccessBindings",
-    "updateSharedEntryAccessBindings", "createSharedEntryBinding", "updateSharedEntryBinding", "deleteSharedEntryBinding",
+    "modifyPermissions",
+    "updateCollectionAccessBindings",
+    "updateWorkbookAccessBindings",
+    "updateSharedEntryAccessBindings",
+    "createSharedEntryBinding",
+    "updateSharedEntryBinding",
+    "deleteSharedEntryBinding",
 }
-COMPUTE = {"TrinoClusters", "SparkClusters", "SparkJobs", "SparkApplications", "AirflowClusters",
-           "CloudEnvironments", "RestCatalogs", "DataTransfers"}
+COMPUTE = {
+    "TrinoClusters",
+    "SparkClusters",
+    "SparkJobs",
+    "SparkApplications",
+    "AirflowClusters",
+    "CloudEnvironments",
+    "RestCatalogs",
+    "DataTransfers",
+}
 EFFECTS = {
-    "exchangeServiceAccountToken": "authentication", "getDatasetData": "data_read", "getChartData": "data_read",
-    "validateDataset": "validation", "getChartScreenshot": "render", "getDashScreenshot": "render",
-    "createEntryState": "state_create", "assignLicenses": "licensing", "setLicenseLimit": "licensing",
-    "createBucketDownloadUrl": "data_export", "createBucketUploadUrl": "data_upload",
-    "startWorkbookExport": "data_export", "startWorkbookImport": "import", "getWorkbookExportResult": "data_read",
-    "createEmbeddingSecret": "secret_create", "deleteEmbeddingSecret": "secret_delete",
-    "createSubscription": "delivery", "updateSubscription": "delivery", "deleteSubscription": "delete",
-    "getSubscription": "read", "getSubscriptions": "read", "createQLChart": "write", "updateQLChart": "write",
-    "createEmbed": "embedding", "updateEmbed": "embedding", "activateDataTransfer": "data_transfer",
-    "deactivateDataTransfer": "stop_transfer", "getAsyncSqlQueryResult": "data_read",
+    "exchangeServiceAccountToken": "authentication",
+    "getDatasetData": "data_read",
+    "getChartData": "data_read",
+    "validateDataset": "validation",
+    "getChartScreenshot": "render",
+    "getDashScreenshot": "render",
+    "createEntryState": "state_create",
+    "assignLicenses": "licensing",
+    "setLicenseLimit": "licensing",
+    "createBucketDownloadUrl": "data_export",
+    "createBucketUploadUrl": "data_upload",
+    "startWorkbookExport": "data_export",
+    "startWorkbookImport": "import",
+    "getWorkbookExportResult": "data_read",
+    "createEmbeddingSecret": "secret_create",
+    "deleteEmbeddingSecret": "secret_delete",
+    "createSubscription": "delivery",
+    "updateSubscription": "delivery",
+    "deleteSubscription": "delete",
+    "getSubscription": "read",
+    "getSubscriptions": "read",
+    "createQLChart": "write",
+    "updateQLChart": "write",
+    "createEmbed": "embedding",
+    "updateEmbed": "embedding",
+    "activateDataTransfer": "data_transfer",
+    "deactivateDataTransfer": "stop_transfer",
+    "getAsyncSqlQueryResult": "data_read",
 }
 
 
@@ -96,8 +212,12 @@ def policy(operation: dict[str, Any]) -> dict[str, Any]:
     effect = effect_of(method, group)
     backend = "official_sdk" if method in SDK_OPERATIONS else "public_api_adapter"
     if operation.get("api_version") == "2" and operation.get("legacy_format"):
-        if method in {"createDashboard", "updateDashboard", "createWizardChart", "updateWizardChart",
-                      "createReport", "updateReport"}:
+        if method in {
+            "createDashboard",
+            "updateDashboard",
+            "createWizardChart",
+            "updateWizardChart",
+        }:
             tool = None
         if method in {"getDashboard", "getWizardChart", "getReport"}:
             backend = "legacy_read_adapter"
@@ -106,14 +226,23 @@ def policy(operation: dict[str, Any]) -> dict[str, Any]:
     if method == "exchangeServiceAccountToken":
         backend = "enterprise_credentials"
     return {
-        "tool": tool, "backend": backend if tool else None, "effect": effect, "readonly": effect in READ_EFFECTS,
+        "tool": tool,
+        "backend": backend if tool else None,
+        "effect": effect,
+        "readonly": effect in READ_EFFECTS,
         "completion": completion_of(method, group, effect),
         "object_type": next((kind for name, kind in OBJECTS.items() if method.endswith(name)), group),
         "revision_adapter": "public_api_adapter" if method == "getDatasetData" else None,
         "conditional_effects": ["s3_upload"] if effect == "render" else [],
         "implementation_status": "implemented" if tool else "documented",
         "verification_status": "schema_available",
-        "documented": True, "schema_available": True, "implemented": bool(tool),
-        "contract_tested": False, "installation_available": None, "permission_verified": None,
-        "provider_verified": False, "readback_verified": False, "visual_verified": False,
+        "documented": True,
+        "schema_available": True,
+        "implemented": bool(tool),
+        "contract_tested": False,
+        "installation_available": None,
+        "permission_verified": None,
+        "provider_verified": False,
+        "readback_verified": False,
+        "visual_verified": False,
     }

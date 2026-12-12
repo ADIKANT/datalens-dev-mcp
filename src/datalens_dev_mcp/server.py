@@ -33,6 +33,7 @@ from datalens_dev_mcp.dataset.contracts import extract_dataset_fields, validate_
 from datalens_dev_mcp.dataset.preview import DatasetPreviewService
 from datalens_dev_mcp.editor.validation import validate_editor_draft
 from datalens_dev_mcp.maintenance import admin_capabilities
+from datalens_dev_mcp.objects import containers, locks, navigation, transfer
 from datalens_dev_mcp.objects.backup import BackupService
 from datalens_dev_mcp.objects.cleanup import CleanupService
 from datalens_dev_mcp.objects.read import ObjectReadService
@@ -40,6 +41,7 @@ from datalens_dev_mcp.objects.write import default_mutation_service
 from datalens_dev_mcp.operation_store import OperationStore, compact_operation, normalize_operation
 from datalens_dev_mcp.runtime_identity import runtime_identity
 from datalens_dev_mcp.schemas.domain import BOOL, EDITION, EVIDENCE_TOOLS, IDS, REVISION, STR, VERSION
+from datalens_dev_mcp.schemas.navigation import BOOK_FILTERS, ENTRY_FILTERS, NAVIGATION_TOOLS
 from datalens_dev_mcp.schemas.tool_inputs import (
     CHANGE,
     DASHBOARD_PATCH,
@@ -50,6 +52,7 @@ from datalens_dev_mcp.schemas.tool_inputs import (
     PARAM,
     READ_FIELDS,
     READ_VIEW,
+    REPORT_PATCH,
     SORT,
     STRING,
     TARGET,
@@ -57,7 +60,9 @@ from datalens_dev_mcp.schemas.tool_inputs import (
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
 ToolHandler = Callable[..., dict[str, Any]]
-BOUNDED_READ_TOOLS = {"dl_chart_data", "dl_entry_state_get", "dl_object_get", "dl_object_relations", "dl_object_revisions", "dl_workbooks_list",
+BOUNDED_MUTATIONS = {"dl_workbook_export", "dl_workbook_import", "dl_container_apply", "dl_object_create", "dl_object_update", "dl_object_publish", "dl_entry_lock"}
+BOUNDED_READ_TOOLS = {"dl_tenant_details", "dl_workbook_transfer_preview", "dl_workbook_transfer_status",
+                      "dl_container_preview", "dl_collections", "dl_navigation", "dl_html_page_preview", "dl_chart_data", "dl_entry_state_get", "dl_object_get", "dl_object_relations", "dl_object_revisions", "dl_workbooks_list",
                       "dl_workbook_entries", "dl_dashboard_snapshot", "dl_dataset_preview", "dl_operation_reconcile"}
 
 
@@ -118,6 +123,13 @@ def dl_method_schema(method: str, detail: bool = False, installation: str | None
     return describe(method, detail=detail, installation=installation, api_version=api_version, section=section)
 
 
+def dl_html_page_preview(entry_id: str, branch: str | None = None, revision_id: str | None = None,
+                         lang: str | None = None, theme: str | None = None) -> dict:
+    """Temporary URL for an explicit preview request. Never enters the operation store."""
+    url = get_runtime().sdk.html_preview(entry_id, branch=branch, revision_id=revision_id, lang=lang, theme=theme)
+    return {"ok": True, "url": url, "temporary": True, "entry_id": entry_id}
+
+
 def dl_chart_data(**arguments: Any) -> dict:
     return evidence.chart_data(get_runtime(), **arguments)
 
@@ -139,14 +151,55 @@ def _read_service() -> ObjectReadService:
     return ObjectReadService(api=runtime.api, sdk=runtime.sdk)
 
 
-def dl_workbooks_list(page_size: int = 100, max_pages: int = 100, continuation: str | None = None) -> dict[str, Any]:
-    return _read_service().workbooks_list(page_size=page_size, max_pages=max_pages, continuation=continuation)
+def dl_tenant_details() -> dict:
+    return navigation.tenant_details(get_runtime())
+
+
+def dl_workbook_transfer_preview(**arguments: Any) -> dict:
+    return transfer.preview(get_runtime(), **arguments)
+
+
+def dl_workbook_transfer_status(**arguments: Any) -> dict:
+    return transfer.status(get_runtime(), **arguments)
+
+
+def dl_workbook_export(**arguments: Any) -> dict:
+    return transfer.export_workbook(get_runtime(), **arguments)
+
+
+def dl_workbook_import(**arguments: Any) -> dict:
+    return transfer.import_workbook(get_runtime(), **arguments)
+
+
+def dl_container_preview(**arguments: Any) -> dict:
+    return containers.preview(get_runtime(), **arguments)
+
+
+def dl_container_apply(**arguments: Any) -> dict:
+    return containers.apply(get_runtime(), **arguments)
+
+
+def dl_entry_lock(**arguments: Any) -> dict:
+    return locks.entry_lock(get_runtime(), **arguments)
+
+
+def dl_navigation(**arguments: Any) -> dict:
+    return navigation.navigation(get_runtime(), **arguments)
+
+
+def dl_collections(**arguments: Any) -> dict:
+    return navigation.collections(get_runtime(), **arguments)
+
+
+def dl_workbooks_list(page_size: int = 100, max_pages: int = 100, continuation: str | None = None,
+                      **options) -> dict[str, Any]:
+    return _read_service().workbooks_list(page_size=page_size, max_pages=max_pages, continuation=continuation, **options)
 
 
 def dl_workbook_entries(workbook_id: str, page_size: int = 100, max_pages: int = 100,
-                        continuation: str | None = None) -> dict[str, Any]:
+                        continuation: str | None = None, **options) -> dict[str, Any]:
     return _read_service().workbook_entries(workbook_id, page_size=page_size, max_pages=max_pages,
-                                           continuation=continuation)
+                                           continuation=continuation, **options)
 
 
 def dl_object_get(
@@ -385,11 +438,14 @@ def dl_editor_validate(
 
 def dl_object_diff(
     object_type: str, object_id: str, patch: dict[str, Any] | None = None, include_proposed: bool = False,
-    dashboard_patch: dict[str, Any] | None = None,
+    restore: dict[str, Any] | None = None,
+    dashboard_patch: dict[str, Any] | None = None, report_patch: dict[str, Any] | None = None,
     artifact_path: str | None = None, artifact_sha256: str | None = None, expected_revision: str | None = None,
 ) -> dict[str, Any]:
     return default_mutation_service().diff(
         object_type, object_id, patch, dashboard_patch=dashboard_patch, include_proposed=include_proposed,
+        **({"restore": restore} if restore is not None else {}),
+        **({"report_patch": report_patch} if report_patch is not None else {}),
         **({"artifact_path": artifact_path, "artifact_sha256": artifact_sha256, "expected_revision": expected_revision}
            if any(value is not None for value in (artifact_path, artifact_sha256, expected_revision)) else {}),
     )
@@ -440,6 +496,8 @@ def dl_operation_reconcile(operation_id: str, investigate_create: bool = False) 
     record = OperationStore().get(operation_id)
     if mismatch := _scope_mismatch(record, operation_id):
         return mismatch
+    if record is not None and record.get("semantic_contract") == "domain_v1":
+        return OperationStore.domain_result(record, reused=True)
     if record is not None and record.get("effect") == "cleanup":
         with operation_budget():
             return compact_operation(_cleanup_service().reconcile(operation_id))
@@ -513,12 +571,23 @@ TOOLS: dict[str, ToolHandler] = {
     "dl_capabilities": dl_capabilities,
     "dl_chart_data": dl_chart_data,
     "dl_screenshot": dl_screenshot,
+    "dl_html_page_preview": dl_html_page_preview,
     "dl_entry_state_get": dl_entry_state_get,
     "dl_entry_state_create": dl_entry_state_create,
     "dl_server_info": dl_server_info,
     "dl_auth_check": dl_auth_check,
     "dl_auth_refresh": dl_auth_refresh,
     "dl_method_schema": dl_method_schema,
+    "dl_tenant_details": dl_tenant_details,
+    "dl_workbook_transfer_status": dl_workbook_transfer_status,
+    "dl_workbook_transfer_preview": dl_workbook_transfer_preview,
+    "dl_workbook_export": dl_workbook_export,
+    "dl_workbook_import": dl_workbook_import,
+    "dl_container_preview": dl_container_preview,
+    "dl_container_apply": dl_container_apply,
+    "dl_entry_lock": dl_entry_lock,
+    "dl_navigation": dl_navigation,
+    "dl_collections": dl_collections,
     "dl_workbooks_list": dl_workbooks_list,
     "dl_workbook_entries": dl_workbook_entries,
     "dl_object_get": dl_object_get,
@@ -545,6 +614,7 @@ TOOLS: dict[str, ToolHandler] = {
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
     *EVIDENCE_TOOLS,
+    *NAVIGATION_TOOLS,
     {
         "name": "dl_server_info",
         "description": "Return active process/package identity, capability revision and installed version comparison without accessing DataLens or the project.",
@@ -595,6 +665,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
+                **BOOK_FILTERS,
                 "page_size": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100},
                 "max_pages": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100},
                 "continuation": {"type": ["string", "null"], "description": "Resume the returned scope-bound inventory cursor."},
@@ -609,6 +680,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
+                **ENTRY_FILTERS,
                 "workbook_id": {"type": "string", "minLength": 1},
                 "page_size": {"type": "integer", "minimum": 1, "maximum": 200, "default": 100},
                 "max_pages": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100},
@@ -625,7 +697,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "object_type": {"type": "string", "enum": ["chart", "widget", "editor_chart", "wizard_chart", "ql_chart", "dashboard", "dash", "dataset", "connection", "workbook", "html_page", "advanced_chart", "advanced-chart_node", "table_node", "d3_node", "markdown_node", "control_node"]},
+                "object_type": {"type": "string", "enum": ["chart", "widget", "editor_chart", "wizard_chart", "ql_chart", "dashboard", "dash", "dataset", "connection", "workbook", "html_page", "report", "advanced_chart", "advanced-chart_node", "table_node", "d3_node", "markdown_node", "control_node"]},
                 "object_id": {"type": "string", "minLength": 1},
                 "branch": {"type": "string", "enum": ["saved", "published"], "default": "saved"},
                 "revision_id": {"type": ["string", "null"]},
@@ -803,14 +875,18 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "object_type": {"type": "string", "minLength": 1},
                 "object_id": {"type": "string", "minLength": 1},
                 "patch": {"type": "object"},
-                "dashboard_patch": DASHBOARD_PATCH,
+                "dashboard_patch": DASHBOARD_PATCH, "report_patch": REPORT_PATCH,
+                "restore": CHANGE["properties"]["restore"],
                 "include_proposed": {"type": "boolean", "default": False},
                 "artifact_path": STRING,
                 "artifact_sha256": CHANGE["properties"]["artifact_sha256"],
                 "expected_revision": STRING,
             },
             "required": ["object_type", "object_id"],
-            "oneOf": [{"required": ["patch"]}, {"required": ["artifact_path"]}, {"required": ["dashboard_patch"],
+            "oneOf": [{"required": ["patch"]}, {"required": ["artifact_path"]},
+                      {"required": ["restore"]},
+                      {"required": ["report_patch"], "properties": {"object_type": {"const": "report"}}},
+                      {"required": ["dashboard_patch"],
                        "properties": {"object_type": {"const": "dashboard"}}}],
             "additionalProperties": False,
         },
@@ -904,7 +980,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_backup_export",
-        "description": "Export exact object snapshots and a completeness manifest to local files; this is not a full-restore claim.",
+        "description": "Export scoped local snapshots. Use verified SHA-256 and selected scalar paths in dl_object_diff restore, then dl_object_update with expected_revision.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1054,7 +1130,7 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
             if name in BOUNDED_READ_TOOLS:
                 with read_budget(DataLensConfig.from_env().read_budget_sec):
                     result = handler(**supplied)
-            elif name in {"dl_object_create", "dl_object_update", "dl_object_publish"}:
+            elif name in BOUNDED_MUTATIONS:
                 with operation_budget(DataLensConfig.from_env().operation_budget_sec):
                     result = handler(**supplied)
             else:
@@ -1136,7 +1212,7 @@ def _run_domain_request(request: dict[str, Any], cancellation: Event,
         args = params.get("arguments", {}) if isinstance(params, dict) else {}
         schema = next((item["inputSchema"] for item in TOOL_SCHEMAS if item["name"] == name), None)
         ordinary_read = name in BOUNDED_READ_TOOLS
-        mutation = name in {"dl_object_create", "dl_object_update", "dl_object_publish"}
+        mutation = name in BOUNDED_MUTATIONS
         if (not mutation and name not in {"dl_cleanup_preview", "dl_cleanup_apply"} | BOUNDED_READ_TOOLS or schema is None
                 or not Draft202012Validator(schema).is_valid(args)):
             emit(handle_request(request))

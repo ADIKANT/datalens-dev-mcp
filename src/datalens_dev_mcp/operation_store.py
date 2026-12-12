@@ -13,6 +13,7 @@ from typing import Any
 
 from datalens_dev_mcp.api.errors import (
     ERROR_DIAGNOSTIC_FIELDS,
+    DataLensApiError,
     DataLensSafetyError,
     InputContractError,
     UncertainWriteError,
@@ -51,6 +52,91 @@ class OperationStore:
         if not isinstance(value, dict):
             raise TypeError(f"invalid operation record: {operation_id}")
         return value
+
+    def scoped(self, operation_id: str, scope: str, *, effect: str | None = None) -> dict:
+        """Bind long-running provider identifiers and reusable receipts to the original profile."""
+        from datalens_dev_mcp.api.discovery import unavailable
+
+        record = self.get(operation_id)
+        if not record:
+            raise InputContractError("No operation with this local operation_id")
+        if record.get("provider_scope") != scope:
+            raise unavailable("scope_mismatch", "Continue with the original installation and account")
+        if effect and record.get("effect") != effect:
+            raise InputContractError("Operation kind mismatch")
+        return record
+
+    @contextmanager
+    def domain_claim(self, scope: str, operation_id: str | None, effect: str, intent: dict, *,
+                     targets: tuple[str, ...] = ()):
+        """Use the same write lease, durable intent and unknown outcome fence for typed domain changes.
+
+        Enter after read-only checks, immediately before the provider call. Store only a digest of
+        the intent. In particular no SQL, secrets, raw provider responses or signed URLs belong here.
+        """
+        from uuid import uuid4
+
+        from datalens_dev_mcp.api.errors import error_response
+
+        key = operation_id or str(uuid4())
+        digest = hashlib.sha256(json.dumps(intent, sort_keys=True, allow_nan=False,
+                                          separators=(",", ":")).encode()).hexdigest()
+        with self.mutation_lease(key) as owned:
+            if not owned:
+                raise DataLensSafetyError("This operation is already being sent. Read dl_operation_get")
+            if self.get(key):
+                self.scoped(key, scope, effect=effect)
+            admitted, record = self.claim({"ok": False, "status": "pending", "operation_id": key, "effect": effect,
+                                           "request_digest": digest, "provider_scope": scope, "write_targets": list(targets),
+                                           "semantic_contract": "domain_v1", "results": [],
+                                           "next_action": "Inspect the original receipt before any new attempt."})
+            if not admitted:
+                yield record, self.domain_result(record, reused=True)
+                return
+            try:
+                yield record, None
+            except Exception as exc:
+                if record.get("status") == "pending":
+                    failure = error_response(exc, effect_possible=True)
+                    uncertain = failure.get("code") == "write_outcome_unknown"
+                    record.update(ok=False, status="uncertain" if uncertain else "rejected",
+                                  code=failure["code"], effect_outcome="unknown" if uncertain else "not_applied",
+                                  next_action=failure["next_action"])
+                    self.put(record)
+                    if uncertain:
+                        unknown = UncertainWriteError(
+                            f"Outcome unknown for operation_id {key}. Do not repeat the write.",
+                            method=getattr(exc, "method", ""), stage=getattr(exc, "stage", "transport"),
+                            response_received=getattr(exc, "response_received", False),
+                        )
+                        unknown.operation_id = key
+                        raise unknown from exc
+                if isinstance(exc, DataLensApiError):
+                    exc.operation_id = key
+                raise
+
+    @staticmethod
+    def domain_result(record: dict, *, reused: bool = False) -> dict:
+        return {**deepcopy(record.get("progress", {})),
+                **{field: record[field] for field in ("ok", "operation_id", "effect", "status", "code",
+                                                        "next_action", "readback_verified", "effect_outcome")
+                   if field in record}, "write_replayed": False, "reused_receipt": reused}
+
+    def finish_domain(self, record: dict, progress: dict, *, status: str = "completed",
+                      verified: bool = False, next_action: str | None = None) -> dict:
+        """Persist selected safe metadata, including provider process IDs before subsequent reads."""
+        record.update(ok=status in {"completed", "running", "accepted"}, status=status, progress=progress,
+                      readback_verified=verified, effect_outcome="applied")
+        if next_action:
+            record["next_action"] = next_action
+        else:
+            record.pop("next_action", None)
+        try:
+            self.put(record)
+        except (OSError, UncertainWriteError, ValueError, TypeError) as exc:
+            raise UncertainWriteError("Could not persist the accepted effect. Inspect operation_id "
+                                      + record["operation_id"] + " before continuing.") from exc
+        return self.domain_result(record)
 
     @contextmanager
     def mutation_lease(self, operation_id: str):
@@ -170,7 +256,7 @@ class OperationStore:
             unknown_targets = {item.get("target", {}).get("object_id") for item in items
                                if item.get("status") in {"pending", "uncertain"}}
             known_targets = {item.get("target", {}).get("object_id") for item in items}
-            if other.get("status") == "pending":
+            if other.get("status") == "pending" or other.get("semantic_contract") == "domain_v1":
                 unknown_targets.update(set(other.get("write_targets", [])) - known_targets)
             if same_intent or targets.intersection(unknown_targets):
                 raise DataLensSafetyError("An earlier mutation has an unresolved intent or target; reconcile operation_id "
@@ -303,7 +389,7 @@ def normalize_operation(record: dict[str, Any]) -> dict[str, Any]:
     uncertain outcome merely because a later read reported a rejection.
     """
     result = deepcopy(record)
-    if result.get("effect") == "cleanup":
+    if result.get("effect") == "cleanup" or result.get("semantic_contract") == "domain_v1":
         return result
     items = [item for item in result.get("results", []) if isinstance(item, dict)]
     if not items:
@@ -393,7 +479,8 @@ def compact_operation(record: dict[str, Any]) -> dict[str, Any]:
         for key in ("ok", "operation_id", "effect", "status", "warnings", "write_replayed", "next_action", "detail_pruned",
                     "auth_scope", "provider_scope", "ordered_delete_digest", "preserve_roots", "dependency_fingerprint",
                     "preview_digest", "progress", "new_delete_dispatched", "observed_objects", "runtime",
-                    "store_version", "repeat_of", "task_complete", "semantic_contract", "owner_active")
+                    "store_version", "repeat_of", "task_complete", "semantic_contract", "owner_active",
+                    "readback_verified", "effect_outcome", "code")
         if key in record
     }
     compact_items = []

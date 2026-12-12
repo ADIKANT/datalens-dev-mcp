@@ -25,7 +25,7 @@ from datalens_dev_mcp.wizard.native import NATIVE_SETTINGS, WIRE_TYPES, apply_na
 _ENTRY_EDGE = r"A-Za-zА-Яа-яЁё0-9_@()%"
 _ENTRY_INNER = _ENTRY_EDGE + r".,:;'\u00A0\u180E\u2000-\u200B\u202F\u205F\u3000\uFEFF| \-–—−$*&"
 _CLOUD_ENTRY_TYPES = frozenset({
-    "dataset", "connection", "wizard_chart", "editor_chart", "ql_chart", "dashboard",
+    "dataset", "connection", "wizard_chart", "editor_chart", "ql_chart", "dashboard", "report",
     "advanced-chart_node", "advanced_chart", "table_node", "d3_node", "markdown_node", "control_node",
 })
 
@@ -90,7 +90,7 @@ WIZARD_SETTINGS = NATIVE_SETTINGS | frozenset(
         "family", "project_root", "presentation", "grid_reason", "measure_colors",
     }
 )
-SUPPORTED_OBJECT_TYPES = frozenset({"dataset", "wizard_chart", "dashboard", *EDITOR_OBJECT_TYPES})
+SUPPORTED_OBJECT_TYPES = frozenset({"dataset", "wizard_chart", "dashboard", "report", *EDITOR_OBJECT_TYPES})
 KNOWN_NOT_CHECKED_TYPES = frozenset({"connection", "workbook", "ql_chart", "html_page"})
 
 
@@ -447,6 +447,19 @@ def _validate_supported_draft(draft: Mapping[str, Any], object_type: str, *, ins
         except (KeyError, ValueError, TypeError) as exc:
             errors.append(_error("ql_contract_invalid", "ql", str(exc)))
         return errors, ["ql_static_contract"]
+    if object_type == "report":
+        from datalens_dev_mcp.api.schemas import OperationRegistry
+        from datalens_dev_mcp.authoring.reports import prepare_report
+        from datalens_dev_mcp.dashboard.composition import bind_object_references
+
+        try:
+            spec = draft["report"]
+            bound = bind_object_references(spec, {key: "static-" + key for key in object_references(spec)})
+            prepare_report(bound, draft["name"], {"workbook_id": "local-validation"},
+                           registry or OperationRegistry.load(installation or "yacloud"))
+        except (KeyError, ValueError, TypeError, AttributeError) as exc:
+            errors.append(_error("report_contract_invalid", "report", _compact_error(exc)))
+        return errors, ["report_static_contract"]
     if object_type == "connection":
         from datalens_dev_mcp.api.connections import connection_parameters
         from datalens_dev_mcp.api.schemas import OperationRegistry
@@ -498,7 +511,7 @@ def _validate_supported_draft(draft: Mapping[str, Any], object_type: str, *, ins
             # Real SDK conversion checks settings, groups, geometry and hints
             # without constructing a provider session or calling build().
             from datalens_dev_mcp.api.sdk_adapter import prepare_dashboard_wire
-            from datalens_dev_mcp.dashboard.composition import bind_object_references, object_references
+            from datalens_dev_mcp.dashboard.composition import bind_object_references
 
             try:
                 bound = bind_object_references(dict(dashboard), {ref: ref for ref in object_references(dashboard)})

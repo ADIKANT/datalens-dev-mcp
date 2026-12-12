@@ -17,6 +17,10 @@
 | Сохранение и выпуск | `dl_object_create`, `dl_object_update`, `dl_object_publish` | Чтение после записи. Публикация отдельно из проверенной сохранённой версии |
 | Неизвестный исход | `dl_operation_get`, `dl_operation_reconcile` | Квитанция и фактический результат без повторной записи |
 | Резервная копия и удаление | `dl_backup_export`, `dl_cleanup_preview`, `dl_cleanup_apply` | Полнота локальной копии, зависимости, точное подтверждение целей и проверка оставшихся объектов |
+| Отчёты и страницы | `dl_html_page_preview`, `dl_object_diff`, `dl_object_update` | Временная ссылка по запросу. Для отчётов проверяйте ID слайда, элемента и вкладки |
+| Каталог | `dl_tenant_details`, `dl_navigation`, `dl_collections` | Доступность папок, настройки установки, поиск, избранное, содержимое и родительская цепочка |
+| Изменение структуры | `dl_container_preview`, `dl_container_apply`, `dl_entry_lock` | Точный состав, конфликты имён, наследуемые права и владение блокировкой |
+| Перенос воркбуков | `dl_workbook_transfer_preview`, `dl_workbook_export`, `dl_workbook_import`, `dl_workbook_transfer_status` | [Порядок переноса и восстановления](workbook-transfer.md), состояние процесса, возможные пропуски, соответствие объектов и настроек |
 | Лицензии | `dl_admin_inventory`, `dl_admin_assign_licenses` | Сначала права и лимиты. Передайте `user_ids` или однозначные прежние `assignments` |
 
 ## Примеры чтения

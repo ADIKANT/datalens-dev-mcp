@@ -17,6 +17,10 @@ Read the installed `tools/list` for each tool's input schema and required fields
 | Save and release | `dl_object_create`, `dl_object_update`, `dl_object_publish` | Saved readback and separate publication from the verified revision |
 | Unknown outcome | `dl_operation_get`, `dl_operation_reconcile` | Receipt and observed state without replay |
 | Backup and deletion | `dl_backup_export`, `dl_cleanup_preview`, `dl_cleanup_apply` | Snapshot coverage, dependencies, exact confirmation and preservation checks |
+| Reports and HTML | `dl_html_page_preview`, `dl_object_diff`, `dl_object_update` | Retrieve preview URLs on demand only. Check report slide group, item and chart tab IDs |
+| Navigation | `dl_tenant_details`, `dl_navigation`, `dl_collections` | Tenant flags, folders, search, favorites, members, ancestors and page cursors |
+| Structure | `dl_container_preview`, `dl_container_apply`, `dl_entry_lock` | Check complete scope, name conflicts, inherited access risk and lock ownership |
+| Workbook transfer | `dl_workbook_transfer_preview`, `dl_workbook_export`, `dl_workbook_import`, `dl_workbook_transfer_status` | [Transfer guide in Russian](workbook-transfer.md). Verify process status, omissions, object mapping and settings |
 | Licenses | `dl_admin_inventory`, `dl_admin_assign_licenses` | Check authority and limits. Use `user_ids` or unambiguous legacy `assignments` |
 
 ## Read examples
