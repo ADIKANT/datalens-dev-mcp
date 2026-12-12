@@ -37,3 +37,7 @@ python3 -m venv .venv
 Для разработки установите `python -m pip install -e '.[test,dev]'` и выполните `python -m pytest tests/replacement -q`.
 
 Код распространяется по [Apache-2.0](LICENSE). Дополнительные условия указаны в [NOTICE](NOTICE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) и [LICENSES](LICENSES).
+
+## Отчёты и перенос
+
+Для слайдов используйте `object_type="report"` и `report_patch` по ID группы и элемента. Перед изменением структуры проверьте состав и зависимости через `dl_container_preview`. [Руководство](docs/workbook-transfer.md) описывает выборочное восстановление из локального снимка, штатный экспорт, импорт и сверку после явного переключения установки.

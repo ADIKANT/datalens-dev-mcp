@@ -14,6 +14,7 @@ from datalens_dev_mcp.api.budget import check_dispatch, current_budget
 from datalens_dev_mcp.api.discovery import InstallationCapabilities
 from datalens_dev_mcp.api.enterprise import EnterpriseCredential
 from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError, UncertainWriteError, response_diagnostics
+from datalens_dev_mcp.api.policy import STRICT_METHODS
 from datalens_dev_mcp.api.schemas import OperationRegistry, resolve
 from datalens_dev_mcp.config import DataLensConfig
 
@@ -238,7 +239,23 @@ class DataLensApiClient:
             headers["x-dl-org-id"] = self.config.org_id
         return headers
 
-    def read(self, method: str, payload: dict[str, Any] | None = None, *, allow_auth_refresh: bool = True) -> dict[str, Any]:
+    def _contract(self, method: str, payload: dict, *, readonly: bool) -> OperationRegistry | None:
+        if method not in STRICT_METHODS:
+            return None
+        if self.capabilities:
+            self.capabilities.require(method)
+        registry = self.capabilities.registry if self.capabilities else self.operation_registry
+        try:
+            op = registry.get(method)
+        except KeyError:
+            raise InputContractError(f"{method} is unavailable in this edition") from None
+        if not op["implemented"] or readonly != op["readonly"]:
+            raise InputContractError(f"{method} is unavailable for this version or effect")
+        registry.validate(method, payload)
+        return registry
+
+    def read(self, method: str, payload: dict[str, Any] | None = None, *, allow_auth_refresh: bool = True) -> dict | list:
+        contract = self._contract(method, dict(payload or {}), readonly=True)
         auth_refreshed = False
         transient_attempts = 0
         deadline = time.monotonic() + self.config.read_budget_sec
@@ -254,8 +271,12 @@ class DataLensApiClient:
             try:
                 headers = self._headers(method)
                 if isinstance(self.transport, HttpJsonTransport):
-                    return self.transport.call(method, dict(payload or {}), headers, deadline=deadline)
-                return self.transport.call(method, dict(payload or {}), headers)
+                    result = self.transport.call(method, dict(payload or {}), headers, deadline=deadline)
+                else:
+                    result = self.transport.call(method, dict(payload or {}), headers)
+                if contract:
+                    contract.validate(method, result, response=True)
+                return result
             except DataLensApiError as exc:
                 if (exc.http_status == 401 and allow_auth_refresh and not auth_refreshed
                         and self.token_refresher is not None):
@@ -285,6 +306,7 @@ class DataLensApiClient:
     def write(self, method: str, payload: dict[str, Any] | None = None) -> dict | list | None:
         try:
             request_payload = dict(payload or {})
+            contract = self._contract(method, request_payload, readonly=False)
             headers = self._headers(method)
         except DataLensApiError as exc:
             exc.dispatch_state = "not_dispatched"
@@ -292,7 +314,14 @@ class DataLensApiClient:
         except (ValueError, TypeError) as exc:
             raise InputContractError("Invalid request before dispatch") from exc
         try:
-            return self.transport.call(method, request_payload, headers)
+            result = self.transport.call(method, request_payload, headers)
+            if contract:
+                try:
+                    contract.validate(method, result, response=True)
+                except DataLensApiError as exc:
+                    raise UncertainWriteError("Provider accepted the request but returned an unexpected response",
+                                              method=method, response_received=True, stage="response_validation") from exc
+            return result
         except DataLensApiError as exc:
             if exc.http_status == 401 and self.credential:
                 self.credential.close()

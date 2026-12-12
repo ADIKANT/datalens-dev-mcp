@@ -117,7 +117,7 @@ class ObjectMutationService:
     def _active_registry(self, draft):
         caps = getattr(self.backend, "capabilities", None)
         methods = {"wizard_chart": "createWizardChart", "dashboard": "createDashboard",
-                   "ql_chart": "createQLChart", "connection": "createConnection"}
+                   "ql_chart": "createQLChart", "connection": "createConnection", "report": "createReport"}
         if caps and draft.get("object_type") in methods:
             caps.require(methods[draft["object_type"]])
             return caps.registry
@@ -125,11 +125,17 @@ class ObjectMutationService:
 
     def diff(
         self, object_type: str, object_id: str, patch: dict[str, Any] | None = None, *,
-        dashboard_patch: dict[str, Any] | None = None, include_proposed: bool = False,
+        restore: dict[str, Any] | None = None,
+        dashboard_patch: dict[str, Any] | None = None, report_patch: dict[str, Any] | None = None,
+        include_proposed: bool = False,
         artifact_path: str | None = None, artifact_sha256: str | None = None, expected_revision: str | None = None,
     ) -> dict[str, Any]:
-        if sum(value is not None for value in (patch, dashboard_patch, artifact_path)) != 1:
-            raise InputContractError("Supply exactly one of patch, dashboard_patch or artifact_path")
+        if sum(value is not None for value in (patch, dashboard_patch, report_patch, artifact_path, restore)) != 1:
+            raise InputContractError("Supply exactly one of patch, dashboard_patch, report_patch, restore or artifact_path")
+        if restore is not None:
+            from datalens_dev_mcp.objects.backup import restore_patch
+
+            patch = restore_patch({"object_type": object_type, "object_id": object_id, "restore": restore}, self.provider_scope)
         artifact = None
         if artifact_path is not None:
             artifact = _resolve_update_change({"object_type": object_type, "object_id": object_id,
@@ -141,11 +147,17 @@ class ObjectMutationService:
         if dashboard_patch is not None and object_type != "dashboard":
             raise InputContractError("dashboard_patch requires object_type dashboard")
         current = self.reader.object_get(object_type, object_id, branch="saved")
-        if artifact and (not _usable_full_read(current)
+        if (restore is not None or artifact) and (not _usable_full_read(current)
                 or expected_revision and current.get("identity", {}).get("revision_id") != expected_revision
-                or artifact.get("artifact_variant") and current.get("observed_identity", {}).get("subtype") != artifact["artifact_variant"]):
+                or artifact and artifact.get("artifact_variant") and current.get("observed_identity", {}).get("subtype") != artifact["artifact_variant"]):
             raise InputContractError("Artifact diff requires complete saved state with the expected revision and subtype")
-        if dashboard_patch is not None:
+        if report_patch is not None:
+            from datalens_dev_mcp.authoring.reports import edit_report
+
+            if object_type != "report" or not _usable_full_read(current):
+                raise InputContractError("report_patch requires the full saved report")
+            proposed, patch = edit_report(current["object"], report_patch)
+        elif dashboard_patch is not None:
             from datalens_dev_mcp.dashboard.composition import apply_dashboard_patch
 
             if not _usable_full_read(current):
@@ -201,7 +213,8 @@ class ObjectMutationService:
                 draft = drafts[index] = format_editor_payload(draft, str(draft.get("object_type")))
                 registry = self._active_registry(draft)
                 items[index]["warnings"] = advice(draft, prefix=f"drafts/{index}/", registry=registry)
-                if any(key in draft for key in ("wizard", "dashboard", "recipe_id", "connection", "ql")):
+                if draft.get("object_type") == "report" or any(
+                        key in draft for key in ("wizard", "dashboard", "recipe_id", "connection", "ql")):
                     errors, _ = _validate_supported_draft(
                         draft, str(draft.get("object_type")),
                         installation=getattr(getattr(self.backend, "config", None), "installation", "yacloud"),
@@ -288,7 +301,9 @@ class ObjectMutationService:
                 and any(change.get("object_type") != "dataset" for change in changes)):
             raise InputContractError("update delivery_mode=publish requires only Dataset changes and creates new revisions")
         try:
-            changes = [_resolve_update_change(change) for change in changes]
+            if delivery_mode != "save" and any("restore" in change for change in changes):
+                raise InputContractError("Restore creates a saved revision. Review it before publication")
+            changes = [_resolve_update_change(change, scope=self.provider_scope) for change in changes]
         except (ValueError, TypeError) as exc:
             raise InputContractError(safe_error_text(exc)) from exc
         admitted, record = self._record("update", {"changes": changes,
@@ -363,6 +378,22 @@ class ObjectMutationService:
                         "or dashboard_patch for native-ID edits; root data would not update entry/data"
                     )
                 proposed = semantic_merge(current["object"], patch)
+                if object_type == "html_page":
+                    if set(patch) - {"description", "content", "annotation"} or (
+                        "annotation" in patch and (not isinstance(patch["annotation"], dict)
+                                                   or set(patch["annotation"]) != {"description"}
+                                                   or "description" in patch)):
+                        raise InputContractError("Only HTML content and its description may be edited")
+                    if "description" in patch:
+                        patch["annotation"] = {"description": patch.pop("description")}
+                        proposed = semantic_merge(current["object"], patch)
+                if object_type == "report":
+                    if not expected or set(patch) - {"data", "meta", "annotation"}:
+                        raise InputContractError("A report edit requires expected_revision and only mutable content")
+                    if "report_patch" in change:
+                        from datalens_dev_mcp.authoring.reports import edit_report
+
+                        proposed, patch = edit_report(current["object"], change["report_patch"])
                 if "dashboard_patch" in change:
                     from datalens_dev_mcp.dashboard.composition import apply_dashboard_patch
 
@@ -458,7 +489,7 @@ class ObjectMutationService:
                     expected_revision=observed or None,
                     desired={} if object_type == "html_page" else _recordable(_publish_content(saved["object"])),
                 )
-                if object_type in {"dashboard", "wizard_chart", "editor_chart", "html_page"}:
+                if object_type in {"dashboard", "wizard_chart", "editor_chart", "html_page", "report"}:
                     item["required_published_revision"] = observed
                 self._begin(record, item)
                 response = self.backend.publish(object_type, object_id, saved)
@@ -711,6 +742,13 @@ class ObjectMutationService:
         self._save(record)
 
     def _returned(self, record: dict[str, Any], item: dict[str, Any], response: dict[str, Any]) -> None:
+        from datalens_dev_mcp.api.errors import safe_diagnostic_id
+
+        if item.get("target", {}).get("object_type") == "html_page":
+            for code in response.get("provider_warnings", ()) or ():
+                value = safe_diagnostic_id(code) or "html_page_warning"
+                item.setdefault("warnings", []).append({"code": "html_provider_warning", "path": "content",
+                                                        "message": value})
         item.update(write_returned=True, code="readback_pending", dispatch_state="dispatched", effect_outcome="applied")
         value = response.get("object") or {}
         entry = value.get("entry") if isinstance(value.get("entry"), dict) else value
@@ -992,8 +1030,15 @@ def _path_absent(payload: dict[str, Any], path: list[str]) -> bool:
     return isinstance(value, dict) and path[-1] not in value
 
 
-def _resolve_update_change(change: dict[str, Any]) -> dict[str, Any]:
-    if "dashboard_patch" in change:
+def _resolve_update_change(change: dict[str, Any], *, scope: str | None = None) -> dict[str, Any]:
+    if "restore" in change:
+        from datalens_dev_mcp.objects.backup import restore_patch
+
+        if set(change) != {"restore", "object_id", "object_type", "expected_revision"} or not change["expected_revision"]:
+            raise InputContractError("Restore requires an exact target and current expected_revision")
+        change = {**change, "patch": restore_patch(change, scope)}
+        del change["restore"]
+    if "dashboard_patch" in change or "report_patch" in change:
         from jsonschema import Draft202012Validator
 
         from datalens_dev_mcp.schemas.tool_inputs import CHANGE
@@ -1001,7 +1046,7 @@ def _resolve_update_change(change: dict[str, Any]) -> dict[str, Any]:
         invalid = next(Draft202012Validator(CHANGE).iter_errors(change), None)
         if invalid is not None:
             path = "/".join(str(part) for part in invalid.path) or "change"
-            raise InputContractError(f"Invalid dashboard_patch at {path} ({invalid.validator}); use dl_object_update schema")
+            raise InputContractError(f"Invalid addressed patch at {path} ({invalid.validator}); use dl_object_update schema")
     patch = change.get("patch")
     if isinstance(patch, dict) and (patch.get("full_state") is False or patch.get("read_view", "full") != "full"):
         raise InputContractError(

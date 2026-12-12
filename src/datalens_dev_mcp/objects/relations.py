@@ -18,6 +18,7 @@ SCOPE_TO_OBJECT_TYPE = {
     "ql": "ql_chart",
     "ql_chart": "ql_chart",
     "html_page": "html_page",
+    "report": "report",
 }
 
 EDITOR_SUBTYPES = {"table_node", "d3_node", "advanced-chart_node", "markdown_node", "control_node"}
@@ -32,7 +33,7 @@ def canonical_object_type(value: str) -> str:
     aliases = {**dict.fromkeys(EDITOR_SUBTYPES, "editor_chart"),
                "advanced_chart": "editor_chart", "dash": "dashboard", "widget": "chart"}
     canonical = aliases.get(value, value)
-    if canonical not in CHART_TYPES | {"workbook", "connection", "dataset", "chart", "dashboard", "html_page"}:
+    if canonical not in CHART_TYPES | {"workbook", "connection", "dataset", "chart", "dashboard", "html_page", "report"}:
         raise InputContractError("unsupported object_type; use a documented object family or subtype")
     return canonical
 
@@ -52,6 +53,8 @@ def object_identity(entry: Mapping[str, Any]) -> tuple[str, str]:
     if not scope and entry.get("workbookId") and not (entry.get("entryId") or entry.get("id")):
         scope = "workbook"
     subtype = str(entry.get("subtype") or entry.get("type") or nested.get("type") or "").lower()
+    if scope == "artifact" and subtype in {"html-page", "skill"}:
+        return object_id, "html_page" if subtype == "html-page" else "datalens_skill"
     if scope == "widget" or scope == subtype:
         if subtype.endswith("_wizard_node"):
             return object_id, "wizard_chart"
@@ -84,7 +87,7 @@ def compact_object_index(entries: Iterable[Mapping[str, Any]]) -> list[dict[str,
         for source, destination in (("key", "key"), ("workbookId", "workbook_id"),
                                     ("collectionId", "collection_id"), ("revId", "revision_id"),
                                     ("savedId", "saved_revision_id"), ("publishedId", "published_revision_id"),
-                                    ("hidden", "hidden")):
+                                    ("hidden", "hidden"), ("isLocked", "is_locked"), ("mirrored", "mirrored")):
             value = entry.get(source, nested.get(source))
             if value is not None and not (source == "key" and value == name):
                 item[destination] = value

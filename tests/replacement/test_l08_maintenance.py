@@ -33,6 +33,9 @@ class Reader:
         }
         self.relations = {"dash": [{"id": "shared", "type": "dataset"}], "shared": []}
 
+    def confirm_absence(self, kind, object_id, *, acknowledged):
+        return object_id in {"orphan", "gone"}
+
     def object_get(self, object_type: str, object_id: str, *, branch="saved", revision_id=None):
         del revision_id
         if object_id in {"missing", "orphan", "gone"}:

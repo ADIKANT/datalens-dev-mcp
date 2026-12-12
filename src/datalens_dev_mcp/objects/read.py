@@ -13,6 +13,7 @@ from datalens_dev_mcp.api.errors import (
     ResponseIdentityError,
     error_response,
 )
+from datalens_dev_mcp.objects.navigation import inventory_filters
 from datalens_dev_mcp.objects.relations import (
     CHART_TYPES,
     EDITOR_SUBTYPES,
@@ -44,6 +45,15 @@ class ObjectReadService:
         config = getattr(api, "config", None)
         self.connection_scope = config.scope_id() if hasattr(config, "scope_id") else None
         self.sdk = sdk
+
+    def confirm_absence(self, object_type: str, object_id: str, *, acknowledged: bool) -> bool:
+        """A 404 may hide an existing object. Require a delete ACK and a separate complete inventory."""
+        if not acknowledged:
+            return False
+        if object_type == "workbook":
+            return self.api.read("getWorkbooksByIds", {"workbookIds": [object_id]}) == []
+        result = self.api.read("getEntries", {"ids": [object_id], "pageSize": 1})
+        return result.get("entries") == [] and not result.get("nextPageToken")
 
     def object_revisions(
         self, entry_id: str, *, page_size: int = 25, page_token: str | None = None,
@@ -103,8 +113,8 @@ class ObjectReadService:
         return result
 
     def workbooks_list(self, *, page_size: int = 100, max_pages: int = 100,
-                       continuation: str | None = None) -> dict[str, Any]:
-        return self._paginate("getWorkbooksList", {}, page_size=page_size, max_pages=max_pages,
+                       continuation: str | None = None, **options) -> dict[str, Any]:
+        return self._paginate("getWorkbooksList", inventory_filters(options), page_size=page_size, max_pages=max_pages,
                               continuation=continuation)
 
     def workbook_entries(
@@ -114,10 +124,11 @@ class ObjectReadService:
         page_size: int = 100,
         max_pages: int = 100,
         continuation: str | None = None,
+        **options,
     ) -> dict[str, Any]:
         return self._paginate(
             "getWorkbookEntries",
-            {"workbookId": workbook_id},
+            {"workbookId": workbook_id, **inventory_filters(options, entries=True)},
             page_size=page_size,
             max_pages=max_pages,
             continuation=continuation,
@@ -213,6 +224,12 @@ class ObjectReadService:
             "consistency_note": "Numeric pagination is not an atomic inventory snapshot; membership may change.",
             "objects": compact_object_index(objects.values()),
         }
+        if "orderField" in base_payload or "orderBy" in base_payload:
+            positions = {key: i for i, key in enumerate(objects)}
+            result["objects"].sort(key=lambda row: positions[row["id"]])
+        if base_payload.get("includePermissionsInfo"):
+            for row in result["objects"]:
+                row["permissions"] = objects[row["id"]].get("permissions")
         if failure:
             result.update(error=failure["error"], code=failure["code"], next_action=failure["next_action"],
                           failed_page=start_page + pages, method=method)
@@ -251,6 +268,10 @@ class ObjectReadService:
             # Preserve v1 document coordinates, schemeVersion and legacy chart data.
             # Passing this object through a v3 SDK converter would silently migrate it.
             payload = raw.get("entry", raw)
+        elif requested_type == "report":
+            from datalens_dev_mcp.authoring.reports import read_report
+
+            payload = read_report(self.api, object_id, branch, revision_id)
         elif object_type == "html_page":
             request = {"entryId": object_id, **({"revId": revision_id} if revision_id else {"branch": branch})}
             raw = self.api.read("getHtmlPage", request)
@@ -281,7 +302,7 @@ class ObjectReadService:
         # envelope so existing operation receipts can reconcile without replay.
         requested_subtype = "advanced-chart_node" if object_type == "advanced_chart" else object_type
         if ((requested_type == "chart" and observed_type not in CHART_TYPES)
-                or (observed_type in CHART_TYPES | {"dashboard", "dataset", "connection", "html_page", "workbook"}
+                or (observed_type in CHART_TYPES | {"dashboard", "dataset", "connection", "html_page", "workbook", "report"}
                     and requested_type != "chart" and observed_type != requested_type)):
             raise ResponseIdentityError("object_type", requested, observed)
         if (requested_subtype in EDITOR_SUBTYPES and observed_subtype in EDITOR_SUBTYPES

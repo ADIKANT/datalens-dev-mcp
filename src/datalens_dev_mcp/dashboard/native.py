@@ -70,7 +70,7 @@ def page_settings(settings: Mapping, registry: OperationRegistry) -> dict:
     return addition
 
 
-def _action_targets(tab: dict, spec: Mapping) -> None:
+def apply_action_targets(tab: dict, spec: Mapping) -> None:
     """Map requested receivers to native ignore edges after SDK assigns widget-tab IDs."""
     sources = {}
     endpoints = {}
@@ -128,4 +128,4 @@ def complete_tab(tab: dict, spec: Mapping, registry: OperationRegistry) -> None:
         if type(value) is not bool:
             raise ValueError("fixed_header_collapsed_default requires a boolean")
         tab.setdefault("settings", {})["fixedHeaderCollapsedDefault"] = value
-    _action_targets(tab, spec)
+    apply_action_targets(tab, spec)

@@ -268,8 +268,7 @@ class InstallationCapabilities:
         if method not in self.registry.catalog()["operations"]:
             return "unreviewed"
         if self.registry.get(method).get("legacy_format") and method in {
-                "createDashboard", "updateDashboard", "createWizardChart", "updateWizardChart",
-                "createReport", "updateReport"}:
+                "createDashboard", "updateDashboard", "createWizardChart", "updateWizardChart"}:
             return "unsupported_version"
         return "available"
 

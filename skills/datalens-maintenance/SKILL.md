@@ -1,6 +1,6 @@
 ---
 name: datalens-maintenance
-description: Use when exporting DataLens backups, inspecting administrative capabilities, previewing or applying dependency-safe cleanup, or working on standalone HTML Pages. Not for Editor HTML cells, ordinary chart authoring, or RLS identity lookup.
+description: Use for DataLens collections, folder and workbook moves, entry locks, native export and import, backup and recovery, inspecting administrative capabilities, previewing or applying dependency-safe cleanup, or working on standalone HTML Pages. Not for Editor HTML cells, ordinary chart authoring, or RLS identity lookup.
 ---
 
 # DataLens Maintenance

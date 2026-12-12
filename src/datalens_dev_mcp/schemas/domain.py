@@ -22,7 +22,39 @@ def tool(name: str, description: str, fields: dict[str, Any], required: tuple[st
                             "idempotentHint": read, "openWorldHint": True}}
 
 
+def action_tool(name: str, description: str, variants: dict[str, tuple[dict, tuple[str, ...]]], *,
+                read: bool = True, destructive: bool = False, rules: dict | None = None) -> dict:
+    """Expose a finite action set with disjoint field contracts, including to tools/list clients."""
+    accepted: dict[str, list[dict]] = {}
+    for properties, _ in variants.values():
+        for field, schema in properties.items():
+            choices = accepted.setdefault(field, [])
+            if schema not in choices:
+                choices.append(schema)
+    fields = {"action": {"type": "string", "enum": list(variants)}}
+    fields.update({field: choices[0] if len(choices) == 1 else {"anyOf": choices}
+                   for field, choices in accepted.items()})
+    branches = []
+    for action, (properties, required) in variants.items():
+        if set(required) - properties.keys():
+            raise ValueError(f"{name}.{action} has undefined mandatory fields")
+        branch = {field: schema if len(accepted[field]) > 1 else {} for field, schema in properties.items()}
+        branches.append({"properties": {"action": {"const": action}, **branch},
+                         "required": list(required), "additionalProperties": False})
+    return tool(name, description, fields, ("action",), read=read, destructive=destructive,
+                rules={"oneOf": branches, **(rules or {})})
+
+
+PAGE_SIZE = {"type": "integer", "minimum": 1, "maximum": 200}
+PAGE = {"page_size": PAGE_SIZE, "page_token": STR}
+NULL_ID = {"type": ["string", "null"], "minLength": 1}
+
+
 EVIDENCE_TOOLS = [
+    tool("dl_html_page_preview", "Get a temporary private preview URL for one HTML page. Do not log or publish the URL.",
+         {"entry_id": STR, **REVISION, "lang": {"enum": ["ru", "en"]},
+          "theme": {"enum": ["light", "dark", "light-hc", "dark-hc", "system"]}}, ("entry_id",),
+         rules={"not": {"required": ["branch", "revision_id"]}}),
     tool("dl_capabilities", "Filter edition contracts, implementation, installation availability and verification. "
          "Use refresh to inspect the selected Swagger and include_features for native settings and connectors.",
          {"installation": EDITION, "api_version": VERSION, "method": STR, "group": STR, "object_type": STR,

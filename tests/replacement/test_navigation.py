@@ -1,0 +1,145 @@
+import pytest
+
+
+@pytest.mark.parametrize("edition", ["enterprise", "yacloud"])
+def test_search_uses_closed_fields_and_opaque_tokens(installation, edition):
+    site = installation(edition)
+    site.routes["getEntries"] = {"entries": [], "nextPageToken": "next"}
+    args = {
+        "action": "entries",
+        "ids": ["a"],
+        "scopes": ["report", "widget"],
+        "created_by": ["author"],
+        "name": "Sample",
+        "type": ["table_node"],
+        "order_field": "name",
+        "page_size": 5,
+        "include_links": True,
+    }
+    result = site.invoke("navigation", **args)
+    assert result["ok"] and not result["complete"] and result["next_page_token"] == "next", result
+    assert site.calls[0] == (
+        "getEntries",
+        {
+            "filters": {"name": "Sample"},
+            "ids": ["a"],
+            "type": ["table_node"],
+            "scopes": ["report", "widget"],
+            "createdBy": ["author"],
+            "includeLinks": True,
+            "orderBy": {"field": "name", "direction": "asc"},
+            "pageSize": 5,
+        },
+    )
+    site.routes["getEntries"] = {"entries": []}
+    assert site.invoke("navigation", page_token="next", **args)["complete"]
+    assert site.calls[-1][1]["pageToken"] == "next"
+    for invalid in (
+        {"scope": "report"},
+        {"type": []},
+        {"type": [str(i) for i in range(11)]},
+        {"method": "deleteReport"},
+        {"include_data": True},
+        {"page": 1},
+        {"scopes": ["unknown"]},
+    ):
+        assert not site.invoke("navigation", **{**args, **invalid})["ok"]
+    assert len(site.calls) == 2
+
+
+def test_collection_and_directory_pagination_are_not_interchangeable(installation):
+    site = installation()
+    site.routes["getCollectionContent"] = {"items": [], "nextPageToken": "opaque"}
+    site.routes["getTenantDetails"] = {
+        **site.sample("getTenantDetails"),
+        "orgId": site.config.org_id,
+        "foldersEnabled": True,
+    }
+    site.routes["listDirectory"] = {"entries": [], "breadCrumbs": [], "hasNextPage": True}
+    result = site.invoke("collections", action="content", collection_id=None, page_token="from", mode="onlyWorkbooks")
+    assert result["next_page_token"] == "opaque" and not result["complete"]
+    assert site.calls[0][1]["page"] == "from" and site.calls[0][1]["collectionId"] is None
+    result = site.invoke("navigation", action="directory", path="Synthetic/", page=3)
+    assert result["next_page"] == 4 and not result["complete"]
+    assert site.calls[1][0] == "getTenantDetails" and site.calls[2][1]["page"] == 3
+    assert not site.invoke("navigation", action="directory", page_token="from")["ok"]
+    site.runtime.tenant_features = {"foldersEnabled": False}
+    assert site.invoke("navigation", action="directory")["code"] == "feature_disabled"
+    assert len(site.calls) == 3
+
+
+def test_batch_preserves_order_and_does_not_infer_deletion(installation):
+    site = installation()
+    rows = [{**site.sample("getWorkbooksByIds")[0], "workbookId": key} for key in ["b", "a"]]
+    site.routes["getWorkbooksByIds"] = rows
+    result = site.invoke("collections", action="workbooks", workbook_ids=["a", "b", "missing"])
+    assert [x["workbookId"] for x in result["items"]] == ["a", "b"]
+    assert result["unresolved"] == ["missing"] and not result["complete"]
+    site.routes["getWorkbooksByIds"] = [*rows, *rows]
+    assert not site.invoke("collections", action="workbooks", workbook_ids=["a", "b"])["ok"]
+
+
+def test_workbook_filter_binding_and_requested_order(installation):
+    site = installation()
+    sample = site.sample("getWorkbookEntries")["entries"][0]
+    site.routes["getWorkbookEntries"] = {
+        "entries": [
+            {
+                **sample,
+                "workbookId": "b",
+                "entryId": entry,
+                "scope": "report",
+                "type": "",
+                "permissions": {"read": True, "edit": False},
+            }
+            for entry in ("z", "a")
+        ],
+        "nextPageToken": "more",
+    }
+    args = {
+        "workbook_id": "b",
+        "page_size": 2,
+        "max_pages": 1,
+        "scope": ["report", "dash"],
+        "created_by": "author",
+        "order_field": "scope",
+        "order_direction": "desc",
+        "include_permissions": True,
+    }
+    result = site.invoke("workbook_entries", **args)
+    assert result["ok"], result
+    assert [x["id"] for x in result["objects"]] == ["z", "a"]
+    assert result["objects"][0]["permissions"]["read"]
+    assert site.calls[0][1] == {
+        "workbookId": "b",
+        "createdBy": "author",
+        "scope": ["report", "dash"],
+        "pageSize": 2,
+        "page": 0,
+        "includePermissionsInfo": True,
+        "orderBy": {"field": "scope", "direction": "desc"},
+    }
+    assert not site.invoke("workbook_entries", continuation=result["continuation"], name="other", **args)["ok"]
+    site.routes["getWorkbooksList"] = {"workbooks": []}
+    assert site.invoke(
+        "workbooks_list",
+        collection_id="c",
+        filter_string="Test",
+        only_my=True,
+        order_field="updatedAt",
+        order_direction="asc",
+    )["complete"]
+    assert site.calls[-1][1]["filterString"] == "Test" and site.calls[-1][1]["orderField"] == "updatedAt"
+
+
+def test_favorites_and_suggestions_are_scoped(installation):
+    site = installation()
+    site.routes["listFavorites"] = {"entities": []}
+    site.routes["dlsSuggest"] = [{"name": "Person", "cloud_user_id": "synthetic", "type": "user"}]
+    site.routes["checkFavorites"] = [{"entityType": "entry", "entityId": "a", "isFavorite": True, "displayAlias": None}]
+    assert site.invoke("navigation", action="favorites", entity_types=["entry"])["complete"]
+    assert site.invoke("navigation", action="suggest", search_text="Per")["items"][0]["name"] == "Person"
+    entities = [{"entity_id": "a", "entity_type": "entry"}]
+    assert site.invoke("navigation", action="favorite_status", entities=entities)["items"][0]["isFavorite"]
+    assert not site.invoke("navigation", action="favorites", entities=entities)["ok"]
+    assert all(m in {"checkFavorites", "dlsSuggest", "listFavorites"} for m, _ in site.calls)

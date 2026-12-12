@@ -491,7 +491,8 @@ class SdkAdapter:
         if self.capabilities:
             self.capabilities.require(method)
             return self.capabilities.registry
-        return OperationRegistry.load(getattr(self._config, "installation", "yacloud"))
+        return OperationRegistry.load(getattr(self._config, "installation", "yacloud"),
+                                      "2" if getattr(self._config, "api_version", "3") == "2" else "3")
 
     def prepare_create(self, draft: dict[str, Any], destination: dict[str, Any]) -> dict[str, Any] | None:
         """Freeze a workbook dashboard's exact SDK payload before dispatch.
@@ -533,6 +534,11 @@ class SdkAdapter:
     def create(self, draft: dict[str, Any], destination: dict[str, Any]) -> dict[str, Any]:
         """Execute one discriminated draft through the official SDK."""
         requested_type = str(draft.get("object_type") or "")
+        if requested_type == "report":
+            from datalens_dev_mcp.authoring.reports import create_report
+
+            return create_report(self._direct_api(), self._registry("createReport"), draft,
+                                 _draft_name(draft), destination)
         if requested_type == "html_page":
             return self._html_create(draft, destination)
         object_type = _canonical_object_type(requested_type)
@@ -550,6 +556,8 @@ class SdkAdapter:
                 collection = (datalens_sdk.EntryLocation.collection(str(destination["collection_id"]))
                               if destination.get("collection_id") else None)
                 builder = client.create.workbook(name=name, collection=collection)
+                if "description" in draft:
+                    builder.description(draft["description"])
                 effect_started = True
                 value = builder.build()
             elif object_type == "wizard_chart" and "wizard" in draft:
@@ -690,6 +698,10 @@ class SdkAdapter:
     def update(self, object_type: str, object_id: str, snapshot: dict[str, Any], *, mode: str = "save") -> dict[str, Any]:
         if mode not in {"save", "publish"} or mode == "publish" and object_type != "dataset":
             raise InputContractError("content publish is supported only for Dataset; other types publish a saved revision")
+        if object_type == "report":
+            from datalens_dev_mcp.authoring.reports import save_report
+
+            return save_report(self._direct_api(), object_id, snapshot, publish=False)
         if object_type == "html_page":
             return self._html_update(object_id, snapshot, publish=False)
         if object_type == "workbook":
@@ -714,12 +726,18 @@ class SdkAdapter:
         return self._replace(object_type, object_id, snapshot, publish=mode == "publish")
 
     def publish(self, object_type: str, object_id: str, saved: dict[str, Any]) -> dict[str, Any]:
+        if object_type == "report":
+            from datalens_dev_mcp.authoring.reports import save_report
+
+            return save_report(self._direct_api(), object_id, saved.get("object") or saved, publish=True)
         if object_type == "html_page":
             return self._html_update(object_id, saved.get("object") or saved, publish=True)
         snapshot = saved.get("object") if isinstance(saved.get("object"), dict) else saved
         return self._replace(object_type, object_id, snapshot, publish=True)
 
     def delete(self, object_type: str, object_id: str) -> dict[str, Any]:
+        if object_type == "report":
+            return self._direct_api().write("deleteReport", {"entryId": object_id})
         if object_type == "html_page":
             if self._config is None:
                 raise RuntimeError("DataLensConfig is required for HTML operations")
@@ -738,6 +756,52 @@ class SdkAdapter:
             raise self._mutation_error(exc, f"delete:{object_type}", effect_started=effect_started,
                                        dispatch_before=dispatch_before) from exc
 
+    def change_container(self, action: str, body: dict, observed: dict | None) -> dict:
+        """Use SDK builders for singular collection and workbook operations with full response snapshots."""
+        if action == "create_workbook":
+            draft = {"object_type": "workbook", "name": body["title"]}
+            if "description" in body:
+                draft["description"] = body["description"]
+            return self.create(draft, {"collection_id": body["collectionId"]})["object"]
+        if action == "update_workbook":
+            patch = {"name" if key == "title" else key: body[key] for key in ("title", "description") if key in body}
+            return self.update("workbook", body["workbookId"], patch)["object"]
+        if action == "delete_workbook":
+            self.delete("workbook", body["workbookId"])
+            return {"workbookId": body["workbookId"]}
+        client = self._sdk_client()
+        started = False
+        before = self._write_dispatches
+        try:
+            parent_id = body.get("parentId") if action.endswith("_collection") else body.get("collectionId")
+            parent = datalens_sdk.EntryLocation.collection(parent_id) if parent_id else None
+            if action == "create_collection":
+                builder = client.create.collection(name=body["title"], parent=parent)
+                if "description" in body:
+                    builder.description(body["description"])
+                started = True
+                return _json_object(builder.build())
+            if action not in {"move_collection", "move_workbook", "update_collection"}:
+                raise InputContractError("Unsupported singular container action")
+            target = (client.get.workbook(by_id=body["workbookId"]) if action == "move_workbook"
+                      else client.get.collection(by_id=body["collectionId"]))
+            latest = _json_object(target)
+            if any(observed.get(key) != latest.get(key)
+                   for key in ("collectionId", "workbookId", "parentId", "title", "updatedAt")):
+                raise WritePreconditionError("Container changed since preview")
+            if action == "update_collection":
+                builder = target.update
+                if "title" in body:
+                    builder.name(body["title"])
+                if "description" in body:
+                    builder.description(body["description"])
+                started = True
+                return _json_object(builder.execute())
+            started = True
+            return _json_object(target.move(parent, name=body.get("title")))
+        except Exception as exc:
+            raise self._mutation_error(exc, action, effect_started=started, dispatch_before=before) from exc
+
     def _html_create(self, draft: dict[str, Any], destination: dict[str, Any]) -> dict[str, Any]:
         from datalens_dev_mcp.maintenance import validate_html_content
 
@@ -749,23 +813,41 @@ class SdkAdapter:
         try:
             builder = self._sdk_client().create.html_page(name=_draft_name(draft), location=_entry_location(destination))
             builder.content(content)
+            if "description" in draft:
+                builder.description(draft["description"])
             effect_started = True
             value = builder.build()
             return {"object_id": _result_id(value), "object": _json_object(value), "backend": "official_sdk",
-                    "expected_readback": {"content": content}}
+                    "provider_warnings": getattr(value, "warnings", ()),
+                    "expected_readback": {"content": content, **({"annotation": {"description": draft["description"]}}
+                                          if "description" in draft else {})}}
         except Exception as exc:
             raise self._mutation_error(exc, "create:html_page", effect_started=effect_started,
                                        dispatch_before=dispatch_before) from exc
 
-    def html_content(self, object_id: str, revision_id: str) -> str:
-        from datalens_dev_mcp.maintenance import read_html_preview
+    def html_preview(self, object_id: str, *, branch: str | None = None, revision_id: str | None = None,
+                     lang: str | None = None, theme: str | None = None) -> str:
+        from urllib.parse import urlsplit
 
         try:
-            url = self._sdk_client().get.html_page_preview_url(by_id=object_id, rev_id=revision_id)
+            options = {"rev_id": revision_id, "branch": branch, "lang": lang, "theme": theme}
+            url = self._sdk_client().get.html_page_preview_url(
+                by_id=object_id, **{key: value for key, value in options.items() if value is not None})
+            parsed = urlsplit(url)
+            if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+                raise ValueError("untrusted preview URL")
         except (SdkApiError, SdkTransportError) as exc:
             raise _provider_error(exc, "getHtmlPagePreviewUrl") from exc
         except (ValueError, TypeError) as exc:
             raise DataLensApiError("HTML preview URL is unavailable in this installation", stage="html_preview") from exc
+        return url
+
+    def html_content(self, object_id: str, revision_id: str) -> str:
+        from datalens_dev_mcp.maintenance import read_html_preview
+
+        url = self.html_preview(object_id, revision_id=revision_id)
+        if self._config and self._config.ca_bundle:
+            return read_html_preview(url, verify=self._config.tls_context())
         return read_html_preview(url)
 
     def _html_update(self, object_id: str, snapshot: dict[str, Any], *, publish: bool) -> dict[str, Any]:
@@ -795,9 +877,12 @@ class SdkAdapter:
             payload = {"entryId": object_id, "mode": "save", "content": content}
             if "description" in snapshot:
                 payload["annotation"] = {"description": snapshot["description"]}
+            elif isinstance(snapshot.get("annotation"), dict) and "description" in snapshot["annotation"]:
+                payload["annotation"] = {"description": snapshot["annotation"]["description"]}
         result = api.write("updateHtmlPage", payload)
         entry = result.get("entry") if isinstance(result.get("entry"), dict) else result
         return {"object_id": object_id, "object": entry, "backend": "public_api_adapter",
+                "provider_warnings": result.get("warnings", []),
                 "publication_semantics": "existing_revision" if publish else "new_content_revision"}
 
     def _replace(self, object_type: str, object_id: str, snapshot: dict[str, Any], *, publish: bool) -> dict[str, Any]:
