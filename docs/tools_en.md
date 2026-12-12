@@ -47,3 +47,11 @@ Read the installed `tools/list` for each tool's input schema and required fields
 - `dl_dataset_validate(provider=true)` checks saved state. `refresh_source_ids` updates the returned candidate only. A separate save needs the full candidate from `include_provider_state=true` and fresh revisions.
 
 Distinguish nonblocking `warnings` with code, path and message from contract errors or an unknown mutation outcome. Respect [read budgets](../skills/datalens-inspect/references/direct-reads.md#rate-limits). Use `dl_operation_get(include_detail=true)` for a known receipt.
+
+## State, screenshots and data protection
+
+Pass the dashboard ID, `data` and a unique `operation_id` to `dl_entry_state_create` for a requested filter state. The server checks the returned hash, object and complete state including value types. If the hash arrived but the read failed, use `dl_operation_reconcile` with that operation ID. If the response was lost before the hash arrived, inspect `dl_operation_get`. Do not create another state to verify the first.
+
+`dl_screenshot` defaults to a local private file. An explicitly authorized S3 upload needs `s3=true` and `allow_upload=true`. Supply a unique `operation_id`. The temporary link appears once in the successful upload's `structuredContent`. The receipt cannot recover it. Never automatically replay an upload with an unknown outcome.
+
+A `sensitive_result` error means the response may contain credentials or a signed URL. Check the selected fields before continuing. Do not report an empty result. Exclude keys, tokens and temporary links from fields and filters before sending them.

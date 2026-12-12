@@ -168,7 +168,7 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
         code = ("identity_mismatch" if error.remote_code == "ENTRY_TYPE_MISMATCH" else
                 {401: "authentication_failed", 403: "permission_denied", 404: "not_found",
                  409: "revision_conflict", 412: "revision_conflict", 423: "object_locked", 429: "rate_limited"}.get(status))
-        code = code or (error.remote_code if error.remote_code in {"identity_mismatch", "response_too_large", "data_limit_exceeded", "source_error", "invalid_json", "invalid_response", "read_budget_exhausted", "operation_cancelled", "operation_budget_exhausted", "incomplete_relations"}
+        code = code or (error.remote_code if error.remote_code in {"identity_mismatch", "response_too_large", "data_limit_exceeded", "source_error", "sensitive_result", "invalid_json", "invalid_response", "read_budget_exhausted", "operation_cancelled", "operation_budget_exhausted", "incomplete_relations"}
                         else "provider_rejected" if is_confirmed_rejection(error) else "provider_error")
         action = {
             "authentication_failed": "The API rejected the credential. Use dl_auth_check and the configured authentication recovery; verify API access before resuming the original read.",
@@ -188,6 +188,7 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
             ),
             "provider_error": "Retry the scoped read when the provider is available.",
             "data_limit_exceeded": "Narrow the query or use supported chart pagination. The response is not an empty table.",
+            "sensitive_result": "Select only non-secret fields. Do not repeat the unchanged query.",
             "source_error": "Inspect the affected source, connection access and selected revision before interpreting values.",
             "response_too_large": "Use a smaller page or bounded query. For a required full object, configure a reviewed larger response limit; no truncated state is usable for writes.",
             "invalid_json": "Check the selected API endpoint and response contract; no response body is echoed.",

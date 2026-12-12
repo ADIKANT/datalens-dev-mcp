@@ -341,6 +341,8 @@ def test_provenance_digest_covers_assets_and_external_skills(tmp_path):
                                       "expected_revision": "r1", "patch": {"name": "New"}}]}),
     ("dl_object_publish", {"targets": [{"object_type": "dashboard", "object_id": "synthetic",
                                       "expected_saved_revision": "r1"}]}),
+    ("dl_entry_state_create", {"entry_id": "synthetic", "data": {}}),
+    ("dl_screenshot", {"object_type": "chart", "object_id": "synthetic", "s3": True, "allow_upload": True}),
 ])
 def test_mutation_response_deadline_blocks_later_dispatch(monkeypatch, tmp_path, name, args):
     from threading import Event, Thread

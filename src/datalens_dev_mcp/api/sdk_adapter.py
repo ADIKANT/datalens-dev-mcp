@@ -838,14 +838,13 @@ class SdkAdapter:
 
     def html_preview(self, object_id: str, *, branch: str | None = None, revision_id: str | None = None,
                      lang: str | None = None, theme: str | None = None) -> str:
-        from urllib.parse import urlsplit
+        from datalens_dev_mcp.api.private import secure_delivery_url
 
         try:
             options = {"rev_id": revision_id, "branch": branch, "lang": lang, "theme": theme}
             url = self._sdk_client().get.html_page_preview_url(
                 by_id=object_id, **{key: value for key, value in options.items() if value is not None})
-            parsed = urlsplit(url)
-            if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+            if not secure_delivery_url(url):
                 raise ValueError("untrusted preview URL")
         except (SdkApiError, SdkTransportError) as exc:
             raise _provider_error(exc, "getHtmlPagePreviewUrl") from exc

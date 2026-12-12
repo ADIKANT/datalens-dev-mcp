@@ -66,6 +66,14 @@ class OperationStore:
             raise InputContractError("Operation kind mismatch")
         return record
 
+    @staticmethod
+    def intent_digest(intent: dict) -> str:
+        try:
+            encoded = json.dumps(intent, sort_keys=True, allow_nan=False, separators=(",", ":")).encode()
+        except (ValueError, TypeError) as exc:
+            raise InputContractError("Operation inputs must contain finite JSON values") from exc
+        return hashlib.sha256(encoded).hexdigest()
+
     @contextmanager
     def domain_claim(self, scope: str, operation_id: str | None, effect: str, intent: dict, *,
                      targets: tuple[str, ...] = ()):
@@ -79,8 +87,7 @@ class OperationStore:
         from datalens_dev_mcp.api.errors import error_response
 
         key = operation_id or str(uuid4())
-        digest = hashlib.sha256(json.dumps(intent, sort_keys=True, allow_nan=False,
-                                          separators=(",", ":")).encode()).hexdigest()
+        digest = self.intent_digest(intent)
         with self.mutation_lease(key) as owned:
             if not owned:
                 raise DataLensSafetyError("This operation is already being sent. Read dl_operation_get")
@@ -257,6 +264,9 @@ class OperationStore:
             # Reconcile the original process instead of creating another paid resource.
             if (other.get("status") in {"accepted", "running", "inconclusive"}
                     and (other.get("progress") or {}).get("lakehouse_operation_id")):
+                unresolved = True
+            if (other.get("effect") == "state_create" and
+                    other.get("status") in {"accepted", "readback_inconclusive", "state_mismatch"}):
                 unresolved = True
             if not unresolved:
                 continue

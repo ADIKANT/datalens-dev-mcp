@@ -106,6 +106,7 @@ BOUNDED_MUTATIONS = {
     "dl_data_transfer_apply",
     "dl_embed_apply",
     "dl_entry_lock",
+    "dl_entry_state_create",
     "dl_environment_apply",
     "dl_object_create",
     "dl_object_publish",
@@ -151,6 +152,7 @@ BOUNDED_READ_TOOLS = {
     "dl_object_revisions",
     "dl_operation_reconcile",
     "dl_platform_operation",
+    "dl_screenshot",
     "dl_shared",
     "dl_shared_preview",
     "dl_spark",
@@ -170,6 +172,12 @@ BOUNDED_READ_TOOLS = {
     "dl_workbook_transfer_status",
     "dl_workbooks_list",
 }
+
+
+def _delivery_budget(name: str, args: Any) -> tuple[bool, bool]:
+    """A private screenshot is a read. S3 delivery is a single authorized upload."""
+    upload = name == "dl_screenshot" and isinstance(args, dict) and args.get("s3") is True
+    return name in BOUNDED_READ_TOOLS and not upload, name in BOUNDED_MUTATIONS or upload
 
 
 def dl_server_info() -> dict[str, Any]:
@@ -648,7 +656,8 @@ def dl_dataset_preview(
             "message": "Схема и данные экстракта могут отставать от опубликованной ревизии."})
     if result.get("rows") and len(evidence.json_bytes(result["rows"])) > 262144:
         result.update(artifact=evidence.scoped_result(runtime, result["rows"]), row_count=len(result["rows"]),
-                      rows=result["rows"][:10], truncated=True, complete=False)
+                      rows=result["rows"][:10] if len(evidence.json_bytes(result["rows"][:10])) <= 8192 else [],
+                      truncated=True, complete=False)
     return result
 
 
@@ -787,6 +796,8 @@ def dl_operation_reconcile(operation_id: str, investigate_create: bool = False) 
     if mismatch := _scope_mismatch(record, operation_id):
         return mismatch
     if record is not None and record.get("semantic_contract") == "domain_v1":
+        if record.get("effect") == "state_create":
+            return evidence.reconcile_state(get_runtime(), operation_id)
         if record.get("effect") in platform_operations.EFFECTS and record.get("progress", {}).get("lakehouse_operation_id"):
             return platform_operations.status(get_runtime(), operation_id=operation_id)
         if (record.get("effect") in {"sql_run","sql_cancel"} and
@@ -1382,6 +1393,10 @@ def _argument_error(invalid: Any) -> dict[str, Any]:
 
 def _text_result(name: str, result: dict[str, Any]) -> dict[str, Any]:
     """Keep structured data intact; do not echo full snapshots in the text channel."""
+    if name in {"dl_entry_state_create", "dl_entry_state_get", "dl_html_page_preview"} and (
+        "data" in result or "url" in result
+    ):
+        return {k: v for k, v in result.items() if k not in {"data", "url"}} | {"payload_location": "structuredContent"}
     if name == "dl_operation_get" and "results" in result:
         return compact_operation(result)
     if not result.get("ok", True):
@@ -1422,10 +1437,11 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
                 "Use the respective MCP tools/list inputSchema; no mutation was dispatched.")
     else:
         try:
-            if name in BOUNDED_READ_TOOLS:
+            ordinary_read, mutation = _delivery_budget(name, supplied)
+            if ordinary_read:
                 with read_budget(DataLensConfig.from_env().read_budget_sec):
                     result = handler(**supplied)
-            elif name in BOUNDED_MUTATIONS:
+            elif mutation:
                 config = DataLensConfig.from_env()
                 synchronous_sql = name == "dl_sql_run" and supplied["change"]["mode"] == "sync"
                 seconds = config.sql_timeout_sec if synchronous_sql else config.operation_budget_sec
@@ -1509,8 +1525,7 @@ def _run_domain_request(request: dict[str, Any], cancellation: Event,
         name = params.get("name") if isinstance(params, dict) else None
         args = params.get("arguments", {}) if isinstance(params, dict) else {}
         schema = next((item["inputSchema"] for item in TOOL_SCHEMAS if item["name"] == name), None)
-        ordinary_read = name in BOUNDED_READ_TOOLS
-        mutation = name in BOUNDED_MUTATIONS
+        ordinary_read, mutation = _delivery_budget(name, args)
         if (not mutation and name not in {"dl_cleanup_preview", "dl_cleanup_apply"} | BOUNDED_READ_TOOLS or schema is None
                 or not Draft202012Validator(schema).is_valid(args)):
             emit(handle_request(request))
@@ -1568,7 +1583,9 @@ def _run_domain_request(request: dict[str, Any], cancellation: Event,
                             if receipt.get("status") != "not_found":
                                 result["receipt"] = receipt
                                 items = receipt.get("results", [])
-                                if items and all(item.get("effect_outcome") == "applied" for item in items):
+                                if receipt.get("effect_outcome") == "applied" or (
+                                    items and all(item.get("effect_outcome") == "applied" for item in items)
+                                ):
                                     result["effect_outcome"] = "applied"
                         except (OSError, ValueError, TypeError):
                             result["receipt_unavailable"] = True

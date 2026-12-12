@@ -72,9 +72,15 @@ EVIDENCE_TOOLS = [
          "A screenshot cannot prove interactive behavior.",
          {"object_type": {"enum": ["chart", "dashboard"]}, "object_id": STR, "width": DIMENSION, "height": DIMENSION,
           "full_page": BOOL, "format": {"enum": ["png", "jpeg", "jpg"]}, "query_params": OBJ,
-          "s3": BOOL, "allow_upload": BOOL, "inline_base64": BOOL}, ("object_type", "object_id"), read=False),
+          "s3": BOOL, "allow_upload": BOOL, "inline_base64": BOOL, "operation_id": STR},
+         ("object_type", "object_id"), read=False, rules={
+             "if": {"required": ["s3"], "properties": {"s3": {"const": True}}},
+             "then": {"required": ["allow_upload"],
+                      "properties": {"allow_upload": {"const": True}, "inline_base64": {"const": False}}},
+             "else": {"not": {"required": ["operation_id"]}},
+         }),
     tool("dl_entry_state_get", "Read the exact dashboard state and verify its entry and hash.",
          {"entry_id": STR, "state_hash": STR}, ("entry_id", "state_hash")),
     tool("dl_entry_state_create", "Create a requested dashboard state and read it back.",
-         {"entry_id": STR, "data": OBJ}, ("entry_id", "data"), read=False),
+         {"entry_id": STR, "data": OBJ, "operation_id": STR}, ("entry_id", "data"), read=False),
 ]
