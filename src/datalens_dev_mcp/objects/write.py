@@ -160,6 +160,28 @@ class ObjectMutationService:
             return caps.registry
         return None
 
+    def _widget_references(self, kind, current, proposed, patch=None):
+        if kind not in {"dashboard", "report"}:
+            return
+        from datalens_dev_mcp.api.schemas import OperationRegistry
+        from datalens_dev_mcp.dashboard.references import check_widget_references
+
+        document = proposed.get("entry", proposed)
+        if not isinstance(document, dict) or not isinstance(document.get("data"), dict):
+            return
+        previous = current.get("entry", current).get("data")
+        capabilities = getattr(self.backend, "capabilities", None)
+        config = getattr(self.backend, "config", None)
+        registry = capabilities.registry if capabilities else OperationRegistry.load(
+            getattr(config, "installation", "yacloud"), getattr(config, "api_version", "3")
+        )
+        method = "updateDashboard" if kind == "dashboard" else "updateReport"
+        normalized = check_widget_references(document["data"], registry, method, previous=previous)
+        if normalized and patch is not None:
+            # The entire array is the provider replacement unit. Readback must compare
+            # the normalized intent, not the legacy spelling supplied in the delta.
+            patch.get("entry", patch)["data"]["tabs"] = deepcopy(document["data"]["tabs"])
+
     def diff(
         self, object_type: str, object_id: str, patch: dict[str, Any] | None = None, *,
         restore: dict[str, Any] | None = None,
@@ -211,6 +233,7 @@ class ObjectMutationService:
         from datalens_dev_mcp.api.legacy_documents import validate_legacy_edit
 
         _check_patch_identity(current["object"], proposed)
+        self._widget_references(object_type, current["object"], proposed)
         validate_legacy_edit(self.backend, object_type, current["object"], proposed, addressed=dashboard_patch is not None)
         changes = semantic_diff(_recordable(current["object"], object_type), _recordable(proposed, object_type))
         result = {
@@ -219,7 +242,8 @@ class ObjectMutationService:
             "changes": _compact_diff(changes),
             "changed_field_count": len(changes),
             "diff_complete": len(changes) <= 50,
-            "warnings": advice(patch or dashboard_patch or {}, current=current["object"]),
+            "warnings": advice(proposed if object_type in {"dashboard", "report"} else patch or {},
+                               current=current["object"]),
         }
         if include_proposed:
             result["proposed"] = _recordable(proposed, object_type)
@@ -421,8 +445,6 @@ class ObjectMutationService:
                 patch = format_editor_payload(change.get("patch") or {}, object_type, current=current["object"])
                 if object_type == "workbook":
                     patch = _workbook_patch(patch)
-                item["warnings"] = advice(patch or change.get("dashboard_patch") or {},
-                                          current=current["object"], prefix=f"changes/{index}/")
                 if (object_type == "dashboard" and "data" in patch
                         and "data" not in current["object"]
                         and isinstance(current["object"].get("entry"), dict)
@@ -454,6 +476,9 @@ class ObjectMutationService:
                     proposed, patch = apply_dashboard_patch(current["object"], change["dashboard_patch"])
                     item["exact_dashboard_tabs"] = True
                 absent_paths = _remove_dashboard_params(proposed, change)
+                self._widget_references(object_type, current["object"], proposed, patch)
+                item["warnings"] = advice(proposed if object_type in {"dashboard", "report"} else patch,
+                                          current=current["object"], prefix=f"changes/{index}/")
                 from datalens_dev_mcp.api.legacy_documents import validate_legacy_edit
 
                 _check_patch_identity(current["object"], proposed)

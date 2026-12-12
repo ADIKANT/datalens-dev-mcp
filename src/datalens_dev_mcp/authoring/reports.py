@@ -13,6 +13,7 @@ from datalens_dev_mcp.api.errors import (
     WritePreconditionError,
 )
 from datalens_dev_mcp.dashboard.native import apply_action_targets
+from datalens_dev_mcp.dashboard.references import check_widget_references
 
 
 def _index(rows, field, label):
@@ -102,6 +103,7 @@ def prepare_report(spec: dict, name: str, destination: dict, registry) -> dict:
         raise InputContractError("Use report.data, optional meta, description and filter_targets")
     data = deepcopy(spec.get("data"))
     _validate_content(data, new=True)
+    check_widget_references(data, registry, "createReport")
     _filters(data, spec.get("filter_targets", {}))
     if registry.get("createReport").get("legacy_format"):
         # The verified Public API v2 request uses ReportData v1. Keep the author draft portable.

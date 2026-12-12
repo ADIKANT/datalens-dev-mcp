@@ -268,12 +268,12 @@ def _validate_typed_dashboard_tabs(contract: dict[str, Any]) -> list[dict[str, s
                 )
                 continue
             kind = item.get("kind")
-            if kind not in {"chart", "chart_group", "external_selector", "selector_group", "title", "text", "image"}:
+            if kind not in {"chart", "chart_group", "external_selector", "selector_group", "title", "text", "image", "neuro_widget"}:
                 issues.append(
                     {
                         "code": "dashboard_item_kind_invalid",
                         "path": f"{item_path}/kind",
-                        "message": "dashboard item kind must be chart, chart_group, external_selector, selector_group, title, text or image",
+                        "message": "dashboard item kind must be chart, chart_group, external_selector, selector_group, title, text, image or neuro_widget",
                     }
                 )
             at = item.get("at")
