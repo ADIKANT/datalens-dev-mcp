@@ -2,6 +2,7 @@
 
 ## 1.7.4
 
+- Add edition-specific operating checks for Enterprise upgrades, Cloud connectors, AI restrictions, usage analytics and workspace storage.
 - Update operator guides for one active Cloud or Enterprise connection, the installed stdio command, the eight domain skills and scoped data and write recovery. Retain earlier guide editions through versioned links.
 - Publish reviewed argument examples and a ten-recipe matrix based on the installed registry. Identify the current source indexes for documentation and contract checks.
 - Check local links, section anchors, retired names, option names, example inputs and recipe bindings against the source tree and the MCP tool list.

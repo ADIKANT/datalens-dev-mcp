@@ -139,3 +139,5 @@ For repeated heavy ClickHouse queries follow the [datamart guide](https://yandex
 Read the active connector with `dl_capabilities(connector_type=..., include_features=true)` and inspect each relevant operation. Verify source types in the selected installation. On Enterprise, StarRocks needs matching connection and dataset contracts for the requested table or subquery. Confirm the SQL level for a subquery. A release note by itself cannot establish availability.
 
 A narrow change to a connection preserves unrelated parameters. Never return masked passwords or tokens in a patch. If the connection changed between reads, reconcile the actual settings first. For typed dataset creation, inspect missing or changed fields and provider validation errors before retrying. Check the saved material, dependencies, field GUIDs, calculations and source permissions before publication.
+
+For Enterprise SQL drivers, unavailable sources, system parameters and Cloud connector credentials, use [edition-specific checks](../../datalens-maintenance/references/edition-checks.md).

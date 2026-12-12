@@ -7,3 +7,5 @@
 5. Use `dl_subscription_apply` only within explicit delivery authority. Set `allow_recipient_change`, `allow_delivery`, `allow_ai_summary` and `allow_sql_alert` only for their requested effects. Creation starts an active schedule. Deletion needs an exact `confirmed_delete`. Re-read status and recipients after the change. Report configuration readback separately from evidence of delivery.
 
 See [dashboard delivery](https://yandex.cloud/ru/docs/datalens/operations/dashboard/add-maillists), [report delivery](https://yandex.cloud/ru/docs/datalens/reports/add-report-maillists) and [service preferences](https://yandex.cloud/ru/docs/datalens/concepts/maillists).
+
+Check [model restrictions and usage analysis](../../datalens-maintenance/references/edition-checks.md#cloud-sources-and-administration) before proposing a change to external processing or disclosure.

@@ -216,3 +216,33 @@ def test_recipe_matrix_matches_the_installed_registry():
     }
     assert len(rows) == len(actual)
     assert {key: values for key, *values in rows} == actual
+
+
+def test_installation_guidance_is_available_to_affected_skills():
+    reference = CATALOG / "datalens-maintenance/references/edition-checks.md"
+    for name, path in [
+        ("datalens-maintenance", "SKILL.md"),
+        ("datalens-inspect", "references/direct-reads.md"),
+        ("datalens-dataset-wizard", "references/dataset-wizard-contracts.md"),
+        ("datalens-platform", "references/resources.md"),
+        ("datalens-access-admin", "references/delivery.md"),
+    ]:
+        guide = CATALOG / name / path
+        assert reference in {(guide.parent / rel).resolve() for rel in LINK.findall(guide.read_text())}, guide
+    notes = reference.read_text()
+    for item in (
+        "FreeTDS 1.5",
+        "_sys.today",
+        "AMONG",
+        "Gravity UI Charts",
+        "XLSX",
+        "1C",
+        "AppMetrica",
+        "Usage Analytics",
+        "internal models",
+        "ephemeral",
+        "workbook trash",
+    ):
+        assert item in notes
+    assert "datalens.ru/on-premises/docs/ru/changelog.html" in notes
+    assert not set(NAMES.findall(notes)) - TOOLS

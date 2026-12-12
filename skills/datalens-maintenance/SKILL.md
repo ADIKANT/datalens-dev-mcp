@@ -14,3 +14,5 @@ Follow [authorized scope and delivery](../datalens-dashboard/references/authoriz
 For unknown effects follow [repeat-effect recovery](../datalens-dashboard/references/authorized-scope.md#unknown-outcomes-and-repeat-effects): only proven non-application or separate informed repeat authorization permits another attempt. Failed reconciliation, absent inventory and a new operation_id do not make a retry safe.
 
 For installation switching, version and service account diagnostics use [one active installation](references/boundaries.md#one-active-installation). Follow the observed contract and scope. Do not request keys, tokens or signed links in chat.
+
+For Enterprise upgrades, connector changes, model restrictions and UI-only features, use [edition-specific checks](references/edition-checks.md).
