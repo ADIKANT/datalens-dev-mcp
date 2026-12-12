@@ -66,7 +66,7 @@ For each release follow the [offline comparison and qualification instructions](
 After targeted checks run the full suite and archive gates once on the frozen source.
 
 ```bash
-python -m pytest tests/replacement -q
+python -m pytest tests/replacement -q --verify-domain-coverage
 python -m ruff check src/datalens_dev_mcp tests/replacement
 python -m build
 python -m twine check dist/*

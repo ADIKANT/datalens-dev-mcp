@@ -133,3 +133,9 @@ Reuse a compatible connection and dataset. Keep shared formulas in the dataset a
 Fetch an aggregate for a simple KPI, a series for a sparkline and a comparable prior window only when enabled. Avoid `SELECT *`. Restrict rows and columns early, inspect the generated engine SQL and real query count, check grouping and nested aggregates. Use exact distinct unless approximation is agreed. Verify the result on the selected engine with the chosen connection and user rights.
 
 For repeated heavy ClickHouse queries follow the [datamart guide](https://yandex.cloud/ru/docs/datalens/cookbook/ch-datamart/). Measure BI workload and read volume first. Review connection limits, data types, sort keys against common predicates, projections and data-skipping indexes. Compare a view, pre-aggregated materialized view or dictionary lookup against freshness and join semantics. Filter before large joins, reduce the window partition where valid and profile again. Recommend source changes separately. A dashboard request never authorizes production DDL.
+
+### Changes to connectors and datasets
+
+Read the active connector with `dl_capabilities(connector_type=..., include_features=true)` and inspect each relevant operation. Verify source types in the selected installation. On Enterprise, StarRocks needs matching connection and dataset contracts for the requested table or subquery. Confirm the SQL level for a subquery. A release note by itself cannot establish availability.
+
+A narrow change to a connection preserves unrelated parameters. Never return masked passwords or tokens in a patch. If the connection changed between reads, reconcile the actual settings first. For typed dataset creation, inspect missing or changed fields and provider validation errors before retrying. Check the saved material, dependencies, field GUIDs, calculations and source permissions before publication.

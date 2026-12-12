@@ -218,6 +218,34 @@ def _change_type(path: str, old: Any, new: Any) -> str:
             "description_digest": "description"}.get(key, "structure")
 
 
+def _ref_branches(variants: list) -> dict[str, int] | None:
+    """Only compare by identity when every variant is a distinct local schema reference."""
+    refs = {}
+    for i, branch in enumerate(variants):
+        if not isinstance(branch, dict) or set(branch) != {"$ref"}:
+            return None
+        ref = branch["$ref"]
+        if not isinstance(ref, str) or not ref.startswith(REF) or ref in refs:
+            return None
+        refs[ref] = i
+    return refs
+
+
+def _ref_changes(before: list, after: list, prefix: str) -> list[JSON] | None:
+    old, new = _ref_branches(before), _ref_branches(after)
+    if old is None or new is None:
+        return None
+    delta = [
+        {"path": f"{prefix}/{i}", "kind": "removed", "change": "union_variant", "severity": "removed"}
+        for ref, i in old.items() if ref not in new
+    ]
+    delta.extend(
+        {"path": f"{prefix}/{i}", "kind": "added", "change": "union_variant", "severity": "compatible"}
+        for ref, i in new.items() if ref not in old
+    )
+    return delta or [{"path": prefix, "kind": "changed", "change": "variant_order", "severity": "compatible"}]
+
+
 def structural_changes(before: Any, after: Any, prefix: str = "") -> list[JSON]:
     """Paths and kinds only. Raw examples, defaults and provider descriptions stay private."""
     if before == after and type(before) is type(after):
@@ -227,6 +255,10 @@ def structural_changes(before: Any, after: Any, prefix: str = "") -> list[JSON]:
     elif isinstance(before, list) and isinstance(after, list) and prefix.rsplit("/", 1)[-1] not in {
         "type", "required", "enum", "parameters", "security"
     }:
+        if prefix.rsplit("/", 1)[-1] in {"oneOf", "anyOf"}:
+            variants = _ref_changes(before, after, prefix)
+            if variants is not None:
+                return variants
         keys = [str(i) for i in range(max(len(before), len(after)))]
         before, after = ({str(i): item for i, item in enumerate(items)} for items in (before, after))
     else:

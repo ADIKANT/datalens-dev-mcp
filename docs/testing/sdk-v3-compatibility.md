@@ -224,3 +224,11 @@ The final focused/affected contour passed **102 tests**, including **51 real-SDK
 transport cases**, the four recipe suites, L04/L05, typed Wizard and Editor
 alias/tab dispatch tests. The preview component fixture now includes its schema.
 No additional full suite, build or live provider operation was run by this worker.
+
+## Connector variants and validated dataset creation
+
+Use the active `ConnectionCreate` and `DataSourceStrict` discriminator mappings. Some Enterprise SDK unions also list Cloud-only alternatives. Their presence in the list alone cannot enable them. The [Enterprise change history](https://datalens.ru/on-premises/docs/ru/release-notes/api-changelog.html) identifies StarRocks, `STARROCKS_TABLE` and `STARROCKS_SUBSELECT`. Enable them only with a matching installation contract. The SDK `Source` model carries those two variants after the runtime checks the installation, type and connection.
+
+Choose the `updateConnection` branch from a fresh `getConnection` response. The pinned Enterprise SDK declares a required `name` on branches which also forbid it. The [method reference](https://datalens.ru/on-premises/docs/ru/api-ref/Connection/rpcupdateConnection-post.html) and SDK both omit it. Keep the original contract visible, expose the correction as `adapter_note` and apply it only to unchanged reviewed variants. Send only changed and required settings. Renaming is a distinct action. An empty update acknowledgment requires independent readback.
+
+For typed dataset creation, convert the requested SDK actions to one validation call. Check the requested connection, source bindings, field identities, roles and calculations before saving. Preserve validated content through `raw.create.dataset` and compare the saved readback. A blocked preflight, an acknowledged write and a verified result are distinct outcomes.

@@ -7,13 +7,18 @@ from functools import lru_cache
 from importlib.resources import files
 from typing import Any
 
-from jsonschema import Draft202012Validator, validators
+from jsonschema import Draft202012Validator, ValidationError, validators
 
 from datalens_dev_mcp.api.contracts import REF, dependencies, digest
 from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError
 from datalens_dev_mcp.api.policy import policy
 
 JSON = dict[str, Any]
+# Exact Enterprise SDK V3 and the pinned V2 snapshot, including nested schemas.
+_UPDATE_CONNECTION_NAME_CONFLICT = frozenset({
+    "4b02b2b3c7b9c3e1e042bbd9eda8cac48d9fd279533e5ad9f29f55c832595597",
+    "d27b47f507e9ede044a760ab8b771ca2147b2e33d50792a42e973c4d4eb3d881",
+})
 
 
 def _provider_pattern(validator, pattern, instance, schema):
@@ -43,7 +48,29 @@ def _provider_fields(validator, allowed, instance, schema):
     yield from Draft202012Validator.VALIDATORS["additionalProperties"](validator, allowed, instance, schema)
 
 
+def _provider_variant(validator, branches, instance, schema):
+    # These generated DataLens unions put the discriminator in the mapping,
+    # but omit its constraints from the alternatives. A valid field otherwise
+    # satisfies several alternatives (e.g. direct, formula and parameter).
+    discriminator = schema.get("discriminator") or {}
+    key = discriminator.get("propertyName")
+    tags = {"calc_mode", "mode", "native_type_class_name", "source_type"}
+    if key in tags and isinstance(instance, dict) and key in instance:
+        tag = instance[key]
+        mapping = discriminator.get("mapping", {})
+        ref = mapping.get(tag) if isinstance(tag, str) else None
+        matches = [i for i, sub in enumerate(branches) if ref and sub.get("$ref") == ref]
+        if len(matches) != 1:
+            yield ValidationError("Unknown or ambiguous provider discriminator")
+            return
+        index = matches[0]
+        yield from validator.descend(instance, branches[index], schema_path=index)
+        return
+    yield from Draft202012Validator.VALIDATORS["oneOf"](validator, branches, instance, schema)
+
+
 ProviderValidator = validators.extend(Draft202012Validator, {
+    "oneOf": _provider_variant,
     "pattern": _provider_pattern, "additionalProperties": _provider_fields,
 })
 
@@ -168,6 +195,13 @@ class OperationRegistry:
 
     def schema(self, method: str, *, detail: bool = False, section: str = "both") -> JSON:
         row = self.get(method)
+        if method == "updateConnection":
+            row["variant_source"] = "getConnection.type"
+            if self._known_name_conflict(row):
+                row["adapter_note"] = (
+                    "SDK declares name both required and forbidden. The update adapter uses the observed "
+                    "connector type and omits name as in the official reference. Rename separately."
+                )
         roots = []
         for part in ("request", "response"):
             key = f"{part}_schema"
@@ -191,13 +225,58 @@ class OperationRegistry:
             row["components"] = {"schemas": deepcopy(dependencies(roots, self.schemas))}
         return row
 
-    def validate(self, method: str, value: Any, *, response: bool = False) -> None:
+    def _known_name_conflict(self, operation: JSON, ref: str | None = None) -> bool:
+        if operation.get("installation") != "enterprise":
+            return False
+        pinned = OperationRegistry.load("enterprise", operation["api_version"])
+        if pinned.get("updateConnection").get("schema_digest") not in _UPDATE_CONNECTION_NAME_CONFLICT:
+            return False
+        # Additional connectors may change the enclosing operation's digest.
+        # Adapt only the exact previously reviewed alternatives.
+        mapping = pinned.schemas["ConnectionUpdate"]["discriminator"]["mapping"]
+        for candidate in ([ref] if ref else mapping.values()):
+            key = candidate.removeprefix(REF)
+            original = pinned.schemas.get(key, {})
+            if (candidate in mapping.values() and "name" in original.get("required", [])
+                    and original == self.schemas.get(key)):
+                return True
+        return False
+
+    def connection_update_schema(self, kind: str) -> JSON:
+        """Resolve the subtype from getConnection. Its tag is not part of the patch."""
+        if not isinstance(kind, str) or not kind:
+            raise InputContractError("A confirmed connection type is required for updates")
+        operation = self._operations["updateConnection"]
+        root = resolve(operation["request_schema"], self.schemas)
+        choices = resolve(root["properties"]["data"], self.schemas)
+        ref = choices.get("discriminator", {}).get("mapping", {}).get(kind)
+        branches = choices.get("oneOf") or choices.get("anyOf") or []
+        # Cloud identifies the connector by component name, without a mapping.
+        if ref is None and choices.get("anyOf"):
+            ref = f"{REF}{kind}2"
+        if not ref or not any(item.get("$ref") == ref for item in branches):
+            raise InputContractError("Cannot determine the connector update contract for this installation")
+        branch = deepcopy(resolve({"$ref": ref}, self.schemas))
+        # The archived SDK marks 'name' required while forbidding that very
+        # key. Both the on-premises reference and the SDK serializer omit
+        # it. This does not alter the original source or any future schema.
+        if (self._known_name_conflict(operation, ref)
+                and "name" in branch.get("required", []) and "name" not in branch.get("properties", {})
+                and branch.get("additionalProperties") is False):
+            branch["required"].remove("name")
+        return branch
+
+    def validate(self, method: str, value: Any, *, response: bool = False,
+                 connector_type: str | None = None) -> None:
         op = self._operations[method]
         schema = op["response_schema" if response else "request_schema"]
         root = resolve(schema, self.schemas)
         if not response:
             if not isinstance(value, dict) or set(value) - request_fields(root, self.schemas):
                 raise InputContractError(f"{method}: unsupported request field")
+            if method == "updateConnection" and connector_type is not None:
+                schema = deepcopy(root)
+                schema["properties"]["data"] = self.connection_update_schema(connector_type)
             if method == "createConnection":
                 allowed = root.get("discriminator", {}).get("mapping")
                 if allowed and (not isinstance(value.get("type"), str) or value["type"] not in allowed):

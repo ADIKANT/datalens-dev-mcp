@@ -142,8 +142,9 @@ def test_no_substitution_of_saved_for_missing_published(installation):
     assert not response["ok"] and response.get("code") == "revision_unavailable", response
 
 
-def test_scope_and_exact_preview_options(installation):
-    site = installation()
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_scope_and_exact_preview_options(installation, edition):
+    site = installation(edition)
     site.routes["getHtmlPagePreviewUrl"] = {"url": "https://synthetic.invalid/render?signature=private"}
     args = {"entry_id": "html", "theme": "light-hc", "lang": "en", "revision_id": "A"}
     result = site.invoke("html_page_preview", **args)

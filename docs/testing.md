@@ -5,9 +5,11 @@
 Основная проверка не обращается к DataLens и не требует учётных данных:
 
 ```bash
-python -m pytest tests/replacement -q
+python -m pytest tests/replacement -q --verify-domain-coverage
 python -m ruff check src/datalens_dev_mcp tests/replacement
 ```
+
+Флаг `--verify-domain-coverage` сверяет вызовы публичных инструментов с обоими реестрами v3. Он нужен для полного запуска. При проверке отдельных файлов опустите его. Уровни проверки описаны в [справке по покрытию API](datalens/api_contract_coverage.md).
 
 После стабилизации поведения выполните один полный запуск каждого контура. Не
 выдавайте число тестов, конфигурацию или deterministic fixture за live/readback
@@ -57,7 +59,7 @@ set, затем передайте точный `confirmed_delete` в apply. П�
 ## Перед коммитом
 
 ```bash
-python -m pytest tests/replacement -q
+python -m pytest tests/replacement -q --verify-domain-coverage
 python -m ruff check src/datalens_dev_mcp tests/replacement
 python -m build
 python -m twine check dist/*

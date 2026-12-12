@@ -105,6 +105,9 @@ def test_role_replacement_is_exact_and_readback_is_independent(installation, edi
         "remove_role": old,
         "add_role": new,
     }
+    listing_result = site.invoke("access", action=kind, object_id="book", inherited=True)
+    assert listing_result["ok"], listing_result
+    site.calls.clear()
     plan = site.invoke("access_preview", **change)
     if kind == "shared_entry" and edition == "enterprise":
         assert not plan["ok"] and not site.calls
@@ -157,6 +160,8 @@ def test_folder_acl_single_entry_diff(installation, edition):
     site = installation(edition)
     access = {"editable": True, "permissions": {}, "pendingPermissions": {}}
     site.routes["getPermissions"] = access
+    current = site.invoke("access", action="folder_entry", entry_id="item")
+    assert current["ok"], current
 
     def mutate(p):
         assert p == {
@@ -188,8 +193,9 @@ def test_folder_acl_single_entry_diff(installation, edition):
     assert not site.invoke("access_preview", **plan["change"])["ok"]
 
 
-def test_members_bulk_and_hidden_entries_and_denied_role(installation):
-    site = installation()
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_members_bulk_and_hidden_entries_and_denied_role(installation, edition):
+    site = installation(edition)
     user = site.sample("batchListMembers")["members"][0]
     site.routes.update(
         batchListMembers={"members": [user], "nextPageToken": "more"},

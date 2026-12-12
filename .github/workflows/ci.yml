@@ -46,7 +46,7 @@ jobs:
         run: python scripts/release_version.py --check-git --allow-tagged-head
 
       - name: Run offline acceptance
-        run: python -m pytest tests/replacement -q
+        run: python -m pytest tests/replacement -q --verify-domain-coverage
 
   distribution:
     name: Build and inspect distribution

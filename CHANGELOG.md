@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.1
+
+- Require a successful public-tool request and response for every v3 edition and method during offline acceptance. Check nested connector and source variants independently.
+- Bind connection updates to the observed type, send only changed and required fields, and handle an empty acknowledgment without serializing the SDK client. Check workbook title, parent and readiness after creation.
+- Stop dataset creation when validation drops requested fields, alters formulas or changes a source binding. Reuse the validated content for one SDK save and independent readback.
+- Distinguish additive union changes from replacements. Support documented StarRocks sources only when confirmed by compatible Enterprise Swagger.
+
 ## 1.7.0
 
 - Add typed Platform tools for cloud environments, catalog discovery, REST catalogs, object storage and data transfers. Keep URL issuance, data transfer and overwrite as separate actions.

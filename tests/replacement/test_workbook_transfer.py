@@ -151,8 +151,9 @@ def test_no_export_when_disabled_or_wrong_file_or_modified_content(installation)
     assert all(m != "startWorkbookImport" for m, _ in site.calls)
 
 
-def test_cancel_only_pending_owned_export_and_no_import_cancel(installation):
-    site = installation()
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_cancel_only_pending_owned_export_and_no_import_cancel(installation, edition):
+    site = installation(edition)
     transfer_provider(site)
     export(site)
     assert not site.invoke("workbook_export", action="cancel", start_operation_id="begin")["ok"]

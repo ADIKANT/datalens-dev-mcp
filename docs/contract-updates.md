@@ -35,6 +35,10 @@ python scripts/sync_contracts.py --edition enterprise --spec "$SDK_ENTERPRISE" -
 
 Define the effect, completion and exact typed owner in `api/policy.py`. Update request and response validation, the owning SDK adapter or narrow HTTP path, capability gates, object preservation, diagnostics and scoped recovery. Compare the latest stable SDK against the pinned one. Add positive and negative tests through the public domain tool. No route is enabled merely by downloading a Swagger document. Never accept a caller-selected RPC name, arbitrary header map or unrestricted request body.
 
+The release suite runs `python -m pytest tests/replacement -q --verify-domain-coverage`. The gate observes successful calls from each assigned public tool to a synthetic provider. Both directions must pass validation for that edition. Each new route needs an exercise through its actual owner. Background reads from another owner do not count. Keep the complete gate separate from fast focused tests.
+
+Compare distinct local references in `oneOf` and `anyOf` by identity. Inserting a new alternative should leave existing variants accessible. Confirm the discriminator mapping and retain explicit exclusions. Review any replacement, duplicate, removed reference, header change or changed constraint before extending support.
+
 Run the synthetic wire matrix. This writes only method names and verified contract digests to the selected evidence directory.
 
 ```bash
