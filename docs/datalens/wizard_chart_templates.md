@@ -6,6 +6,7 @@ Use the actual dataset fields, visual type and sections. Check the active editio
 |---|---|---|
 | Compare an indicator | `metricComparison` | Actual date GUID and dataset, comparison window, measure, direction, label, arrow, colors and behavior without a prior period |
 | Style a line or area | `line_settings` | `shapes.settings` with width, cap, join and linear, step or monotone interpolation |
+| Mark selected points | `labels.settings` | Choose `labelsDisplayMode` and use `labelsSelectionRules` on supported series |
 | Show stack totals | `stack_totals` | `labels.settings.totals` only where the measure is additive and the absolute total matters |
 | Overlay plan and actual | `bar_overlap` | `chartSettings.barSettings.overlap`, width and opacity. Make the comparison base visible |
 | Place a legend | `legend_position` | `legendPosition` and actual space. Hide redundant entries |
@@ -14,3 +15,23 @@ Use the actual dataset fields, visual type and sections. Check the active editio
 Use the [typed comparison example](../../skills/datalens-dataset-wizard/references/dataset-wizard-contracts.md#native-visualization-settings). Preserve legacy settings outside the edit. Read back the saved chart and check rendered behavior before accepting the effect.
 
 [Archived edition for v1.7.2](https://github.com/ADIKANT/datalens-dev-mcp/blob/v1.7.2/docs/datalens/wizard_chart_templates.md)
+
+## Check point labels
+
+Choose a period where two measures have different values. Compare both labels with the corresponding points in `dl_chart_data` and a screenshot. A list of field IDs can display the first value on every line. New charts with multiple measures use `Measure Values` for their shared point labels. A single series keeps its field binding. Different formats stay on their own axes.
+
+To show the latest point and the peak on supported charts, use this fragment in the Wizard definition.
+
+```json
+{
+  "labels": {
+    "settings": {
+      "labelsDisplayMode": "selective",
+      "labelsSelectionRules": ["last", "max"],
+      "overlap": "off"
+    }
+  }
+}
+```
+
+Choose one or more distinct rules from `first`, `last`, `min` and `max`. For all points use `labelsDisplayMode` set to `all` and omit the rules. A label that would overlap another may be hidden. Check a short range and a narrow viewport. Keep the precise value in the tooltip.

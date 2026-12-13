@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.1
+
+- Use Measure Values for shared labels on new multi-measure Wizard charts. Preserve individual axis formats and explicit custom bindings.
+- Allow first, last, minimum and maximum labels on supported visualizations. Validate the selection on creation and on targeted changes.
+
 ## 1.8.0
 
 - Add chart-local Wizard formulas and offline v3 request previews using observed dataset fields. Check dataset references in chart sections after source changes.
