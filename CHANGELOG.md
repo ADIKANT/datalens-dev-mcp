@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.5
+
+- Flag a widget hint that repeats its title or only describes both axes. Keep these suggestions local to the edited view and preserve supplied wording.
+- Explain how to read the 34 Cookbook examples. Match setup instructions to the actual selector inputs and check copied tabs against their downloads before publishing Pages.
+
 ## 1.8.4
 
 - Assign line patterns to Wizard measures by GUID. Match them to displayed names and preserve independent colors and formats.
