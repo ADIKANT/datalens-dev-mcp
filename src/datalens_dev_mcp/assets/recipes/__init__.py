@@ -10,7 +10,11 @@ def renderer_source(name: str) -> str:
         raise ValueError("Expected a packaged renderer name")
     root = files(__name__)
     template = root.joinpath(name).read_text(encoding="utf-8")
-    fragments = {"// @include displayNumber": "number_format.js", "// @include dataMessages": "data_status.js"}
+    fragments = {
+        "// @include displayNumber": "number_format.js",
+        "// @include comparisonFormat": "comparison_format.js",
+        "// @include dataMessages": "data_status.js",
+    }
     sections = []
     for line in template.splitlines(keepends=True):
         if line.strip() in fragments:

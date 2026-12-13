@@ -1,6 +1,7 @@
 // Карточка показывает один показатель. Статические и динамические значения оформляем одинаково.
 module.exports = function renderKpi(data, config) {
   // @include displayNumber
+  // @include comparisonFormat
 
   // Цвет и знак изменения рассчитываем один раз для карточки и всплывающей подсказки.
   const numeric = Number.isFinite;
@@ -32,16 +33,21 @@ module.exports = function renderKpi(data, config) {
     kind === 'percentage_points' ? 'decimal0' : percent ? 'percent' : format;
   const deltaUnit = kind === 'percentage_points' ? (en ? 'pp' : 'п. п.') :
     kind === 'absolute' ? unit : '';
-  const deltaText = numeric(delta) ?
-    (delta > 0 ? '+' : '') + displayNumber(delta, config, deltaFormat, deltaUnit) :
+  const deltaText = numeric(delta) ? displayChange(delta, config, deltaFormat, deltaUnit) :
     en ? 'n/a' : '—';
   const noBase = en ? 'Undefined: previous = 0' :
     'Относительное изменение при нулевой базе не определено';
   const missing = en ? 'Missing comparison' : 'Нет базы сравнения';
 
-  // Подготавливаем только сериализуемые аргументы. Функции Editor исполняются изолированно.
-  function valueText(value) {
-    return numeric(value) ? displayNumber(value, config, format) : '—';
+  // Карточка и подсказка получают одинаковые подписи для одних и тех же величин.
+  const [value, baseline] = comparisonValues(current, previous, config, format);
+
+  // На точках других дат сохраняем обычную точность показателя.
+  function pointLabel(point) {
+    if (!numeric(point)) return '—';
+    if (point === current) return value;
+    if (point === previous) return baseline;
+    return displayNumber(point, config, format);
   }
   // Показываем исходную шкалу только в явно включенном режиме диагностики.
   function diagnostic(value) {
@@ -50,8 +56,8 @@ module.exports = function renderKpi(data, config) {
     return numeric(value) ? String(value) + suffix : '—';
   }
   const model = {
-    value: valueText(current),
-    previous: valueText(previous),
+    value,
+    previous: baseline,
     unit,
     comparisonEnabled: enabled,
     deltaText,
@@ -59,7 +65,7 @@ module.exports = function renderKpi(data, config) {
     reason: !valid ? missing : !numeric(delta) ? noBase : '',
     rawValue: config.tooltip.raw_values ? diagnostic(current) : null,
     rawPrevious: config.tooltip.raw_values ? diagnostic(previous) : null,
-    points: (data?.points || []).map(point => valueText(point?.value ?? point)),
+    points: (data?.points || []).map(point => pointLabel(point?.value ?? point)),
     label: config.comparison?.label || (en ? 'Previous period' : 'Предыдущий период')
   };
 
