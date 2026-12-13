@@ -6,14 +6,14 @@
 
 [Установка](installation.md) · [Codex](codex_setup.md) · [Cloud и Enterprise](configuration.md) · [Диагностика](access.md) · [Безопасность](local-only-safety-model.md)
 
-Проверьте активную версию через `dl_server_info`. Схемы инструментов определяет `tools/list` текущего процесса. Метод провайдера, возможности установки, доступ пользователя и подтверждённое выполнение проверяются отдельно.
+Проверьте активную версию через `dl_server_info`. Схемы инструментов определяет `tools/list` текущего процесса. Метод провайдера, возможности установки, доступ пользователя и подтвержденное выполнение проверяются отдельно.
 
 ## Работа с DataLens
 
 - [Справочник инструментов](tools.md) и [примеры аргументов](datalens/api_examples.md)
 - [Подпроект дашборда](project_workflow.md), [технология чарта](route-policy.md), [рецепты](datalens/implemented_charts.md) и [применение настроек](authoring-property-consumers.md)
-- [JavaScript и Wizard](editor-authoring.md), [данные и расчёты](datalens/data_evidence_workflow.md), [визуальная проверка](datalens/template_quality_gate.md)
-- [Сохранение и публикация](safe-apply.md), [отчёты и перенос воркбуков](workbook-transfer.md)
+- [JavaScript и Wizard](editor-authoring.md), [данные и расчеты](datalens/data_evidence_workflow.md), [визуальная проверка](datalens/template_quality_gate.md)
+- [Сохранение и публикация](safe-apply.md), [отчеты и перенос воркбуков](workbook-transfer.md)
 - [Права и администрирование](administration.md), [SQL](sql.md), [DataLens Platform](platform.md)
 
 ## Доменные инструкции

@@ -22,8 +22,7 @@ No external source is required.
 
 ## What to change
 
-1. Replace Meta and Sources only; keep aliases stable.
-2. Use the CUSTOMIZE block for optional labels, palette, units, and formatting.
+Keep Sources empty and check the parameter names in Controls and Params.
 
 ## Files
 

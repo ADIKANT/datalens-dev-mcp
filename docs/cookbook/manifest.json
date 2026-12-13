@@ -98,9 +98,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 507,
+              "bytes": 410,
               "path": "recipes/kpi-value-only/code/ru/sources.js",
-              "sha256": "dbd87b5d612e376faadb86406577bc630edd913160a2b12b98c8f95bfb5b97e5"
+              "sha256": "e51b0cbcbaed86f93391fcaac080540bfab31ac873db2d7cf037e58c9e570a31"
             },
             {
               "bytes": 258,
@@ -108,9 +108,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 104110,
+              "bytes": 104124,
               "path": "recipes/kpi-value-only/code/ru/prepare.js",
-              "sha256": "90dd9e8153c4ff6c0a92dfe5e893bcc5eb0e72f3ddd9696a6c73430053c0d426"
+              "sha256": "f68f12cf5e6fffcaa3b9d07fe40b5d1b0f1977e3c0158912d9eca96e25c83aaa"
             },
             {
               "bytes": 972,
@@ -209,9 +209,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 527,
+              "bytes": 430,
               "path": "recipes/kpi-value-delta/code/ru/sources.js",
-              "sha256": "63abe05464263e3f3b4b8c575e17fac58170f7d7c5736fddfdaacb120eb0c778"
+              "sha256": "3e1ace3882ac749077b0037c5cd57a46da0911d9a1e5b5a7f4d59b23ed58d598"
             },
             {
               "bytes": 258,
@@ -219,9 +219,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 104081,
+              "bytes": 104128,
               "path": "recipes/kpi-value-delta/code/ru/prepare.js",
-              "sha256": "a18d7978de2918dcb4570ae4c23ebc7c473d14474217b1ce5fbac9c22cfcbee7"
+              "sha256": "f5aff08a660b31d959971869513ab5f2fdc24b44f91d5dcd75c9e16fe0d6fc5d"
             },
             {
               "bytes": 1226,
@@ -321,9 +321,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 520,
+              "bytes": 423,
               "path": "recipes/kpi-value-sparkline/code/ru/sources.js",
-              "sha256": "5b8980857eae37ae168a17bacf6d0b866e2943a250414b2bbc25619e0d3c46f4"
+              "sha256": "a49240b679258c8dd92d65d08eea56d073044b870e63ad853f51b8bf392d7c52"
             },
             {
               "bytes": 258,
@@ -331,9 +331,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 104070,
+              "bytes": 104138,
               "path": "recipes/kpi-value-sparkline/code/ru/prepare.js",
-              "sha256": "6377ddd55d04d83201438e7a32e143e1d9e61729e0fb51e178b9cac5f41c6453"
+              "sha256": "c6155c69affe5633657e4ed1dc9bb7b88196da5b1288bfbd7c59e1930b6de1cf"
             },
             {
               "bytes": 1251,
@@ -433,9 +433,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 540,
+              "bytes": 443,
               "path": "recipes/kpi-value-delta-sparkline/code/ru/sources.js",
-              "sha256": "7a7157cbd50ab54c1215f355962e18e1139930fddcdd635ce1a8a2b7eb15cf9c"
+              "sha256": "fb84c8ccfb4dc3cc329efa37a0f633b18abf62079902aadfda1a292378529c6b"
             },
             {
               "bytes": 258,
@@ -443,9 +443,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 104091,
+              "bytes": 104110,
               "path": "recipes/kpi-value-delta-sparkline/code/ru/prepare.js",
-              "sha256": "590d18ae6755640679929b8c78b3cc5153c785d057f2bd896d3d0408cdc714bb"
+              "sha256": "314b84971b0560f2ec4dd6dd04ba36c8b9af0bd5fee7eef64faddd9b154d345c"
             },
             {
               "bytes": 1494,
@@ -546,9 +546,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 509,
+              "bytes": 412,
               "path": "recipes/line-chart/code/ru/sources.js",
-              "sha256": "6a889701a00b838e60dc9ea896cfeba400767eeb892a68f5aa9ed9eb00d8eed3"
+              "sha256": "710222c81f8142f7b26abe393ba13c7e39b45de922c3b8c52064a4b83ce77515"
             },
             {
               "bytes": 258,
@@ -556,9 +556,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 104059,
+              "bytes": 104075,
               "path": "recipes/line-chart/code/ru/prepare.js",
-              "sha256": "b5dfcc86b63579a89d0edf24956129b30e0e236b7de360cf9ec38c9a830d4a89"
+              "sha256": "f94ac0c40542244d1f2360ce8d4b1fb15763af5be6cb8660b51102bf7093f076"
             },
             {
               "bytes": 1401,
@@ -658,9 +658,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 519,
+              "bytes": 422,
               "path": "recipes/multiline-chart/code/ru/sources.js",
-              "sha256": "d74e2520abdd1463ce5ad6cd9d19e47d79011334162219fc2d08f72b3d115e74"
+              "sha256": "9a3413921339e31e6c7cef64d6adb60628d401da30be2ccef38f4eec2522f755"
             },
             {
               "bytes": 258,
@@ -668,14 +668,14 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 104075,
+              "bytes": 104115,
               "path": "recipes/multiline-chart/code/ru/prepare.js",
-              "sha256": "037add43b30de946f4f7cf2d7c35512a4b1a763007f0cc357ecefce2e13085c9"
+              "sha256": "d91687799369db0e540e460da85b575d431cf8a84c2aaa5788e8e47703ea6952"
             },
             {
               "bytes": 1650,
               "path": "recipes/multiline-chart/code/ru/schema.json",
-              "sha256": "012e8eee3e7f4cb48568f20e6c7da41ea68e2125680bc3978894142719d2999d"
+              "sha256": "151c6f2ac1d250f20556f3697a5a5bf8ff68a97831569c1c1a91685c3bf63cb6"
             },
             {
               "bytes": 736,
@@ -771,9 +771,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 509,
+              "bytes": 412,
               "path": "recipes/area-chart/code/ru/sources.js",
-              "sha256": "6a889701a00b838e60dc9ea896cfeba400767eeb892a68f5aa9ed9eb00d8eed3"
+              "sha256": "710222c81f8142f7b26abe393ba13c7e39b45de922c3b8c52064a4b83ce77515"
             },
             {
               "bytes": 258,
@@ -781,9 +781,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 104073,
+              "bytes": 104098,
               "path": "recipes/area-chart/code/ru/prepare.js",
-              "sha256": "ce85e733ef1932ea62dc9287a5866fe8d890bbd52a4dcf88ec953500c91cebff"
+              "sha256": "73d2f55f64b4fe374f3e3ebbefe7d1da5347f96a153cb13c7d4191d7c6e466da"
             },
             {
               "bytes": 1406,
@@ -883,9 +883,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 513,
+              "bytes": 416,
               "path": "recipes/cumulative-line/code/ru/sources.js",
-              "sha256": "bbb405a56fa23f17f58829f429a694a09d933f9ceb4210b6eb13e5b7ad96682d"
+              "sha256": "159d25de2c7e77a73dcd0c53e33b282436d16df4140d515032cf590fad3786cc"
             },
             {
               "bytes": 258,
@@ -893,9 +893,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 104478,
+              "bytes": 104508,
               "path": "recipes/cumulative-line/code/ru/prepare.js",
-              "sha256": "b7ecc0e08ef237d4f2a7549431c9ad0c5db09d43db6fef91c38ac05986535b33"
+              "sha256": "a58dde74f035fff8c6b59c76de7196ef9a7d58010f41f4b8093635d064221ce6"
             },
             {
               "bytes": 1485,
@@ -995,9 +995,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 509,
+              "bytes": 412,
               "path": "recipes/vertical-bar-time-bucket/code/ru/sources.js",
-              "sha256": "6a889701a00b838e60dc9ea896cfeba400767eeb892a68f5aa9ed9eb00d8eed3"
+              "sha256": "710222c81f8142f7b26abe393ba13c7e39b45de922c3b8c52064a4b83ce77515"
             },
             {
               "bytes": 258,
@@ -1005,9 +1005,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 104100,
+              "bytes": 104096,
               "path": "recipes/vertical-bar-time-bucket/code/ru/prepare.js",
-              "sha256": "b66bb623d5fc5e2dca97d89a1ad043e6940117cce41644dab4caa1ed8fcdf172"
+              "sha256": "278ff40480ceadeb39b5055bd0699e362435479f782b7b85d23a9215270f034f"
             },
             {
               "bytes": 1410,
@@ -1107,9 +1107,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 534,
+              "bytes": 437,
               "path": "recipes/combo-time-series/code/ru/sources.js",
-              "sha256": "c9a8bcf58ddd99b72fa293f5e76a31222dc9c415576b0a55bd5959fcbab5a651"
+              "sha256": "69a0bcacd5c8b5920870a8a4d8daced2a49d61d1b021597efa97b81e7bcade19"
             },
             {
               "bytes": 258,
@@ -1117,19 +1117,19 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 104091,
+              "bytes": 104170,
               "path": "recipes/combo-time-series/code/ru/prepare.js",
-              "sha256": "c03f3d1e10a5dca34c14d427bb41a0da49a70e600d1d0941029eae39b3dd6e04"
+              "sha256": "36807523a56a82e5bcf970a64afbd03d8f567385244897206f90223d9dbaeb69"
             },
             {
               "bytes": 1947,
               "path": "recipes/combo-time-series/code/ru/schema.json",
-              "sha256": "bcb37a615649ae782dc76e6560e09407783544ee5209c4605f9649481fc99d69"
+              "sha256": "9c745487af15c6091f300e22502289e30060fb57a304b4f520a9cd7d0ed12bb3"
             },
             {
               "bytes": 847,
               "path": "recipes/combo-time-series/code/ru/example_input.json",
-              "sha256": "5095d2ecb2a56e1a4e91abc1d22fe4a2cac856691a83c959e96b247a1a9270b0"
+              "sha256": "9c55a57e5d410b50fd1d2013435b49bc192df13091363917aeeff51a1fe39188"
             }
           ],
           "structure_hashes": {
@@ -1221,9 +1221,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 508,
+              "bytes": 411,
               "path": "recipes/horizontal-bar/code/ru/sources.js",
-              "sha256": "2398bbfd9d418ad4f63af6681e886d94cce49ef81235a2c0ccb2639fe304f122"
+              "sha256": "2f207085affb3880995e8914fed513ed63ccf1d27cbb7b515a32a39d700b46d1"
             },
             {
               "bytes": 258,
@@ -1231,9 +1231,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 104093,
+              "bytes": 104103,
               "path": "recipes/horizontal-bar/code/ru/prepare.js",
-              "sha256": "7b895ac138b19e48f66faccf45b679fb0a9b6082c19055ffeb472d8af2a3e750"
+              "sha256": "a29ed671d2a1e7d28ff78e4dc2277c9d95319f6e46bc40cfc5bacee2d7464e17"
             },
             {
               "bytes": 1214,
@@ -1333,9 +1333,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 517,
+              "bytes": 420,
               "path": "recipes/grouped-bar/code/ru/sources.js",
-              "sha256": "dfab4a6a907749efeae5d0156a83ef10d52f57ba2313cee6443c1b5ad2935a15"
+              "sha256": "79b685de29a5d913a93b032fbf9923eca11cbdd77bdf4b3230eb9cc822de5d91"
             },
             {
               "bytes": 258,
@@ -1343,9 +1343,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 104094,
+              "bytes": 104128,
               "path": "recipes/grouped-bar/code/ru/prepare.js",
-              "sha256": "a8050099853b956c43aaf9a1ace9ed7ea2d1aaef0122a04e41b0cbc5fa56727d"
+              "sha256": "16e6899076fc009e05272783223b1c1dfaee9d769800d8e0ed5f97e1bdbfa041"
             },
             {
               "bytes": 1519,
@@ -1446,9 +1446,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 527,
+              "bytes": 430,
               "path": "recipes/stacked-100/code/ru/sources.js",
-              "sha256": "2788a60314030dcaf7bf1f5ff71d6d9bedf93eba8dfc06562a7ec01449e7f7cc"
+              "sha256": "e0695014c2ef08392082f6c724e4889a734269380e1497ec53edb3507e5b2cd5"
             },
             {
               "bytes": 258,
@@ -1456,9 +1456,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 38025,
+              "bytes": 38244,
               "path": "recipes/stacked-100/code/ru/prepare.js",
-              "sha256": "5cb0d4edb30f2f178ff664056bc4ace2b520f055bf6ad1e793552fb2109fd1c8"
+              "sha256": "323bc531d36b754deeb010d8a100f3f385c3b0fa2643da2147216cd7b843243f"
             },
             {
               "bytes": 1714,
@@ -1560,9 +1560,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 527,
+              "bytes": 430,
               "path": "recipes/bullet-actual-target/code/ru/sources.js",
-              "sha256": "2788a60314030dcaf7bf1f5ff71d6d9bedf93eba8dfc06562a7ec01449e7f7cc"
+              "sha256": "e0695014c2ef08392082f6c724e4889a734269380e1497ec53edb3507e5b2cd5"
             },
             {
               "bytes": 258,
@@ -1570,9 +1570,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 38072,
+              "bytes": 38135,
               "path": "recipes/bullet-actual-target/code/ru/prepare.js",
-              "sha256": "6c8bafa96f8d5f3f4f1a057aed817e13c6a12721bab9fa68ebe5844aed192db2"
+              "sha256": "5d3a48a3f756fe5662a94abf2c58297cf971f7b89d02b58b0a8e7af4b0610a26"
             },
             {
               "bytes": 1684,
@@ -1674,9 +1674,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 527,
+              "bytes": 430,
               "path": "recipes/matrix-heatmap/code/ru/sources.js",
-              "sha256": "2788a60314030dcaf7bf1f5ff71d6d9bedf93eba8dfc06562a7ec01449e7f7cc"
+              "sha256": "e0695014c2ef08392082f6c724e4889a734269380e1497ec53edb3507e5b2cd5"
             },
             {
               "bytes": 258,
@@ -1684,9 +1684,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 37747,
+              "bytes": 37802,
               "path": "recipes/matrix-heatmap/code/ru/prepare.js",
-              "sha256": "d1ccd6f4d0cc9f349f51c51d8912e84733deed821f5969e8543ab4e12f0c82d8"
+              "sha256": "0e2c2ae0b8a5b66ee7fb75439a2d8c586d6a4f2dd8f50f40e23521285eaec220"
             },
             {
               "bytes": 1710,
@@ -1788,9 +1788,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 527,
+              "bytes": 430,
               "path": "recipes/waterfall/code/ru/sources.js",
-              "sha256": "2788a60314030dcaf7bf1f5ff71d6d9bedf93eba8dfc06562a7ec01449e7f7cc"
+              "sha256": "e0695014c2ef08392082f6c724e4889a734269380e1497ec53edb3507e5b2cd5"
             },
             {
               "bytes": 258,
@@ -1798,9 +1798,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 37717,
+              "bytes": 37790,
               "path": "recipes/waterfall/code/ru/prepare.js",
-              "sha256": "c669c391a675ace0fbc067fdbf802fcca74207804dd85ba6838478b32be8d7bc"
+              "sha256": "9364b4d49ff5ff5271256f9f4e80713ec8b11e9f5efa5e510b3ec80125545350"
             },
             {
               "bytes": 1701,
@@ -1902,9 +1902,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 509,
+              "bytes": 412,
               "path": "recipes/funnel/code/ru/sources.js",
-              "sha256": "6a889701a00b838e60dc9ea896cfeba400767eeb892a68f5aa9ed9eb00d8eed3"
+              "sha256": "710222c81f8142f7b26abe393ba13c7e39b45de922c3b8c52064a4b83ce77515"
             },
             {
               "bytes": 258,
@@ -1912,9 +1912,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 37435,
+              "bytes": 37554,
               "path": "recipes/funnel/code/ru/prepare.js",
-              "sha256": "df3b707c1653df4600e439cd930fe41dc64d3ca0e6b8fa6592d1a55e2973ee57"
+              "sha256": "14071c97d70d0a5eeeea3f8136a56f603fc0a78f53057af798853ce1ad4295bb"
             },
             {
               "bytes": 1388,
@@ -2014,9 +2014,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 519,
+              "bytes": 422,
               "path": "recipes/sankey/code/ru/sources.js",
-              "sha256": "4880262ba96152e525be1a1df2b5f6a35bc91895ba4d8381707c889271756acd"
+              "sha256": "1b7094f15196afa655a5784a9f147bea606752ab0d4848a4ed752615b1e6fcca"
             },
             {
               "bytes": 258,
@@ -2024,9 +2024,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 31651,
+              "bytes": 31753,
               "path": "recipes/sankey/code/ru/prepare.js",
-              "sha256": "192b64b803a5b794ef4e0dc3cca692429884974eefddbbaea8f3f82c59502f14"
+              "sha256": "33d56548259dac8ea8530bae1096885c312d1169588e91aa13dd11cd29cc1a2f"
             },
             {
               "bytes": 1415,
@@ -2127,9 +2127,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 562,
+              "bytes": 465,
               "path": "recipes/histogram/code/ru/sources.js",
-              "sha256": "a142f742cf735743e25ede8c4005ce955da8a64fc33ddcc00767f7be58f04bdc"
+              "sha256": "d9d3e706f1fed4b9a21ef656a850cbd85b9bd99048327d5b1eb06163613f50a8"
             },
             {
               "bytes": 258,
@@ -2137,9 +2137,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 33012,
+              "bytes": 33191,
               "path": "recipes/histogram/code/ru/prepare.js",
-              "sha256": "abaea68d0c8e76f3f019765f88988bf54af150f3dd41454277d3e0dcb6bf4081"
+              "sha256": "9a98c28c2f4765909b19bb65c2a49c3e30d9b08467c5aa4147bf6a7083915e8f"
             },
             {
               "bytes": 2857,
@@ -2247,9 +2247,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 562,
+              "bytes": 465,
               "path": "recipes/box-plot/code/ru/sources.js",
-              "sha256": "a142f742cf735743e25ede8c4005ce955da8a64fc33ddcc00767f7be58f04bdc"
+              "sha256": "d9d3e706f1fed4b9a21ef656a850cbd85b9bd99048327d5b1eb06163613f50a8"
             },
             {
               "bytes": 258,
@@ -2257,9 +2257,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 33069,
+              "bytes": 33262,
               "path": "recipes/box-plot/code/ru/prepare.js",
-              "sha256": "9dc978213a4df7e695ec3988036909e803b80d638e45a22c5d22d367c7bca034"
+              "sha256": "c6a46acdbee07fe1e6cb2e0684d4a53e8cb170a820ecc6fd12970b2487e9c4bf"
             },
             {
               "bytes": 2868,
@@ -2367,9 +2367,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 562,
+              "bytes": 465,
               "path": "recipes/scatter/code/ru/sources.js",
-              "sha256": "a142f742cf735743e25ede8c4005ce955da8a64fc33ddcc00767f7be58f04bdc"
+              "sha256": "d9d3e706f1fed4b9a21ef656a850cbd85b9bd99048327d5b1eb06163613f50a8"
             },
             {
               "bytes": 258,
@@ -2377,9 +2377,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 32990,
+              "bytes": 33295,
               "path": "recipes/scatter/code/ru/prepare.js",
-              "sha256": "5108e466c1124c270fc405ad2badfb256f2d064d3c2205e2247767284baf2bc5"
+              "sha256": "7f0042fde2d89faca1e5df9357bc2786b6fc4daa547cdd56a4a5ffbb16c64151"
             },
             {
               "bytes": 2870,
@@ -2487,9 +2487,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 562,
+              "bytes": 465,
               "path": "recipes/bubble/code/ru/sources.js",
-              "sha256": "a142f742cf735743e25ede8c4005ce955da8a64fc33ddcc00767f7be58f04bdc"
+              "sha256": "d9d3e706f1fed4b9a21ef656a850cbd85b9bd99048327d5b1eb06163613f50a8"
             },
             {
               "bytes": 258,
@@ -2497,9 +2497,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 33027,
+              "bytes": 33158,
               "path": "recipes/bubble/code/ru/prepare.js",
-              "sha256": "d6bf22cc4777bc0ea7ab6c763955c64e6b9bef11436fec456af71f59f1a57bcb"
+              "sha256": "87541cc9135b5e48ed5755cfee88fb91d75a182975e9c5b1a11a7796ac51a98c"
             },
             {
               "bytes": 2876,
@@ -2607,9 +2607,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 508,
+              "bytes": 411,
               "path": "recipes/pie/code/ru/sources.js",
-              "sha256": "2398bbfd9d418ad4f63af6681e886d94cce49ef81235a2c0ccb2639fe304f122"
+              "sha256": "2f207085affb3880995e8914fed513ed63ccf1d27cbb7b515a32a39d700b46d1"
             },
             {
               "bytes": 258,
@@ -2617,9 +2617,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 30554,
+              "bytes": 30747,
               "path": "recipes/pie/code/ru/prepare.js",
-              "sha256": "4f781af8568b75be77b39570a6b1f7df13fc0277331ef97802659e4a3365eab2"
+              "sha256": "1820fe29bc06ed3748029323157fdbf493cad83ff245a25e6ef36c8600cd1332"
             },
             {
               "bytes": 1206,
@@ -2719,9 +2719,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 508,
+              "bytes": 411,
               "path": "recipes/donut/code/ru/sources.js",
-              "sha256": "2398bbfd9d418ad4f63af6681e886d94cce49ef81235a2c0ccb2639fe304f122"
+              "sha256": "2f207085affb3880995e8914fed513ed63ccf1d27cbb7b515a32a39d700b46d1"
             },
             {
               "bytes": 258,
@@ -2729,9 +2729,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 30544,
+              "bytes": 30803,
               "path": "recipes/donut/code/ru/prepare.js",
-              "sha256": "9cb5f2bbb8b9794eb7d6a57e0b91e9ecc2872e1710dc95645edfc0b6ef42c1e9"
+              "sha256": "786e73c51fe35ef565dd583c80c5a73db2e3a2963f3163786b3fce0d9a92be61"
             },
             {
               "bytes": 1208,
@@ -2831,9 +2831,9 @@
               "sha256": "b879cf970a148845dabdb6c786a3ee13c5a30a834ad5c41a9d9bd3cc98903ea2"
             },
             {
-              "bytes": 508,
+              "bytes": 411,
               "path": "recipes/treemap/code/ru/sources.js",
-              "sha256": "2398bbfd9d418ad4f63af6681e886d94cce49ef81235a2c0ccb2639fe304f122"
+              "sha256": "2f207085affb3880995e8914fed513ed63ccf1d27cbb7b515a32a39d700b46d1"
             },
             {
               "bytes": 258,
@@ -2841,9 +2841,9 @@
               "sha256": "d63ba92e62aa120aab0045b67e1ab6ab38410207eb66260d022a520bbbbbb837"
             },
             {
-              "bytes": 30640,
+              "bytes": 30775,
               "path": "recipes/treemap/code/ru/prepare.js",
-              "sha256": "cfd074ee1ec255e3c8be3d6f9a8421fb065699ebdd62cf7c843dc7a9f2a96e14"
+              "sha256": "40c7055f4adbd608d70048abba4c6e443d290cb2f97e7002dee5e08e00344b36"
             },
             {
               "bytes": 1208,
@@ -2943,14 +2943,14 @@
               "sha256": "cd9886c2979aed80923dca7c5140ff4d0337b290c8530c9f4f0d47059423336c"
             },
             {
-              "bytes": 514,
+              "bytes": 417,
               "path": "recipes/editor-table/code/ru/sources.js",
-              "sha256": "fe2c49e8dead62d48950aa9d2b5bee0a0d75e94e0c1a9d997ed8312d686ec6b2"
+              "sha256": "2645696c9d7e7356790922426b0a72d45a1d083fd1a99febcca50e6eab3b860f"
             },
             {
-              "bytes": 9680,
+              "bytes": 9296,
               "path": "recipes/editor-table/code/ru/prepare.js",
-              "sha256": "e7b2ae286d67f58579e117999d7fe578f0e7eef94d7a8f1e82e52f33ec11f2c7"
+              "sha256": "6d99b839ca2f273cb1dfb9270e153d6a1738fa4d7650d0d608998ca7a8760895"
             },
             {
               "bytes": 8239,
@@ -3056,14 +3056,14 @@
               "sha256": "736a01e3e298d8fdb1994dee4c51951b22920608e41394176f052cc96edd9154"
             },
             {
-              "bytes": 558,
+              "bytes": 461,
               "path": "recipes/detail-table/code/ru/sources.js",
-              "sha256": "c27725e8c557cc8cd5119b3f4d58b80a72f572f0617667ed7e11cdbe8d65520f"
+              "sha256": "8eb16d1429b902e01cabf7dae575cf1a398ca40d3e7e7d7ab46a818074367013"
             },
             {
-              "bytes": 9680,
+              "bytes": 9296,
               "path": "recipes/detail-table/code/ru/prepare.js",
-              "sha256": "e7b2ae286d67f58579e117999d7fe578f0e7eef94d7a8f1e82e52f33ec11f2c7"
+              "sha256": "6d99b839ca2f273cb1dfb9270e153d6a1738fa4d7650d0d608998ca7a8760895"
             },
             {
               "bytes": 8239,
@@ -3172,14 +3172,14 @@
               "sha256": "430ae34c45c2f499985d3f9284e264c2062ccf843fbb1cb975be1d1597411d2b"
             },
             {
-              "bytes": 547,
+              "bytes": 450,
               "path": "recipes/status-table/code/ru/sources.js",
-              "sha256": "70b4aaf3e190469eb53a0164a8ae5b73f4be59dd3dd8782748e66db9ce3f7558"
+              "sha256": "fd8d9d4202bdb28406bbb3db49c279dba50954b65a16f997e240e8ccc34d6cb7"
             },
             {
-              "bytes": 9680,
+              "bytes": 9296,
               "path": "recipes/status-table/code/ru/prepare.js",
-              "sha256": "e7b2ae286d67f58579e117999d7fe578f0e7eef94d7a8f1e82e52f33ec11f2c7"
+              "sha256": "6d99b839ca2f273cb1dfb9270e153d6a1738fa4d7650d0d608998ca7a8760895"
             },
             {
               "bytes": 8239,
@@ -3287,14 +3287,14 @@
               "sha256": "26cfc12a4bedc0488f2d157d37ab9d262bd6d7519100e1def91daa00f877e303"
             },
             {
-              "bytes": 521,
+              "bytes": 424,
               "path": "recipes/grouped-summary-table/code/ru/sources.js",
-              "sha256": "4aa0d02a77949e746cffba53953baa75eac4b145937a63d63acb24d6800c7112"
+              "sha256": "49b19417419108875042d9ef63864b275f760abc3f83a9f2c4d8e981cb3ba459"
             },
             {
-              "bytes": 9680,
+              "bytes": 9296,
               "path": "recipes/grouped-summary-table/code/ru/prepare.js",
-              "sha256": "e7b2ae286d67f58579e117999d7fe578f0e7eef94d7a8f1e82e52f33ec11f2c7"
+              "sha256": "6d99b839ca2f273cb1dfb9270e153d6a1738fa4d7650d0d608998ca7a8760895"
             },
             {
               "bytes": 8239,
@@ -3304,7 +3304,7 @@
             {
               "bytes": 1405,
               "path": "recipes/grouped-summary-table/code/ru/schema.json",
-              "sha256": "a5d9e0bb98001fb5775f7d95848e957116b9519854fdab4a51639c0efae64b8c"
+              "sha256": "5fff6c52cfe56ce43f9d4425edd876a65c2075bf829f723eced89bf8267a43b8"
             },
             {
               "bytes": 480,
@@ -3355,9 +3355,9 @@
               "sha256": "8160c129be5768e011433f9112214d57f235d0772ac2fc136d28172f20097cb7"
             },
             {
-              "bytes": 206,
+              "bytes": 224,
               "path": "recipes/search-selector/code/en/sources.js",
-              "sha256": "8d1aaf367426ce504eb48355b5f3d91cac118efb03185361cec2de47a7161379"
+              "sha256": "66ca383f18029346ed86152ce70cc6f030f30a726e6108bac02a5d6f67e7b858"
             },
             {
               "bytes": 7102,
@@ -3394,9 +3394,9 @@
               "sha256": "93c093320114aff452ae407c193ab729d8bf5f943b103512a0b78f70759bbaa4"
             },
             {
-              "bytes": 357,
+              "bytes": 316,
               "path": "recipes/search-selector/code/ru/sources.js",
-              "sha256": "3f38c9142b01cb4e14758972c12c3a7c7964eda58b1c21e1c7f50bf128288e13"
+              "sha256": "876a91f0d208e997aa7f90a5ab3c9a5a00a88477ffd2ea9a2202f98ac16dccfa"
             },
             {
               "bytes": 7237,
@@ -3451,9 +3451,9 @@
               "sha256": "7a009e9d01ada7159cd6b860bffef8c545993512e37afe15b84a147a28cc13a7"
             },
             {
-              "bytes": 206,
+              "bytes": 224,
               "path": "recipes/date-range-selector/code/en/sources.js",
-              "sha256": "8d1aaf367426ce504eb48355b5f3d91cac118efb03185361cec2de47a7161379"
+              "sha256": "66ca383f18029346ed86152ce70cc6f030f30a726e6108bac02a5d6f67e7b858"
             },
             {
               "bytes": 6964,
@@ -3490,9 +3490,9 @@
               "sha256": "bbc59f9d12b18de201fc6fa556f9f592f464ddff5dacb5a6f07ed15355e7124a"
             },
             {
-              "bytes": 357,
+              "bytes": 316,
               "path": "recipes/date-range-selector/code/ru/sources.js",
-              "sha256": "3f38c9142b01cb4e14758972c12c3a7c7964eda58b1c21e1c7f50bf128288e13"
+              "sha256": "876a91f0d208e997aa7f90a5ab3c9a5a00a88477ffd2ea9a2202f98ac16dccfa"
             },
             {
               "bytes": 7072,
@@ -3547,9 +3547,9 @@
               "sha256": "2f8722d91b49851907fc50a1db4907a23208a89f2380d251c62ed095fa53d2c4"
             },
             {
-              "bytes": 206,
+              "bytes": 224,
               "path": "recipes/static-selector/code/en/sources.js",
-              "sha256": "8d1aaf367426ce504eb48355b5f3d91cac118efb03185361cec2de47a7161379"
+              "sha256": "66ca383f18029346ed86152ce70cc6f030f30a726e6108bac02a5d6f67e7b858"
             },
             {
               "bytes": 7100,
@@ -3586,9 +3586,9 @@
               "sha256": "e32bad7e33f5185d4840b47bb20129e6360572924df1b3e991a06ce2a3936a0b"
             },
             {
-              "bytes": 357,
+              "bytes": 316,
               "path": "recipes/static-selector/code/ru/sources.js",
-              "sha256": "3f38c9142b01cb4e14758972c12c3a7c7964eda58b1c21e1c7f50bf128288e13"
+              "sha256": "876a91f0d208e997aa7f90a5ab3c9a5a00a88477ffd2ea9a2202f98ac16dccfa"
             },
             {
               "bytes": 7227,
@@ -3682,9 +3682,9 @@
               "sha256": "dbf07897938a86f82a578eb185f4adf7a9b37828601511668679ba26fe983a8c"
             },
             {
-              "bytes": 510,
+              "bytes": 413,
               "path": "recipes/dynamic-selector/code/ru/sources.js",
-              "sha256": "b5bf8a5fa5d84366ff1da6b83b0c2158b380f5ce6f9b200f6b3e1d229135845d"
+              "sha256": "4f0a228ea19d0e662cedc0c96f70c12db4bbe1707f5a19966139f75abc76a8bd"
             },
             {
               "bytes": 8362,
@@ -3781,9 +3781,9 @@
               "sha256": "b71b9cd4ca6dd9ef272303d9efea3ab5cfd75485d3f174c5e2891a91c4a0be41"
             },
             {
-              "bytes": 510,
+              "bytes": 413,
               "path": "recipes/selector-group/code/ru/sources.js",
-              "sha256": "b5bf8a5fa5d84366ff1da6b83b0c2158b380f5ce6f9b200f6b3e1d229135845d"
+              "sha256": "4f0a228ea19d0e662cedc0c96f70c12db4bbe1707f5a19966139f75abc76a8bd"
             },
             {
               "bytes": 8774,

@@ -12,7 +12,7 @@ Check the [Editor methods](advanced_editor_methods.md) and the active chart vari
    convention is:
 
 ```js
-// Передаём в отрисовку компактную модель без обращения к источнику.
+// Передаем в отрисовку компактную модель без обращения к источнику.
 const model = {rows, style};
 
 module.exports = {

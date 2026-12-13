@@ -1,10 +1,10 @@
 /**
- * Защищённая подготовка модели и рендер. Обычный перенос не требует изменений.
- * Route: editor_advanced. Технические имена параметров и aliases оставлены без перевода.
+ * Prepare готовит данные и строит график. Подключите свои поля в Sources.
+ * Route: editor_advanced. Имена полей и параметров совпадают с кодом примера.
  */
-// Вкладка Prepare защищена; обычная настройка выполняется в Meta и Sources.
-// Защищённый runtime отвечает за геометрию, tooltip и адаптацию к размеру.
-// CUSTOMIZE — Необязательная настройка: меняйте значения только внутри этого блока.
+// При смене источника сохраните имена полей, которые получает Prepare.
+// Размер виджета определяет отступы и расположение подсказок.
+// CUSTOMIZE. Здесь можно изменить оформление, сохранив расчеты.
 const COOKBOOK_CUSTOMIZE = Object.freeze({
   palette: ['#2B75E2', '#F2994A', '#008A91', '#7A5AF8', '#D92D20'],
   numberFormat: 'decimal1',
@@ -12,7 +12,7 @@ const COOKBOOK_CUSTOMIZE = Object.freeze({
   emptyLabel: "Нет данных",
 });
 
-const DASHBOARD_RENDER_SPEC = {"adapter":"combo_area","family":"area_completion","hint":"Линия с заливкой до нулевой оси для акцента на объёме.","schema_id":"standard_dashboard_runtime_spec","title":"График с заливкой","title_contract_sha256":"661f9022e681b0a1fafe29f9a781ead426b0f9141486a2685917afee1873482a","title_mode":"embedded_title"};
+const DASHBOARD_RENDER_SPEC = {"adapter":"combo_area","family":"area_completion","hint":"Сравнивайте высоту линии в разные даты. Заливка идет от нуля, а каждая точка показывает значение за свой интервал.","schema_id":"standard_dashboard_runtime_spec","title":"График с заливкой","title_contract_sha256":"661f9022e681b0a1fafe29f9a781ead426b0f9141486a2685917afee1873482a","title_mode":"embedded_title"};
 
 function profileTextForMode(value, mode) {
   return DASHBOARD_RENDER_SPEC.title_mode === mode ? String(value || '') : '';

@@ -63,7 +63,7 @@ def gallery(root: Path):
                 },
                 {
                     "type": "bar",
-                    "name": "Корректировка расчёта",
+                    "name": "Корректировка расчета",
                     "values": [-10 - i for i in range(n)],
                     "color": "#A463B8",
                 },

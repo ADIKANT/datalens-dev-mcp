@@ -1,10 +1,10 @@
 /**
- * Защищённая подготовка модели и рендер. Обычный перенос не требует изменений.
- * Route: editor_advanced. Технические имена параметров и aliases оставлены без перевода.
+ * Prepare готовит данные и строит график. Подключите свои поля в Sources.
+ * Route: editor_advanced. Имена полей и параметров совпадают с кодом примера.
  */
-// Вкладка Prepare защищена; обычная настройка выполняется в Meta и Sources.
-// Защищённый runtime отвечает за геометрию, tooltip и адаптацию к размеру.
-// CUSTOMIZE — Необязательная настройка: меняйте значения только внутри этого блока.
+// При смене источника сохраните имена полей, которые получает Prepare.
+// Размер виджета определяет отступы и расположение подсказок.
+// CUSTOMIZE. Здесь можно изменить оформление, сохранив расчеты.
 const COOKBOOK_CUSTOMIZE = Object.freeze({
   palette: ['#2B75E2', '#F2994A', '#008A91', '#7A5AF8', '#D92D20'],
   numberFormat: 'decimal1',
@@ -12,7 +12,7 @@ const COOKBOOK_CUSTOMIZE = Object.freeze({
   emptyLabel: "Нет данных",
 });
 
-const DASHBOARD_RENDER_SPEC = {"adapter":"metric_tile","family":"kpi_value_sparkline","hint":"Показатель с компактным мини-графиком.","schema_id":"standard_dashboard_runtime_spec","title":"Показатель: значение и тренд","title_contract_sha256":"c4325588bcf379a744d47d74f7fcad356408705243101ba939ecda8d22c4c70a","title_mode":"content_label"};
+const DASHBOARD_RENDER_SPEC = {"adapter":"metric_tile","family":"kpi_value_sparkline","hint":"Сопоставьте текущее значение с ходом линии. Так видно, возник ли скачок в конце периода или показатель менялся постепенно.","schema_id":"standard_dashboard_runtime_spec","title":"Показатель: значение и тренд","title_contract_sha256":"c4325588bcf379a744d47d74f7fcad356408705243101ba939ecda8d22c4c70a","title_mode":"content_label"};
 
 function profileTextForMode(value, mode) {
   return DASHBOARD_RENDER_SPEC.title_mode === mode ? String(value || '') : '';

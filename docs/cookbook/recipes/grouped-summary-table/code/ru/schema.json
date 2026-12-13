@@ -32,7 +32,7 @@
             "type": "number"
           },
           "total": {
-            "description": "Общий объём для progress",
+            "description": "Общий объем для progress",
             "examples": [
               100
             ],

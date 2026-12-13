@@ -1,9 +1,9 @@
 /**
- * Защищённая подготовка модели и рендер. Обычный перенос не требует изменений.
- * Route: editor_advanced. Технические имена параметров и aliases оставлены без перевода.
+ * Prepare готовит данные и строит график. Подключите свои поля в Sources.
+ * Route: editor_advanced. Имена полей и параметров совпадают с кодом примера.
  */
-// Prepare нормализует поля и оставляет пользовательские изменения в Meta и Sources.
-// CUSTOMIZE — Необязательная настройка: меняйте значения только внутри этого блока.
+// При смене источника проверьте типы и порядок полей в Sources.
+// CUSTOMIZE. Здесь можно изменить оформление, сохранив расчеты.
 const COOKBOOK_CUSTOMIZE = Object.freeze({
   palette: ['#2B75E2', '#F2994A', '#008A91', '#7A5AF8', '#D92D20'],
   numberFormat: 'decimal1',
@@ -11,7 +11,7 @@ const COOKBOOK_CUSTOMIZE = Object.freeze({
   emptyLabel: "Нет данных",
 });
 
-const __DL_TITLE_CONTRACT = Object.freeze({"display_title":"Столбцы с нормировкой до 100%","family":"stacked_100","hint":"Состав целого в процентах.","issues":[],"mode":"embedded_title","mutual_exclusion":{"native_and_runtime_hint":"forbidden","native_and_runtime_title":"forbidden"},"native_metadata":{"enableHint":false,"hideTitle":true,"hint":"Состав целого в процентах.","title":"Столбцы с нормировкой до 100%"},"ok":true,"route":"editor_advanced","runtime":{"renders_content_label":false,"renders_hint":true,"renders_title":true},"schema_id":"dashboard_title_contract","sha256":"5d008e618c6cb3b2662e9a2756ecc6d18ecc451972bf3ecf42569b32cf171394"});
+const __DL_TITLE_CONTRACT = Object.freeze({"display_title":"Столбцы с нормировкой до 100%","family":"stacked_100","hint":"Вся полоса соответствует 100%. Длина сегмента показывает долю категории. Чтобы оценить объем, нужно знать общий итог.","issues":[],"mode":"embedded_title","mutual_exclusion":{"native_and_runtime_hint":"forbidden","native_and_runtime_title":"forbidden"},"native_metadata":{"enableHint":false,"hideTitle":true,"hint":"Вся полоса соответствует 100%. Длина сегмента показывает долю категории. Чтобы оценить объем, нужно знать общий итог.","title":"Столбцы с нормировкой до 100%"},"ok":true,"route":"editor_advanced","runtime":{"renders_content_label":false,"renders_hint":true,"renders_title":true},"schema_id":"dashboard_title_contract","sha256":"5d008e618c6cb3b2662e9a2756ecc6d18ecc451972bf3ecf42569b32cf171394"});
 function __dlTitleEsc(value) {
   return String(value == null ? '' : value)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;')
