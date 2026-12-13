@@ -9,13 +9,21 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
       Number.isFinite(Number(value)));
   }
 
+  // Цвет определяется ключом справочника или меры до отбора и сортировки.
+  const colors = presentation.color_plan || {};
+  const dimension = colors.series_dimension;
+  const shades = dimension ? colors.dimensions[dimension] : colors.measures;
   const visible = (prepared.series || []).map(item => {
+    const id = dimension ? item.name : (item.guid || item.name);
+    const shade = shades && Object.prototype.hasOwnProperty.call(shades, id) ? shades[id] :
+      null;
     const comparisonEnabled = comparisonRequested && item.comparisonEnabled !== false &&
       (presentation.comparison.enabled === true || observed(item.comparisonValues));
     const values = prepared.hasCurrentData === false ? item.values.map(() => null) : item
       .values;
     return {
       ...item,
+      color: item.color || shade || undefined,
       values,
       comparisonEnabled
     };
@@ -67,6 +75,17 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             .textSecondary;
           if (normalized === '#D0D5DD') return theme.border;
           return raw || '#2B75E2';
+        }
+
+        // Для светлой заливки выбираем темную подпись по относительной яркости.
+        function labelInk(color) {
+          if (color === '#D0D5DD') return theme.textSecondary;
+          if (!/^#[a-f0-9]{6}$/i.test(color)) return '#FFFFFF';
+          const [r, g, b] = [1, 3, 5].map(offset => {
+            const c = parseInt(color.slice(offset, offset + 2), 16) / 255;
+            return c <= .04045 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4);
+          });
+          return .2126 * r + .7152 * g + .0722 * b > .179 ? '#000000' : '#FFFFFF';
         }
 
         // @include displayNumber
@@ -576,8 +595,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                   barLabelIndices[categoryIndex] && reserveLabel(centerX, y +
                     barHeight / 2 + 4, segmentText, font)) {
                   labeled.add(value);
-                  const segmentTextColor = item.color === '#D0D5DD' ? theme
-                    .textSecondary : '#FFFFFF';
+                  const segmentTextColor = labelInk(item.color);
                   valueLabels += labelAt(centerX, y + barHeight / 2 + 4,
                     segmentText, segmentTextColor, font);
                 }

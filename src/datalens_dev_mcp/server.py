@@ -19,7 +19,13 @@ from datalens_dev_mcp import __version__
 from datalens_dev_mcp.api import evidence
 from datalens_dev_mcp.api.budget import operation_budget, read_budget, request_cancellation
 from datalens_dev_mcp.api.catalog import current_capabilities, describe, dl_capabilities
-from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError, error_response, safe_error_text
+from datalens_dev_mcp.api.errors import (
+    CHART_READ_DEADLINE,
+    DataLensApiError,
+    InputContractError,
+    error_response,
+    safe_error_text,
+)
 from datalens_dev_mcp.api.runtime import get_runtime
 from datalens_dev_mcp.authoring.artifacts import (
     default_recipe_artifact_dir,
@@ -1141,7 +1147,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_authoring_defaults",
-        "description": "Resolve effective presentation for one family. For a registered recipe, recipe_contract exposes the compiler's bindings_schema, supported source routes, technology and distinct create/static/compiled-update inputs.",
+        "description": "Resolve effective presentation for one family. Use explicit.color_plan for a shared brand, style, measures, dimensions and signals. Pin values.color_plan across related charts. For a registered recipe, recipe_contract exposes the compiler's bindings_schema, supported source routes, technology and distinct create/static/compiled-update inputs.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1520,6 +1526,7 @@ def _run_domain_request(request: dict[str, Any], cancellation: Event,
                         availability: dict[str, Any] | None = None) -> None:
     """Bound responses while the single SDK worker retains ownership until unwind."""
     token = request_cancellation.set(cancellation)
+    responded = False
     try:
         params = request.get("params") or {}
         name = params.get("name") if isinstance(params, dict) else None
@@ -1549,7 +1556,6 @@ def _run_domain_request(request: dict[str, Any], cancellation: Event,
             if availability is not None:
                 availability["budget"] = budget
             response_lock = Lock()
-            responded = False
 
             def respond(response: dict[str, Any] | None) -> None:
                 nonlocal responded
@@ -1574,6 +1580,8 @@ def _run_domain_request(request: dict[str, Any], cancellation: Event,
                     if ordinary_read:
                         result["next_action"] = ("No further provider dispatch is admitted. The single domain worker "
                                                  "remains occupied until the read unwinds; retry only when available.")
+                    if name == "dl_chart_data" and code == "read_budget_exhausted":
+                        result.update(method="getChartData", next_action=CHART_READ_DEADLINE)
                     if mutation:
                         result["operation_id"] = args["operation_id"]
                         result["effect_outcome"] = ("not_applied" if fresh_operation_id and not progress["provider_effects"]
@@ -1613,9 +1621,18 @@ def _run_domain_request(request: dict[str, Any], cancellation: Event,
             timer.daemon = True
             timer.start()
             try:
-                respond(handle_request(request))
+                response = handle_request(request)
+                if ordinary_read and time.monotonic() >= budget.deadline:
+                    expire()
+                else:
+                    respond(response)
             finally:
                 timer.cancel()
+    except DataLensApiError as exc:
+        # read_budget checks the deadline again when its context exits. A late
+        # return must release the worker without a second reply or traceback.
+        if not responded or exc.remote_code not in {"read_budget_exhausted", "operation_cancelled"}:
+            raise
     finally:
         request_cancellation.reset(token)
 

@@ -5,6 +5,8 @@ description: Use when composing, updating, or visually verifying DataLens report
 
 # DataLens Dashboard
 
+For a new dashboard or a color change, first allocate one [shared color plan](references/decision-quality.md#shared-color-plan) across the relevant widgets and tabs. Use `dl_authoring_defaults` with `explicit.color_plan`. Keep brand accents, signal colors, measures and separate category dictionaries distinct. Recheck the complete view with and without filters. Follow [reading order and compact figures](references/decision-quality.md#reading-order-and-compact-figures).
+
 For new or edited titles, hints, filters and data status, apply [widget copy and calendars](references/decision-quality.md#widget-copy-and-calendars). Check the question each view answers, its denominator, and the next action. Keep the existing project language.
 
 For new elements, use the effective authoring profile: current explicit requirements override project and user choices; references supply structure/technology below the common visual policy. `visible_title` is canonical (`title` remains an input alias). Keep object name, visible title, hint and geometry separate. Preserve current tabs, widgets, relations and manual layout outside the requested change.

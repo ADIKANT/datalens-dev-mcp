@@ -8,6 +8,7 @@ from typing import Any
 from datalens_sdk import Dataset, WizardLocalField
 
 from datalens_dev_mcp.api.sdk_adapter import SDK_VERSION, WIZARD_VARIANTS
+from datalens_dev_mcp.authoring.colors import wizard_colors
 from datalens_dev_mcp.authoring.profiles import get_authoring_defaults
 from datalens_dev_mcp.dataset.contracts import (
     TECHNICAL_MEASURES,
@@ -297,6 +298,7 @@ def resolve_wizard_presentation(specification: Mapping[str, Any]) -> tuple[dict[
     profile = get_authoring_defaults(project_root=result.get("project_root"), family=family,
                                      explicit=result.get("presentation"))
     values = profile["values"]
+    wizard_colors(result, values.get("color_plan", {}))
     title = values["visible_title"]
     result.setdefault("title", title.get("text", ""))
     result.setdefault("title_mode", "show" if title.get("visible") and title.get("owner") == "chart" else "hide")
@@ -311,6 +313,11 @@ def resolve_wizard_presentation(specification: Mapping[str, Any]) -> tuple[dict[
         hide = mode == "hidden" or (mode == "dynamic_series" and single)
         if values.get("legend") or single:
             result.setdefault("legend", "hide" if hide else "show")
+        native_settings = result.get("chartSettings", {})
+        if (result.get("legend") == "show" and visualization in {"line", "bar", "column", "area"}
+                and "legendPosition" not in result and isinstance(native_settings, Mapping)
+                and "legendPosition" not in native_settings):
+            result.setdefault("legend_position", "top")
     if visualization in {"flat_table", "pivot_table"} and values.get("table"):
         table = values["table"]
         settings = {key: table[key] for key in ("pagination", "page_size", "size", "freeze_columns") if key in table}

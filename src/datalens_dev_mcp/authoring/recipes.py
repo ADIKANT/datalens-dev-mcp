@@ -10,6 +10,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from datalens_dev_mcp.api.errors import InputContractError
+from datalens_dev_mcp.authoring.colors import wizard_colors
 from datalens_dev_mcp.authoring.models import DraftBundle
 from datalens_dev_mcp.authoring.profiles import _deep_merge, get_authoring_defaults
 
@@ -153,6 +154,23 @@ def compile_recipe(
     contract = _bind_contract(contract, bindings, defaults["overrides"])
     if recipe_id == "kpi_sparkline":
         contract = _kpi_semantics(contract, bindings, defaults["overrides"])
+    color_plan = values.get("color_plan") or {}
+    if color_plan and recipe_id == "kpi_sparkline":
+        contract["color_plan"] = {"signals": color_plan["signals"]}
+    if color_plan and recipe_id == "period_series":
+        # A draft can be validated later without access to the project profile.
+        key = color_plan.get("series_dimension")
+        contract["color_plan"] = (
+            {"series_dimension": key, "dimensions": {key: color_plan["dimensions"][key]}}
+            if key else {"measures": color_plan["measures"]}
+        )
+    if color_plan and recipe_id in {"kpi_sparkline", "heatmap"}:
+        metric = bindings.get("metric")
+        guid = metric.get("field_guid") if isinstance(metric, Mapping) else None
+        section, key = ("kpi", "accent") if recipe_id == "kpi_sparkline" else ("heatmap", "color")
+        if (isinstance(guid, str) and guid in color_plan["measures"]
+                and key not in defaults["overrides"].get(section, {})):
+            contract[section][key] = color_plan["measures"][guid]
     _validate_prepared_data(recipe_id, bindings, contract)
     input_bindings = deepcopy(dict(bindings))
     if recipe_id == "kpi_sparkline" and contract["comparison"]["enabled"] is False:
@@ -241,6 +259,12 @@ def compile_recipe(
     if recipe_id == "time_comparison" and technology == "wizard":
         draft.update(_time_comparison_draft(bindings, contract))
     if "wizard" in draft:
+        if color_plan:
+            wizard = draft["wizard"]
+            previous = wizard.pop("measure_colors", None)
+            wizard_colors(wizard, color_plan)
+            if previous and not wizard.get("dimension_colors"):
+                wizard.setdefault("measure_colors", previous)
         _wizard_options(draft["wizard"], bindings, contract)
         draft["wizard"]["family"] = recipe_id
         draft["wizard"]["presentation"] = deepcopy(contract)
@@ -292,7 +316,7 @@ def compile_recipe(
         "ok": True,
         "recipe_id": recipe_id,
         "draft": draft,
-        "warnings": advice(draft),
+        "warnings": [*defaults.get("warnings", []), *advice(draft)],
         "files": file_map,
         "summary": {
             "technology": technology,

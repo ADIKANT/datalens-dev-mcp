@@ -68,6 +68,7 @@ def _dashboard_collection_change(*keys: str, controls: bool = False, groups: boo
 DASHBOARD_PATCH = {
     "type": "object",
     "properties": {
+        "description": {"type": "string", "description": "Edit annotation.description alongside the addressed tabs."},
         "tabs": {
             "type": "array",
             "minItems": 1,

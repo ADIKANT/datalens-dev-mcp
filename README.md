@@ -22,6 +22,8 @@ python3 -m venv .venv
 
 ## Разработка дашбордов
 
+Для серии связанных графиков задайте [общую палитру](skills/datalens-dashboard/references/decision-quality.md#shared-color-plan) в `dl_authoring_defaults` через `explicit.color_plan`. Закрепите фирменные цвета, выберите насыщенность и назначьте отдельные оттенки для каждого справочника. Передайте полученную карту в Wizard или Editor. При смене фильтра цвет категории сохранится.
+
 [Локальные поля Wizard](skills/datalens-dataset-wizard/references/dataset-wizard-contracts.md#chart-local-fields-and-styling) позволяют добавить расчет в один чарт и сохранить общий датасет без изменений. Перед созданием проверьте формулы и структуру запроса через `dl_editor_validate`. Для сравнения с начала месяца или года сверьте первую видимую точку с [полным календарным интервалом](skills/datalens-dashboard/references/decision-quality.md#widget-copy-and-calendars).
 
 - Для стандартных новых графиков используйте Wizard. Editor подходит по запросу или при подтвержденном ограничении Wizard. Создавайте QL только по прямой просьбе. Сохраняйте технологию существующих объектов и ручные правки.

@@ -100,3 +100,13 @@ def test_static_selectors_describe_their_real_inputs():
             assert text in (folder / "sources.js").read_text(encoding="utf-8")
             readme = recipes / name / ("README.md" if lang == "ru" else "README_en.md")
             assert "CUSTOMIZE" not in readme.read_text(encoding="utf-8")
+
+
+def test_localization_preserves_native_control_keys():
+    root = Path(__file__).resolve().parents[2] / "docs" / "cookbook"
+    for item in json.loads((root / "manifest.json").read_bytes())["recipes"]:
+        if item["route"] != "editor_js_control":
+            continue
+        path = root / "recipes" / item["slug"] / "code"
+        count = (path / "en/controls.js").read_text().count("updateOnChange: true")
+        assert count and (path / "ru/controls.js").read_text().count("updateOnChange: true") == count, path

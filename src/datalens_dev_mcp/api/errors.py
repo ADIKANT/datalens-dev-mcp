@@ -130,6 +130,14 @@ def is_confirmed_rejection(error: BaseException) -> bool:
     )
 
 
+CHART_READ_DEADLINE = (
+    "The local DATALENS_READ_BUDGET_SEC for getChartData expired. Wait for the worker to finish. "
+    "Verify the revision, parameters and Editor.setRawData. Compare a smaller meaningful selection. "
+    "For a measured diagnostic read, allow time for one request plus authentication and response handling. "
+    "Changing this deadline cannot fix a gateway timeout."
+)
+
+
 def error_response(error: BaseException, *, effect_possible: bool = False) -> dict[str, Any]:
     """Describe an error by effect evidence, never by exception class alone."""
     status = getattr(error, "http_status", None)
@@ -164,6 +172,22 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
             "credential_refresh_failed": "The helper failed without confirmed login evidence. Check its safe exit status and local diagnostics, then call dl_auth_refresh.",
             "credential_invalid": "The helper returned no valid credential. Check the configured helper, then call dl_auth_refresh.",
         }[code]
+    elif (isinstance(error, DataLensApiError) and error.method == "getChartData"
+          and error.remote_code in {"chart_request_timeout", "read_budget_exhausted"}):
+        code = error.remote_code
+        action = CHART_READ_DEADLINE if code == "read_budget_exhausted" else (
+            "The local DATALENS_REQUEST_TIMEOUT_SEC expired. A chart query may still be running. "
+            "Check the revision and parameters. Avoid replaying an unchanged slow query. "
+            "A diagnostic request must fit within DATALENS_READ_BUDGET_SEC."
+        )
+    elif isinstance(error, DataLensApiError) and status == 504 and error.method == "getChartData":
+        code = "provider_error"
+        action = (
+            "getChartData timed out at the gateway. Keep the request ID. Verify the selected revision, "
+            "parameters and Editor.setRawData output. Try a narrower range only if it answers the question. "
+            "Use dl_dataset_preview or a matching native table to check source data separately. "
+            "This does not verify the Editor result. Avoid repeating the unchanged query."
+        )
     elif isinstance(error, DataLensApiError):
         code = ("identity_mismatch" if error.remote_code == "ENTRY_TYPE_MISMATCH" else
                 {401: "authentication_failed", 403: "permission_denied", 404: "not_found",

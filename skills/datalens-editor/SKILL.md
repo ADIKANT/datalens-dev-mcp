@@ -5,6 +5,8 @@ description: Use when authoring or diagnosing DataLens JavaScript Editor table, 
 
 # DataLens Editor
 
+Use the dashboard's [shared color plan](../datalens-dashboard/references/decision-quality.md#shared-color-plan) in generated and custom charts. For categorical `period_series`, set `color_plan.series_dimension`. For custom code key color lookup by stable identity before filtering. Keep pastel fills legible with contrast, place the key beside the controls and check narrow layouts. Follow [compact figures](../datalens-dashboard/references/decision-quality.md#reading-order-and-compact-figures).
+
 Apply [widget copy and calendars](../datalens-dashboard/references/decision-quality.md#widget-copy-and-calendars) to visible text and time windows. Test both direct calendar input and a link carrying the same date interval. For dense matrices keep row labels visible while moving through columns. Check narrow layouts after switching series and clearing a selection.
 
 Use the [technology and source selection](../datalens-inspect/SKILL.md#technology-and-source-selection) order first.

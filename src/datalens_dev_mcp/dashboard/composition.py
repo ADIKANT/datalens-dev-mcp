@@ -61,6 +61,12 @@ def apply_dashboard_patch(current: dict[str, Any], patch: dict[str, Any]) -> tup
     # Keep the complete intended array privately for normal saved readback and
     # reconciliation. Only the compact identity-addressed delta enters the tool call.
     desired: dict[str, Any] = {"data": {"tabs": deepcopy(tabs)}}
+    if "description" in patch:
+        annotation = entry.get("annotation")
+        if annotation is not None and not isinstance(annotation, dict):
+            raise InputContractError("dashboard_patch requires an object or null at annotation")
+        entry["annotation"] = {**(annotation or {}), "description": patch["description"]}
+        desired["annotation"] = {"description": patch["description"]}
     if "entry" in proposed:
         desired = {"entry": desired}
     return proposed, desired

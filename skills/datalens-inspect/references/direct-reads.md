@@ -107,3 +107,13 @@ Use `datalens-platform` for Platform environment, bucket, catalog, data transfer
 Use a unique `operation_id` for `dl_entry_state_create` and an authorized S3 `dl_screenshot` upload. Omit it for local screenshots. Keep signed URLs and credentials out of filters. The state hash belongs to one dashboard. If you have the hash and verification is incomplete, call `dl_operation_reconcile` with the original operation ID for a read-only check. Inspect `dl_operation_get` when no hash arrived. Never replay an uncertain create or upload. The temporary URL is delivered once in structured output and cannot be recovered from receipts. Treat `sensitive_result` as withheld data and narrow the selection before querying again.
 
 For recent entries, workbook recovery, usage analysis and capabilities exposed only in the UI, see [edition-specific checks](../../datalens-maintenance/references/edition-checks.md).
+
+For a workbook inventory during concurrent edits, prefer a stable order such as `order_field="createdAt"` with `order_direction="asc"` when supported. Track IDs across pages, reconcile missing entries by exact ID and verify membership after edits settle. Never infer deletion from page position.
+
+## Chart query evidence
+
+Use `dl_chart_data` on the actual saved or published revision with the same parameters. For Editor check that Prepare calls `Editor.setRawData` on each relevant non-error path. Distinguish timeout before an HTTP response from a provider 504. Preserve status and available request IDs. A 504 by itself gives no reason to rotate a credential. A 401 calls for the configured authentication recovery, then the same safe read. Check write receipts before continuing any mutation.
+
+For a local `chart_request_timeout`, check `DATALENS_REQUEST_TIMEOUT_SEC`. The broader `read_budget_exhausted` concerns `DATALENS_READ_BUDGET_SEC` and can include discovery, authentication and time to consume a response. Neither establishes an HTTP status. Wait for an occupied worker to become available. Never increase every user's defaults in order to diagnose one call. A bounded test can allow a single request to finish with headroom for the whole read and zero transient retries.
+
+For a 504, compare a narrower meaningful slice and an existing native control query when available. A narrowly scoped temporary control belongs only in an authorized test area and requires exact dependency preview and cleanup. Compare physical values by stable keys, time window, fields and grain. Distinguish a successful native `getChartData`, a Dataset preview, locally evaluated Editor code, an API screenshot and direct Editor `rawData`. State exactly which evidence is missing. Never represent any of the other checks as a successful Editor query.

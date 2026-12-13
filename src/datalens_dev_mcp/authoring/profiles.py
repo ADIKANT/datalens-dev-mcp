@@ -7,6 +7,8 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from datalens_dev_mcp.authoring.colors import resolve_colors, validate_plan
+
 GENERIC_DEFAULTS: dict[str, Any] = {
     "theme": "auto",
     "spacing": 8,
@@ -83,8 +85,12 @@ def get_authoring_defaults(
             if unsupported:
                 raise ValueError(f"presentation/{section}/{min(unsupported)}: supported by period_series; "
                                  "preserve other chart technologies and use their explicit custom path")
+    warnings = []
+    if "color_plan" in values:
+        values["color_plan"], warnings = resolve_colors(values["color_plan"])
     return {
         "ok": True,
+        **({"warnings": warnings} if warnings else {}),
         "family": family,
         **({"recipe_contract": recipe_contract(family, values=values)} if recipe else {}),
         "values": values,
@@ -183,7 +189,9 @@ def _validate_presentation(value: Mapping[str, Any]) -> None:
     # accepts business mappings (table columns, semantic legend items, etc.).
     from datalens_dev_mcp.authoring.recipes import _registry
 
-    known = set(_registry()["base_visual_contract"]) | {"theme", "spacing", "technology", "dashboard"}
+    known = set(_registry()["base_visual_contract"]) | {"theme", "spacing", "technology", "dashboard", "color_plan"}
+    if "color_plan" in value:
+        validate_plan(value["color_plan"])
     for key in set(value) - known:
         raise ValueError(f"presentation/{key}: unsupported visual field; allowed keys: {', '.join(sorted(known))}")
     if value.get("locale", "ru") not in ("ru", "en"):

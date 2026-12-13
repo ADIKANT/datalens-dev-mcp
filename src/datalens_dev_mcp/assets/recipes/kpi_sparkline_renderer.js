@@ -142,10 +142,17 @@ module.exports = function renderKpi(data, config) {
         if (model.comparisonEnabled) {
           const positive = model.assessment > 0;
           const negative = model.assessment < 0;
-          const bg = positive ? 'var(--g-color-base-positive-light,#E6F4EA)' :
+          // Сигнал следует смыслу изменения. Для расходов рост может быть неблагоприятным.
+          const role = positive ? 'positive' : negative ? 'negative' : 'neutral';
+          const color = presentation.color_plan?.signals?.[role];
+          const signal = /^#[0-9a-f]{6}$/i.test(color || '') ? color : null;
+          const bg = signal ? 'color-mix(in srgb, ' + signal + ' 13%, transparent)' :
+            positive ? 'var(--g-color-base-positive-light,#E6F4EA)' :
             negative ? 'var(--g-color-base-danger-light,#FDECEC)' :
             'var(--g-color-base-generic,#F3F4F6)';
-          const fg = positive ? 'var(--g-color-text-positive,#0B8043)' :
+          // Смешиваем цвет с текстом активной темы для контраста на светлом и темном фоне.
+          const fg = signal ? 'color-mix(in srgb, ' + signal + ' 46%, ' + text + ')' :
+            positive ? 'var(--g-color-text-positive,#0B8043)' :
             negative ? 'var(--g-color-text-danger,#B3261E)' :
             'var(--g-color-text-secondary,#5F6368)';
           const style =

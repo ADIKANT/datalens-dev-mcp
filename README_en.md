@@ -22,6 +22,8 @@ python3 -m venv .venv
 
 ## Dashboard development
 
+Use [one palette across related charts](skills/datalens-dashboard/references/decision-quality.md#shared-color-plan). Resolve `explicit.color_plan` with `dl_authoring_defaults`, pin brand accents and choose a range of tints for each dictionary. Reuse the resolved keys in Wizard and Editor so filtering keeps category colors stable.
+
 [Wizard local fields](skills/datalens-dataset-wizard/references/dataset-wizard-contracts.md#chart-local-fields-and-styling) keep calculations in one chart and preserve the shared dataset. Preview the serialized request with `dl_editor_validate`. For month-to-date and year-to-date comparisons, check the first visible value against the [whole calendar window](skills/datalens-dashboard/references/decision-quality.md#widget-copy-and-calendars).
 
 - Default to Wizard for new standard charts. Choose Editor on request or for a documented native gap. Create QL only on direct request. Keep the technology and manual edits of existing objects.
