@@ -63,6 +63,8 @@ def _check(schema: JSON, path: str, value: Any, registry: OperationRegistry) -> 
     error = next(validator.iter_errors(value), None)
     if error:
         suffix = "".join("/" + str(k) for k in error.absolute_path)
+        if path == "labels.settings.labelsPosition" and target.get("enum"):
+            raise ValueError(f"wizard/{path}{suffix}: expected one of {', '.join(target['enum'])}")
         raise ValueError(f"wizard/{path}{suffix}: invalid {error.validator}")
 
 
@@ -472,6 +474,15 @@ def validate_native_change(before: JSON, after: JSON, registry: OperationRegistr
                         raise ValueError(
                             f"wizard/{section}/items/{index}/datasetId: dataset missing from sources.datasetsIds"
                         )
+        # The SDK omits an automatic position. A literal on the wire, even
+        # null, must be valid for this chart or layer. Keep untouched extensions.
+        labels = at(proposed, "labels.settings")
+        previous = at(prev, "labels.settings")
+        if isinstance(labels, Mapping) and "labelsPosition" in labels and (
+            proposed.get("type") != prev.get("type") or not isinstance(previous, Mapping)
+            or "labelsPosition" not in previous or previous["labelsPosition"] != labels["labelsPosition"]
+        ):
+            _check(schema, "labels.settings.labelsPosition", labels["labelsPosition"], registry)
         selection = ("labels.settings.labelsDisplayMode", "labels.settings.labelsSelectionRules")
         if any(at(proposed, key) != at(prev, key) for key in selection):
             _label_selection(at(proposed, "labels.settings") or {})
@@ -515,10 +526,13 @@ def wizard_features(kind: str, registry: OperationRegistry) -> JSON:
     settings = {}
     for field in ("metricComparison", "shapes.settings.lineWidth", "shapes.settings.linecap",
                   "shapes.settings.linejoin", "shapes.settings.interpolation", "labels.settings.totals",
+                  "labels.settings.labelsPosition", "labels.settings.overlap",
+                  "labels.settings.labelsDisplayMode", "labels.settings.labelsSelectionRules",
                   "chartSettings.barSettings.overlap", "chartSettings.legendPosition", "chartSettings.legend",
                   "x.settings.axisLabelFormatting", "y.settings.axisLabelFormatting", "y2.settings.axisLabelFormatting"):
         value = _path(schema, field, registry)
         if value:
-            settings[field] = value.get("enum") or sorted(value.get("properties", {})) or value.get("type")
+            settings[field] = (value.get("enum") or value.get("items", {}).get("enum")
+                               or sorted(value.get("properties", {})) or value.get("type"))
     return {"type": wire_type, "status": "schema_available", "settings": settings,
             "sections": sorted(schema.get("properties", {}))}

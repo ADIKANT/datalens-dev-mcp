@@ -6,6 +6,7 @@ Use the actual dataset fields, visual type and sections. Check the active editio
 |---|---|---|
 | Compare an indicator | `metricComparison` | Actual date GUID and dataset, comparison window, measure, direction, label, arrow, colors and behavior without a prior period |
 | Style a line or area | `line_settings` | `shapes.settings` with width, cap, join and linear, step or monotone interpolation |
+| Position column and bar values | `labels_position` | The SDK omits the key for `auto`. For a v3 patch use the allowed `labels.settings.labelsPosition` values from `dl_capabilities` |
 | Mark selected points | `labels.settings` | Choose `labelsDisplayMode` and use `labelsSelectionRules` on supported series |
 | Show stack totals | `stack_totals` | `labels.settings.totals` only where the measure is additive and the absolute total matters |
 | Overlay plan and actual | `bar_overlap` | `chartSettings.barSettings.overlap`, width and opacity. Make the comparison base visible |
