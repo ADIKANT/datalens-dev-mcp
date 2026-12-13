@@ -96,18 +96,39 @@ def _widget_tabs(item: Mapping) -> list:
     return _array(_mapping(item.get("data")).get("tabs"))
 
 
+def _axis_only(hint: str) -> bool:
+    # Count distinct axes. A second reference to the same scale can explain its units.
+    def mentions(letter: str, stem: str) -> bool:
+        return bool(re.search(
+            rf"\b(?:ос[ьи]|по)\s*[{letter}]\b"
+            rf"|\b(?:по|на)\s+{stem}(?:и|ьной\s+оси)\b"
+            rf"|(?:^|[.,;\n])\s*[{letter}]\s*[:—–-]",
+            hint, re.IGNORECASE,
+        ))
+
+    if not (mentions("xх", "горизонтал") and mentions("yу", "вертикал")):
+        return False
+    return not re.search(
+        r"\b(?:чем|если|ищите|сравните|выберите|проверьте|означает|указывает|обратите|показывают, где"
+        r"|справа|слева|вверху|внизу|выше|ниже|сопоставьте|найдите)\b",
+        hint, re.IGNORECASE,
+    )
+
+
+def _copy_key(text: str) -> str:
+    return " ".join(text.split()).casefold().rstrip(".!?…").rstrip()
+
+
 def _widget_copy(chart: Mapping, path: str, add, *, hint=None) -> None:
     """Flag a few high-confidence copy issues, keeping user-provided labels intact."""
     title = chart.get("title")
     if isinstance(title, str) and re.search(r"\bна (?:конец|начало)\s*$", title, re.IGNORECASE):
         add("widget_title_incomplete", path + "/title", "Уточните период в заголовке, например на конец месяца.")
     if isinstance(hint, str):
-        axes = re.findall(r"\b(?:ос[ьи]|по)\s*[xyху]\b", hint, re.IGNORECASE)
-        reading = re.search(
-            r"\b(?:чем|если|ищите|сравните|выберите|проверьте|означает|указывает|обратите|показывают, где)\b",
-            hint, re.IGNORECASE,
-        )
-        if len(axes) >= 2 and not reading:
+        if isinstance(title, str) and _copy_key(hint) and _copy_key(title) == _copy_key(hint):
+            add("widget_hint_repeats_title", path + "/hint",
+                "Подсказка повторяет заголовок. Объясните расчет или подскажите, какие значения сравнить.")
+        elif _axis_only(hint):
             add("widget_hint_axes_only", path + "/hint",
                 "Объясните, как сравнить точки и какой вывод можно сделать. Подписи осей уже видны.")
     for key, text in (("title", title), ("hint", hint)):
@@ -166,7 +187,10 @@ def _native_widgets(data: Mapping, previous: Mapping, add) -> None:
                 for k, chart in enumerate(_widget_tabs(item)):
                     if not isinstance(chart, Mapping) or not isinstance(chart.get("id"), str):
                         continue
-                    if chart == old_tabs.get(chart["id"]):
+                    original = old_tabs.get(chart["id"])
+                    if original is not None and all(
+                        chart.get(key) == original.get(key) for key in ("chartId", "title", "hint", "enableHint")
+                    ):
                         continue
                     hint = chart.get("hint")
                     _widget_copy(chart, f"{kind}/data/{section}/{i}/items/{j}/data/tabs/{k}", add,

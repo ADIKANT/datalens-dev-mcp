@@ -1,10 +1,10 @@
 /**
- * Защищённая подготовка модели и рендер. Обычный перенос не требует изменений.
- * Route: editor_advanced. Технические имена параметров и aliases оставлены без перевода.
+ * Prepare готовит данные и строит график. Подключите свои поля в Sources.
+ * Route: editor_advanced. Имена полей и параметров совпадают с кодом примера.
  */
-// Вкладка Prepare защищена; обычная настройка выполняется в Meta и Sources.
-// Защищённый runtime отвечает за геометрию, tooltip и адаптацию к размеру.
-// CUSTOMIZE — Необязательная настройка: меняйте значения только внутри этого блока.
+// При смене источника сохраните имена полей, которые получает Prepare.
+// Размер виджета определяет отступы и расположение подсказок.
+// CUSTOMIZE. Здесь можно изменить оформление, сохранив расчеты.
 const COOKBOOK_CUSTOMIZE = Object.freeze({
   palette: ['#2B75E2', '#F2994A', '#008A91', '#7A5AF8', '#D92D20'],
   numberFormat: 'decimal1',
@@ -12,7 +12,7 @@ const COOKBOOK_CUSTOMIZE = Object.freeze({
   emptyLabel: "Нет данных",
 });
 
-const DASHBOARD_RENDER_SPEC = {"adapter":"combo_line","family":"line_chart","hint":"Prepare сортирует интервалы и рассчитывает накопительный итог.","schema_id":"standard_dashboard_runtime_spec","title":"Накопительная линия","title_contract_sha256":"29bccbe1530ac479601b4e3fd1bbe7542f6c6f7ad52346b0dfe71d6d6f9f252b","title_mode":"embedded_title"};
+const DASHBOARD_RENDER_SPEC = {"adapter":"combo_line","family":"line_chart","hint":"Крутой подъем означает большой прирост за интервал. Горизонтальный участок показывает, что накопленный итог не изменился.","schema_id":"standard_dashboard_runtime_spec","title":"Накопительная линия","title_contract_sha256":"29bccbe1530ac479601b4e3fd1bbe7542f6c6f7ad52346b0dfe71d6d6f9f252b","title_mode":"embedded_title"};
 
 function profileTextForMode(value, mode) {
   return DASHBOARD_RENDER_SPEC.title_mode === mode ? String(value || '') : '';

@@ -1,9 +1,9 @@
 /**
- * Защищённая подготовка модели и рендер. Обычный перенос не требует изменений.
- * Route: editor_advanced. Технические имена параметров и aliases оставлены без перевода.
+ * Prepare готовит данные и строит график. Подключите свои поля в Sources.
+ * Route: editor_advanced. Имена полей и параметров совпадают с кодом примера.
  */
-// Sankey использует отдельные узлы и связи; циклические переходы должны быть устранены в Sources.
-// CUSTOMIZE — Необязательная настройка: меняйте значения только внутри этого блока.
+// Разделите повторные переходы по шагам в Sources, чтобы связи не образовывали цикл.
+// CUSTOMIZE. Здесь можно изменить оформление, сохранив расчеты.
 const COOKBOOK_CUSTOMIZE = Object.freeze({
   palette: ['#2B75E2', '#F2994A', '#008A91', '#7A5AF8', '#D92D20'],
   numberFormat: 'decimal1',
@@ -11,7 +11,7 @@ const COOKBOOK_CUSTOMIZE = Object.freeze({
   emptyLabel: "Нет данных",
 });
 
-const __DL_TITLE_CONTRACT = Object.freeze({"display_title":"Диаграмма потоков","family":"sankey_status_flow","hint":"Потоки между узлами с шириной связей по объёму.","issues":[],"mode":"embedded_title","mutual_exclusion":{"native_and_runtime_hint":"forbidden","native_and_runtime_title":"forbidden"},"native_metadata":{"enableHint":false,"hideTitle":true,"hint":"Потоки между узлами с шириной связей по объёму.","title":"Диаграмма потоков"},"ok":true,"route":"editor_advanced","runtime":{"renders_content_label":false,"renders_hint":true,"renders_title":true},"schema_id":"dashboard_title_contract","sha256":"a73cee2bc1d8c3e1bac948b799a86713979104be6158c35dd5758b704a1e70b7"});
+const __DL_TITLE_CONTRACT = Object.freeze({"display_title":"Диаграмма потоков","family":"sankey_status_flow","hint":"Проследите, куда уходит основной поток из выбранного узла. Чем шире связь, тем больше объем переходов.","issues":[],"mode":"embedded_title","mutual_exclusion":{"native_and_runtime_hint":"forbidden","native_and_runtime_title":"forbidden"},"native_metadata":{"enableHint":false,"hideTitle":true,"hint":"Проследите, куда уходит основной поток из выбранного узла. Чем шире связь, тем больше объем переходов.","title":"Диаграмма потоков"},"ok":true,"route":"editor_advanced","runtime":{"renders_content_label":false,"renders_hint":true,"renders_title":true},"schema_id":"dashboard_title_contract","sha256":"a73cee2bc1d8c3e1bac948b799a86713979104be6158c35dd5758b704a1e70b7"});
 function __dlTitleEsc(value) {
   return String(value == null ? '' : value)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;')

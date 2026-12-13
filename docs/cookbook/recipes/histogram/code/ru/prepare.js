@@ -1,9 +1,9 @@
 /**
- * Защищённая подготовка модели и рендер. Обычный перенос не требует изменений.
- * Route: editor_advanced. Технические имена параметров и aliases оставлены без перевода.
+ * Prepare готовит данные и строит график. Подключите свои поля в Sources.
+ * Route: editor_advanced. Имена полей и параметров совпадают с кодом примера.
  */
 // Числовые поля проверяются до построения распределения или связи.
-// CUSTOMIZE — Необязательная настройка: меняйте значения только внутри этого блока.
+// CUSTOMIZE. Здесь можно изменить оформление, сохранив расчеты.
 const COOKBOOK_CUSTOMIZE = Object.freeze({
   palette: ['#2B75E2', '#F2994A', '#008A91', '#7A5AF8', '#D92D20'],
   numberFormat: 'decimal1',
@@ -11,7 +11,7 @@ const COOKBOOK_CUSTOMIZE = Object.freeze({
   emptyLabel: "Нет данных",
 });
 
-const __DL_TITLE_CONTRACT = Object.freeze({"display_title":"Гистограмма","family":"histogram","hint":"Частоты по заранее рассчитанным интервалам.","issues":[],"mode":"embedded_title","mutual_exclusion":{"native_and_runtime_hint":"forbidden","native_and_runtime_title":"forbidden"},"native_metadata":{"enableHint":false,"hideTitle":true,"hint":"Частоты по заранее рассчитанным интервалам.","title":"Гистограмма"},"ok":true,"route":"editor_advanced","runtime":{"renders_content_label":false,"renders_hint":true,"renders_title":true},"schema_id":"dashboard_title_contract","sha256":"67b7fb15f06e6af0785cfc95621847875a1f6913ee2541b580d1ca862659f24e"});
+const __DL_TITLE_CONTRACT = Object.freeze({"display_title":"Гистограмма","family":"histogram","hint":"Самый высокий столбец указывает на самый частый диапазон. Посмотрите, в какую сторону тянется ряд редких значений.","issues":[],"mode":"embedded_title","mutual_exclusion":{"native_and_runtime_hint":"forbidden","native_and_runtime_title":"forbidden"},"native_metadata":{"enableHint":false,"hideTitle":true,"hint":"Самый высокий столбец указывает на самый частый диапазон. Посмотрите, в какую сторону тянется ряд редких значений.","title":"Гистограмма"},"ok":true,"route":"editor_advanced","runtime":{"renders_content_label":false,"renders_hint":true,"renders_title":true},"schema_id":"dashboard_title_contract","sha256":"67b7fb15f06e6af0785cfc95621847875a1f6913ee2541b580d1ca862659f24e"});
 function __dlTitleEsc(value) {
   return String(value == null ? '' : value)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;')

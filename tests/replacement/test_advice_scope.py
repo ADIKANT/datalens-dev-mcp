@@ -134,3 +134,73 @@ def test_automatic_selector_width_counts_toward_row_budget():
     assert len(notices) == 1 and "95%" in notices[0]["message"]
     members[1]["row"] = 2
     assert not any(w["code"] == "selector_row_overflow" for w in validate_drafts([draft])["warnings"])
+
+
+@pytest.mark.parametrize(
+    "hint",
+    [
+        "По горизонтали доход. По вертикали число заказов.",
+        "На вертикальной оси срок, на горизонтальной оси стоимость.",
+        "По горизонтали число операций. По оси У сумма.",
+        "X — расходы, Y — объем выпуска.",
+    ],
+)
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_parallel_axis_wording_is_advisory_in_diff_and_save(installation, monkeypatch, hint, edition):
+    site, doc, _ = _document(installation, monkeypatch, edition, "dashboard")
+    target = {"object_type": "dashboard", "object_id": "dashboard"}
+    edit = _edit("dashboard", {"hint": hint})
+    diff = site.invoke("object_diff", **target, **edit)
+    assert diff["ok"], diff
+    saved = site.invoke(
+        "object_update", changes=[{**target, **edit, "expected_revision": doc["savedId"]}], operation_id="axis-note"
+    )
+    assert saved["ok"], saved
+    path = "dashboard/data/tabs/0/items/1/data/tabs/1/hint"
+    for result, prefix in ((diff, ""), (saved, "changes/0/")):
+        assert [r["path"] for r in result["warnings"] if r["code"] == "widget_hint_axes_only"] == [prefix + path]
+    assert doc["data"]["tabs"][0]["items"][1]["data"]["tabs"][1]["hint"] == hint
+
+
+@pytest.mark.parametrize(
+    "hint",
+    [
+        "Ось Х общая для всех линий. На оси X видны только завершенные недели.",
+        "По горизонтали срок. По вертикали цена. Сравните предложения с одинаковым сроком.",
+        "Ось X показывает цену. Ось Y показывает срок. Справа внизу дорогие и быстрые заказы.",
+        "Ось X показывает расходы. Ось Y показывает выручку. Чем выше точка, тем больше доход.",
+    ],
+)
+def test_axis_mentions_alone_do_not_imply_poor_copy(hint):
+    item = {"kind": "chart_group", "charts": [{"title": "Срок", "hint": hint}]}
+    assert not advice({"dashboard": {"tabs": [{"items": [item]}]}})
+
+
+def test_repeated_title_is_scoped_to_new_or_changed_copy():
+    item = _widget("example")
+    first, second = item["data"]["tabs"]
+    first.update(hint="Result per day", enableHint=True)
+    second.update(title="Продажи за месяц", hint="  ПРОДАЖИ за\nмесяц. ", enableHint=True)
+    obj = {"data": {"slideGroups": [{"id": "one", "items": [item]}]}}
+    path = "report/data/slideGroups/0/items/0/data/tabs/1/hint"
+    assert [(row["code"], row["path"]) for row in advice(obj)] == [("widget_hint_repeats_title", path)]
+    before = deepcopy(obj)
+    second["params"] = {"region": ["A"]}
+    assert not advice(obj, current=before)
+    second["chartId"] = "changed"
+    assert [r["code"] for r in advice(obj, current=before)] == ["widget_hint_repeats_title"]
+    second.update(hint="Выручка за месяц за вычетом возвратов.")
+    assert not advice(obj, current=before)
+    assert before["data"]["slideGroups"][0]["items"][0]["data"]["tabs"][1]["params"] == {}
+
+
+def test_changed_parameters_leave_existing_copy_alone():
+    item = _widget("original")
+    first, second = item["data"]["tabs"]
+    first.update(title="Запасы на конец")
+    second.update(hint="Ось X и ось Y", enableHint=True)
+    obj = {"data": {"tabs": [{"id": "page", "items": [item]}]}}
+    before = deepcopy(obj)
+    for tab in (first, second):
+        tab["params"] = {"channel": ["A"]}
+    assert not advice(obj, current=before)

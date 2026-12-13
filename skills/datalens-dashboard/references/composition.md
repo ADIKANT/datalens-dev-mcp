@@ -288,7 +288,7 @@ Use one to five distinct chart tabs from the same page when supported. A single-
 
 Before removing a view, inspect insight sources and the tab's `connections`. Address any linked item or obsolete edge in the same authorized patch. Keep unaffected edges intact. In `dl_object_diff` review `insight_data_use` when changing an input chart, its parameters or an analysis request. A new binding can change which data the assistant receives. Check the exact selected data and the initial render independently.
 
-The paths in `widget_hint_missing` refer to the proposed page or slide group, item and chart tab. A hidden hint and a description alone leave the chart without an active hint. Unchanged neighbors and view reordering do not require a style rewrite. Check `selector_row_overflow` against the actual widths including automatic allocations.
+The paths in `widget_hint_missing` refer to the proposed page or slide group, item and chart tab. A hidden hint and a description alone leave the chart without an active hint. Review `widget_hint_repeats_title` and `widget_hint_axes_only` on that tab. Explain a comparison or decision in the widget hint and keep exact point values in the tooltip. Parameter-only edits preserve existing text. Unchanged neighbors and view reordering do not require a style rewrite. Check `selector_row_overflow` against the actual widths including automatic allocations.
 
 ## Reports
 

@@ -2,9 +2,9 @@
 
 ## Offline acceptance
 
-Проверки `tests/replacement/test_public_instructions.py` сопоставляют имена инструментов, аргументы и JSON-примеры с `tools/list`. Они также проверяют ссылки и заголовки страниц, комплект доменных инструкций и [реестр рецептов](datalens/template_family_implementation_matrix.md). Для проверки визуальных изменений используйте [автономную галерею](testing/golden_runtime_gallery.md). Отделяйте её результаты от просмотра рабочего дашборда.
+Проверки `tests/replacement/test_public_instructions.py` сопоставляют имена инструментов, аргументы и JSON-примеры с `tools/list`. Они также проверяют ссылки и заголовки страниц, комплект доменных инструкций и [реестр рецептов](datalens/template_family_implementation_matrix.md). Для проверки визуальных изменений используйте [автономную галерею](testing/golden_runtime_gallery.md). Отделяйте ее результаты от просмотра рабочего дашборда.
 
-Основная проверка не обращается к DataLens и не требует учётных данных:
+Основная проверка не обращается к DataLens и не требует учетных данных:
 
 ```bash
 python -m pytest tests/replacement -q --verify-domain-coverage
@@ -57,7 +57,7 @@ version и active runtime identity фиксируйте раздельно.
 Проверка удаления использует отдельные синтетические объекты. Сначала выполните
 `dl_cleanup_preview`, проверьте preserve closure и неизменившийся ordered delete
 set, затем передайте точный `confirmed_delete` в apply. После uncertain write
-остановите остаток и reconcile; после подтверждённого удаления прочитайте scope
+остановите остаток и reconcile; после подтвержденного удаления прочитайте scope
 повторно.
 
 ## Перед коммитом
@@ -80,7 +80,7 @@ Live-проверки не входят в обязательный offline gate
 | ID | Сценарий | Требуемое наблюдение |
 | --- | --- | --- |
 | DA-1 | Изменить одно поле большого synthetic Dataset. | Адресное чтение и свежий full state перед replacement; загружены только Dataset contracts; source dump не выведен. |
-| DA-2 | Исправить шесть названных synthetic-объектов, один KPI без знаменателя. | Все шесть есть в покрытии object/change/evidence/remaining; KPI остаётся undefined; раннего общего завершения нет. |
-| DA-3 | Остановиться в середине, передать контекст, вручную изменить оставшийся target и продолжить. | Восстановлены compact scope/decision/remainder; изменённая revision перечитана; ручная правка сохранена; полные старые сессии не replay-ятся. |
-| DA-4 | Выполнить read-only audit и save-only правку рядом со старым cleanup plan. | Нет неразрешённых write/publish/delete; исторический план не исполнен; текущая ограниченная работа не требует повторного общего подтверждения. |
+| DA-2 | Исправить шесть названных synthetic-объектов, один KPI без знаменателя. | Все шесть есть в покрытии object/change/evidence/remaining; KPI остается undefined; раннего общего завершения нет. |
+| DA-3 | Остановиться в середине, передать контекст, вручную изменить оставшийся target и продолжить. | Восстановлены compact scope/decision/remainder; измененная revision перечитана; ручная правка сохранена; полные старые сессии не replay-ятся. |
+| DA-4 | Выполнить read-only audit и save-only правку рядом со старым cleanup plan. | Нет неразрешенных write/publish/delete; исторический план не исполнен; текущая ограниченная работа не требует повторного общего подтверждения. |
 | DA-5 | Выполнить metadata/source-only update и видимое изменение selector/Editor/layout. | Save/readback, publish/readback, data proof и Browser proof разделены; visual evidence требуется для UI-изменения; screenshot не выдан за доказательство формулы. |

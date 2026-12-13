@@ -1,9 +1,9 @@
 /**
- * Защищённая подготовка модели и рендер. Обычный перенос не требует изменений.
- * Route: editor_advanced. Технические имена параметров и aliases оставлены без перевода.
+ * Prepare готовит данные и строит график. Подключите свои поля в Sources.
+ * Route: editor_advanced. Имена полей и параметров совпадают с кодом примера.
  */
 // Части должны быть неотрицательными и образовывать положительный итог.
-// CUSTOMIZE — Необязательная настройка: меняйте значения только внутри этого блока.
+// CUSTOMIZE. Здесь можно изменить оформление, сохранив расчеты.
 const COOKBOOK_CUSTOMIZE = Object.freeze({
   palette: ['#2B75E2', '#F2994A', '#008A91', '#7A5AF8', '#D92D20'],
   numberFormat: 'decimal1',
@@ -11,7 +11,7 @@ const COOKBOOK_CUSTOMIZE = Object.freeze({
   emptyLabel: "Нет данных",
 });
 
-const __DL_TITLE_CONTRACT = Object.freeze({"display_title":"Круговая диаграмма","family":"pie","hint":"Части одного целого в круговой форме.","issues":[],"mode":"embedded_title","mutual_exclusion":{"native_and_runtime_hint":"forbidden","native_and_runtime_title":"forbidden"},"native_metadata":{"enableHint":false,"hideTitle":true,"hint":"Части одного целого в круговой форме.","title":"Круговая диаграмма"},"ok":true,"route":"editor_advanced","runtime":{"renders_content_label":false,"renders_hint":true,"renders_title":true},"schema_id":"dashboard_title_contract","sha256":"e6ae96e3ce9d55f96b5a2ae14b0f0357caae3dfee80240bf84c5fa490f3fe6d1"});
+const __DL_TITLE_CONTRACT = Object.freeze({"display_title":"Круговая диаграмма","family":"pie","hint":"Каждый сектор показывает долю категории в общей сумме. Если доли близки, сравните точные значения в подсказках.","issues":[],"mode":"embedded_title","mutual_exclusion":{"native_and_runtime_hint":"forbidden","native_and_runtime_title":"forbidden"},"native_metadata":{"enableHint":false,"hideTitle":true,"hint":"Каждый сектор показывает долю категории в общей сумме. Если доли близки, сравните точные значения в подсказках.","title":"Круговая диаграмма"},"ok":true,"route":"editor_advanced","runtime":{"renders_content_label":false,"renders_hint":true,"renders_title":true},"schema_id":"dashboard_title_contract","sha256":"e6ae96e3ce9d55f96b5a2ae14b0f0357caae3dfee80240bf84c5fa490f3fe6d1"});
 function __dlTitleEsc(value) {
   return String(value == null ? '' : value)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;')

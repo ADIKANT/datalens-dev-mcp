@@ -13,7 +13,7 @@
 | Public API | [Начало работы с API](https://yandex.cloud/ru/docs/datalens/operations/api-start) | Адрес API, IAM-токен, ID организации и пример запроса |
 | Методы API | [DataLens API Reference](https://yandex.cloud/ru/docs/datalens/openapi-ref/) | Имена методов, поля запросов и ответов |
 | Editor | [Вкладки Editor](https://yandex.cloud/ru/docs/datalens/charts/editor/tabs) | Состав JavaScript-объекта Editor |
-| Editor runtime | [Методы Editor](https://yandex.cloud/ru/docs/datalens/charts/editor/methods) | Проверка разрешённых вызовов `Editor.*` |
+| Editor runtime | [Методы Editor](https://yandex.cloud/ru/docs/datalens/charts/editor/methods) | Проверка разрешенных вызовов `Editor.*` |
 | HTML Pages | [HTML-страницы](https://yandex.cloud/ru/docs/datalens/html-pages/), [API Reference](https://yandex.cloud/ru/docs/datalens/openapi-ref/) | Объект, версии и create/get/update lifecycle |
 | Standalone HTML sandbox | [`datalens-html-pages`](https://github.com/datalens-tech/datalens-skills/tree/main/skills/datalens-html-pages) | Sandbox/CSP, theme/lang и parent message protocols |
 | Дашборды | [Устройство дашборда](https://yandex.cloud/ru/docs/datalens/concepts/dashboard/) | Вкладки, виджеты, селекторы, связи и компоновка |

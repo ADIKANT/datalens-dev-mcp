@@ -4,7 +4,7 @@
 
 [Открыть интерактивный Cookbook →](https://adikant.github.io/datalens-dev-mcp/?lang=ru)
 
-Cookbook начинается с общих Tips, затем содержит 34 самостоятельных рецепта и три связанных кейса.
+Здесь собраны 34 примера для Editor и три дашборда. Выберите задачу, откройте исходный код и проверьте результат на данных примера.
 
 - [Tips](https://adikant.github.io/datalens-dev-mcp/?lang=ru)
 - [Визуализации](https://adikant.github.io/datalens-dev-mcp/visualizations/?lang=ru)

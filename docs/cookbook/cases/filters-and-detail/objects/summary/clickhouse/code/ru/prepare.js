@@ -1,10 +1,10 @@
 /**
- * Защищённая подготовка модели и рендер. Обычный перенос не требует изменений.
- * Route: editor_advanced. Технические имена параметров и aliases оставлены без перевода.
+ * Prepare готовит данные и строит график. Подключите свои поля в Sources.
+ * Route: editor_advanced. Имена полей и параметров совпадают с кодом примера.
  */
-// Вкладка Prepare защищена; обычная настройка выполняется в Meta и Sources.
-// Защищённый runtime отвечает за геометрию, tooltip и адаптацию к размеру.
-// CUSTOMIZE — Необязательная настройка: меняйте значения только внутри этого блока.
+// При смене источника сохраните имена полей, которые получает Prepare.
+// Размер виджета определяет отступы и расположение подсказок.
+// CUSTOMIZE. Здесь можно изменить оформление, сохранив расчеты.
 const COOKBOOK_CUSTOMIZE = Object.freeze({
   palette: ['#2B75E2', '#F2994A', '#008A91', '#7A5AF8', '#D92D20'],
   numberFormat: 'decimal1',
@@ -12,7 +12,7 @@ const COOKBOOK_CUSTOMIZE = Object.freeze({
   emptyLabel: "Нет данных",
 });
 
-const DASHBOARD_RENDER_SPEC = {"adapter":"horizontal_grouped","family":"grouped_bar","hint":"Несколько рядов внутри общих категорий.","schema_id":"standard_dashboard_runtime_spec","title":"Сгруппированные горизонтальные столбцы","title_contract_sha256":"fca4d8edc25f6ce17ef9cafe17b314a4622daa379dff949ff71711c8414a4707","title_mode":"embedded_title"};
+const DASHBOARD_RENDER_SPEC = {"adapter":"horizontal_grouped","family":"grouped_bar","hint":"Сначала сравните значения внутри группы. Затем найдите категорию, где разрыв между рядами самый большой.","schema_id":"standard_dashboard_runtime_spec","title":"Сгруппированные горизонтальные столбцы","title_contract_sha256":"fca4d8edc25f6ce17ef9cafe17b314a4622daa379dff949ff71711c8414a4707","title_mode":"embedded_title"};
 
 function profileTextForMode(value, mode) {
   return DASHBOARD_RENDER_SPEC.title_mode === mode ? String(value || '') : '';

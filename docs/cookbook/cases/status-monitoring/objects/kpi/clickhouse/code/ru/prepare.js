@@ -1,10 +1,10 @@
 /**
- * Защищённая подготовка модели и рендер. Обычный перенос не требует изменений.
- * Route: editor_advanced. Технические имена параметров и aliases оставлены без перевода.
+ * Prepare готовит данные и строит график. Подключите свои поля в Sources.
+ * Route: editor_advanced. Имена полей и параметров совпадают с кодом примера.
  */
-// Вкладка Prepare защищена; обычная настройка выполняется в Meta и Sources.
-// Защищённый runtime отвечает за геометрию, tooltip и адаптацию к размеру.
-// CUSTOMIZE — Необязательная настройка: меняйте значения только внутри этого блока.
+// При смене источника сохраните имена полей, которые получает Prepare.
+// Размер виджета определяет отступы и расположение подсказок.
+// CUSTOMIZE. Здесь можно изменить оформление, сохранив расчеты.
 const COOKBOOK_CUSTOMIZE = Object.freeze({
   palette: ['#2B75E2', '#F2994A', '#008A91', '#7A5AF8', '#D92D20'],
   numberFormat: 'decimal1',
@@ -12,7 +12,7 @@ const COOKBOOK_CUSTOMIZE = Object.freeze({
   emptyLabel: "Нет данных",
 });
 
-const DASHBOARD_RENDER_SPEC = {"adapter":"metric_tile","family":"kpi_value_only","hint":"Компактная карточка основного показателя без неявного сравнения.","schema_id":"standard_dashboard_runtime_spec","title":"Показатель: одно значение","title_contract_sha256":"3e4ccb2fd4194723b5101e8145330fb6d6aa4c1656ef5765d8d086de0720a91e","title_mode":"content_label"};
+const DASHBOARD_RENDER_SPEC = {"adapter":"metric_tile","family":"kpi_value_only","hint":"Значение относится к выбранному срезу. Проверьте период и фильтры, прежде чем сравнивать его с цифрой из другого отчета.","schema_id":"standard_dashboard_runtime_spec","title":"Показатель: одно значение","title_contract_sha256":"3e4ccb2fd4194723b5101e8145330fb6d6aa4c1656ef5765d8d086de0720a91e","title_mode":"content_label"};
 
 function profileTextForMode(value, mode) {
   return DASHBOARD_RENDER_SPEC.title_mode === mode ? String(value || '') : '';
