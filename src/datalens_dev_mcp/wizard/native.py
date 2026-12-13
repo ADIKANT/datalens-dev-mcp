@@ -161,6 +161,37 @@ def _gradient(raw: Any) -> JSON:
     return {"items": [{"title": "Measure Values", "type": "PSEUDO", "data_type": "float"}], "settings": settings}
 
 
+def _label_selection(settings: Mapping) -> None:
+    mode = settings.get("labelsDisplayMode")
+    rules = settings.get("labelsSelectionRules")
+    if mode == "selective":
+        if (not isinstance(rules, list) or not rules or not all(isinstance(r, str) for r in rules)
+                or len(set(rules)) != len(rules)):
+            raise ValueError("wizard/labels/settings/labelsSelectionRules: select one or more distinct rules")
+    elif "labelsSelectionRules" in settings:
+        raise ValueError("wizard/labels/settings/labelsSelectionRules: requires labelsDisplayMode=selective")
+
+
+def _point_labels(visual: JSON, options: JSON) -> None:
+    """An array of ordinary label fields binds the first field to every series."""
+    kind = visual["type"]
+    if kind not in {"line", "area", "area100p", "bar", "bar100p", "column", "column100p"}:
+        return
+    labels = visual.get("labels", {}).get("items", [])
+    if len(labels) < 2:
+        return
+    axis = "x" if kind in {"bar", "bar100p"} else "y"
+    measures = visual.get(axis, {}).get("items", []) + visual.get("y2", {}).get("items", [])
+    # A custom label binding may refer to different fields. Leave it untouched.
+    if [item.get("guid") for item in labels] != [item.get("guid") for item in measures]:
+        return
+    point = {"title": "Measure Values", "type": "PSEUDO", "data_type": "float"}
+    common = labels[0].get("formatting")
+    if common and all(field.get("formatting") == common for field in labels):
+        point["formatting"] = deepcopy(common)
+    options["labels.items"] = [point]
+
+
 def _options(spec: Mapping) -> dict:
     """Accept the provider's exact nesting and the concise authoring spelling."""
     options = {}
@@ -182,7 +213,14 @@ def _options(spec: Mapping) -> dict:
         add("shapes.settings", closed(spec["shapes"], {"settings"}, "shapes").get("settings"))
     if "labels" in spec:
         value = closed(spec["labels"], {"settings"}, "labels")
-        add("labels.settings.totals", closed(value.get("settings"), {"totals"}, "labels/settings").get("totals"))
+        settings = closed(value.get("settings"), {
+            "totals", "overlap", "labelsDisplayMode", "labelsSelectionRules",
+        }, "labels/settings")
+        if not settings:
+            raise ValueError("wizard/labels/settings: expected at least one setting")
+        _label_selection(settings)
+        for key, setting in settings.items():
+            add("labels.settings." + key, setting)
     if "chartSettings" in spec:
         chart = closed(spec["chartSettings"], {"legendPosition", "barSettings"}, "chartSettings")
         if "legendPosition" in chart:
@@ -353,6 +391,7 @@ def apply_native(specification: Mapping, registry: OperationRegistry, visual: JS
     if not layer:
         _style_options(specification, visual, fields, options)
         options.update(_axis_options(specification))
+        _point_labels(visual, options)
     schema = _branch(registry, kind, layer=layer)
     settings = _path(schema, "shapes.settings", registry)
     if kind in {"line", "area", "area100p"} and "interpolation" in settings.get("properties", {}):
@@ -433,8 +472,11 @@ def validate_native_change(before: JSON, after: JSON, registry: OperationRegistr
                         raise ValueError(
                             f"wizard/{section}/items/{index}/datasetId: dataset missing from sources.datasetsIds"
                         )
+        selection = ("labels.settings.labelsDisplayMode", "labels.settings.labelsSelectionRules")
+        if any(at(proposed, key) != at(prev, key) for key in selection):
+            _label_selection(at(proposed, "labels.settings") or {})
         for path in ("chartSettings.legendPosition", "chartSettings.barSettings.overlap",
-                     "labels.settings.totals", "metricComparison", "shapes.settings"):
+                     *selection, "labels.settings.overlap", "labels.settings.totals", "metricComparison", "shapes.settings"):
             value = at(proposed, path)
             old = at(prev, path)
             if value is None or (value == old and not (rebound and path == "metricComparison")):

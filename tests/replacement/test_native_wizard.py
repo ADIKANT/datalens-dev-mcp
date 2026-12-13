@@ -98,7 +98,8 @@ def test_native_totals_and_overlap():
     result = visual("bar", roles=horizontal, bar_overlap=overlap, legend_position="right")
     assert result["chartSettings"]["barSettings"]["overlap"] == overlap
     assert result["chartSettings"]["legendPosition"] == "right"
-    assert result["labels"]["items"] and result["labels"]["items"][0]["guid"] == REVENUE["guid"]
+    assert result["labels"]["items"][0]["title"] == "Measure Values"
+    assert result["x"]["items"][0]["guid"] == REVENUE["guid"]
     assert visual("column", stack_totals="on")["labels"]["settings"]["totals"] == "on"
     for bad in ({"width": 101}, {"enabled": 1}, {"opacity": 0}, {"unexpected": False}):
         assert not validate_drafts([draft("bar", bar_overlap=bad)])["ok"]
@@ -175,3 +176,72 @@ def test_offline_dashboard_can_be_validated_for_enterprise():
                {"kind": "chart", "item_id": "c1", "title": "Weekly", "chart_id": "synthetic", "at": [0, 0, 12, 4]}]}]}}
     result = validate_drafts([obj], installation="enterprise")
     assert result["ok"], result
+
+
+@pytest.mark.parametrize("installation", ["yacloud", "enterprise"])
+@pytest.mark.parametrize("kind", ["line", "area", "area_100p", "column", "bar", "column_100p", "bar_100p"])
+def test_multiple_measures_use_point_values_for_labels(installation, kind):
+    # Binding two ordinary label GUIDs repeats the first value at both points.
+    axis, groups = ("x", "y") if kind.startswith("bar") else ("y", "x")
+    measures = [REVENUE["guid"], SECOND["guid"]]
+    roles = {axis: measures, groups: [DATE["guid"]]}
+    chart = visual(kind, installation=installation, roles=roles, presentation={"labels": {"precision": 1}})
+    assert [item["guid"] for item in chart[axis]["items"]] == measures
+    assert chart["labels"]["items"] == [{
+        "title": "Measure Values", "type": "PSEUDO", "data_type": "float",
+        "formatting": {"precision": 1, "showRankDelimiter": True},
+    }]
+    assert roles == {axis: measures, groups: [DATE["guid"]]}
+
+
+def test_independent_units_and_explicit_labels_are_preserved():
+    roles = {"x": [DATE["guid"]], "y": [REVENUE["guid"]], "y2": [SECOND["guid"]]}
+    chart = visual("line", roles=roles, formats={REVENUE["guid"]: {"precision": 2}, SECOND["guid"]: {"precision": 0}})
+    assert chart["labels"]["items"] == [{"title": "Measure Values", "type": "PSEUDO", "data_type": "float"}]
+    assert [chart[k]["items"][0]["formatting"]["precision"] for k in ("y", "y2")] == [2, 0]
+    assert not visual("line", roles=roles, presentation={"labels": {"visible": False}})["labels"]["items"]
+    explicit = visual("line", roles={**roles, "labels": [SECOND["guid"]]})
+    assert explicit["labels"]["items"][0]["guid"] == SECOND["guid"]
+
+
+@pytest.mark.parametrize("installation", ["yacloud", "enterprise"])
+def test_selective_labels_on_supported_charts(installation):
+    settings = {"overlap": "off", "labelsDisplayMode": "selective", "labelsSelectionRules": ["last", "max"]}
+    labels = {"settings": settings}
+    result = visual("line", installation=installation, labels=labels)["labels"]
+    assert result["settings"] == settings
+    assert result["items"][0]["guid"] == REVENUE["guid"]
+    assert not validate_drafts([draft("column_100p", labels=labels)], installation=installation)["ok"]
+
+
+@pytest.mark.parametrize("settings", [
+    {"labelsDisplayMode": "selective"}, {"labelsDisplayMode": "selective", "labelsSelectionRules": []},
+    {"labelsDisplayMode": "selective", "labelsSelectionRules": ["first", "first"]},
+    {"labelsDisplayMode": "selective", "labelsSelectionRules": ["average"]},
+    {"labelsDisplayMode": "all", "labelsSelectionRules": ["last"]}, {"labelsSelectionRules": ["last"]},
+    {"overlap": "always"}, {}, {"labelsDisplayMode": "one"},
+])
+def test_reject_label_selection_mistakes(settings):
+    assert not validate_drafts([draft("line", labels={"settings": settings})])["ok"]
+
+
+def test_validate_label_selection_on_patches_only_when_touched():
+    from datalens_dev_mcp.api.schemas import OperationRegistry
+    from datalens_dev_mcp.wizard.native import validate_native_change
+
+    registry = OperationRegistry.load()
+    settings = {"labelsDisplayMode": "selective", "labelsSelectionRules": ["max"]}
+    old = {"data": {"visualization": {"type": "line", "labels": {"settings": settings}}}}
+    changed = deepcopy(old)
+    changes = changed["data"]["visualization"]["labels"]["settings"]
+    changes.pop("labelsSelectionRules")
+    with pytest.raises(ValueError, match="labelsSelectionRules"):
+        validate_native_change(old, changed, registry)
+    changes["labelsSelectionRules"] = ["first", "max"]
+    validate_native_change(old, changed, registry)
+    changes["labelsSelectionRules"] = ["unknown"]
+    with pytest.raises(ValueError, match="labelsSelectionRules"):
+        validate_native_change(old, changed, registry)
+    kept = deepcopy(changed)
+    kept["data"]["visualization"]["chartSettings"] = {"legendPosition": "right"}
+    validate_native_change(changed, kept, registry)
