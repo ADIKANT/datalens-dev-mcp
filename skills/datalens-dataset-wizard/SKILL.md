@@ -5,6 +5,8 @@ description: Use when creating, updating, validating, or previewing DataLens dat
 
 # DataLens Dataset and Wizard
 
+Use [chart-local fields and styling](references/dataset-wizard-contracts.md#chart-local-fields-and-styling) for isolated calculations, read-only file sources, series identity and axis precision. Follow [widget copy and calendars](../datalens-dashboard/references/decision-quality.md#widget-copy-and-calendars) for business labels, date ranges, MTD and YTD.
+
 Work from the exact dashboard project/subproject. A description-only edit needs a narrow patch and saved readback. Field, formula, filter or source changes also need applicable field validation and bounded data preview; JSON alone cannot prove metric meaning. Use [Dataset/Wizard contracts](references/dataset-wizard-contracts.md) for typed drafts, field roles, preview and revision-safe updates. Use current field GUIDs; ambiguous labels cannot identify fields. Preserve dataset-global versus chart-local fields, calculation levels, field order and the existing object's technology. Choose technology and source using the [project-first order](../datalens-inspect/SKILL.md#technology-and-source-selection); a JavaScript request alone does not exclude an existing Dataset.
 
 For a new metric or upstream-dependent field, first follow [current source readiness](references/dataset-wizard-contracts.md#current-source-readiness). A merged change or green CI does not prove that this connection exposes the field or data. Complete independent authorized edits while naming the dependent remainder.

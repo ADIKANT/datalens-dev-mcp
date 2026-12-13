@@ -1212,6 +1212,33 @@ def _dashboard_create(client: Any, draft: dict[str, Any], destination: dict[str,
     return builder, payload
 
 
+def prepare_wizard_wire(draft: dict[str, Any], destination: dict[str, Any], *, installation: str, registry=None) -> bytes:
+    """Project a concrete v3 Wizard draft from supplied field metadata, without dispatch."""
+    from datalens_dev_mcp.api.schemas import OperationRegistry
+    from datalens_dev_mcp.wizard.authoring import prepare_wizard_create
+
+    if getattr(datalens_sdk, "__version__", "") != SDK_VERSION:
+        raise InputContractError("Installed SDK differs from the supported pin")
+    if installation not in {"yacloud", "enterprise"}:
+        raise InputContractError("wire preparation requires yacloud or enterprise installation")
+    spec = draft["wizard"]
+    fields = draft.get("dataset_fields") or (draft.get("bindings") or {}).get("dataset_fields")
+    if not fields or not isinstance(spec.get("dataset_id"), str):
+        raise InputContractError("Wizard wire preparation requires dataset_fields and a concrete dataset_id")
+    registry = registry or OperationRegistry.load(installation)
+    if registry.get("createWizardChart").get("legacy_format"):
+        raise InputContractError("Wizard wire preview requires a verified v3 contract")
+    client_type = datalens_sdk.DataLensClientEnterprise if installation == "enterprise" else datalens_sdk.DataLensClientYC
+    with client_type(http_client=object()) as client:
+        dataset = datalens_sdk.Dataset(id=spec["dataset_id"], result_schema=tuple(fields))
+        _, payload = prepare_wizard_create(
+            client, dataset, spec, name=_draft_name(draft),
+            location=datalens_sdk.EntryLocation.workbook(destination["workbook_id"]), registry=registry,
+        )
+    registry.validate("createWizardChart", payload)
+    return httpx.Request("POST", "https://example.invalid", json=payload).content
+
+
 def prepare_dashboard_wire(draft: dict[str, Any], destination: dict[str, Any], *, installation: str, registry=None) -> bytes:
     """Use the create converter and HTTPX JSON encoder, with no transport available."""
     if getattr(datalens_sdk, "__version__", "") != SDK_VERSION:

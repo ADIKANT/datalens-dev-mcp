@@ -72,7 +72,7 @@ def source_warnings(payload: dict, definitions: dict) -> list[dict]:
         {
             "code": "unverified_source_type",
             "path": f"/dataset/sources/{index}/source_type",
-            "message": "Контракт источника не подтверждён. Метаданные доступны для чтения. "
+            "message": "Контракт источника не подтвержден. Метаданные доступны для чтения. "
             "Для изменения или публикации датасета нужна схема этого источника.",
         }
         for index, source in enumerate(sources)

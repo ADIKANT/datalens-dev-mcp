@@ -5,15 +5,16 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
-from datalens_sdk import Dataset
+from datalens_sdk import Dataset, WizardLocalField
 
 from datalens_dev_mcp.api.sdk_adapter import SDK_VERSION, WIZARD_VARIANTS
 from datalens_dev_mcp.authoring.profiles import get_authoring_defaults
 from datalens_dev_mcp.dataset.contracts import (
     TECHNICAL_MEASURES,
+    formula_references,
     validate_visualization_fields,
 )
-from datalens_dev_mcp.wizard.native import FORMATS, NATIVE_SETTINGS, apply_native, closed
+from datalens_dev_mcp.wizard.native import FORMATS, NATIVE_SETTINGS, apply_native, closed, hex_color
 
 
 def wizard_builder(client: Any, dataset: Dataset, specification: Mapping[str, Any], *, name: str, location: Any) -> Any:
@@ -23,7 +24,95 @@ def wizard_builder(client: Any, dataset: Dataset, specification: Mapping[str, An
     Role names are deliberately not arbitrary SDK method names.
     """
     specification, profile = resolve_wizard_presentation(specification)
-    return _configure_wizard(client, dataset, specification, profile, name=name, location=location)
+    return _configure_wizard(client, dataset, _slice_roles(specification), profile, name=name, location=location)
+
+
+def _slice_roles(specification: Mapping) -> Mapping:
+    """A single category in both slots produces a repeated legend label on v3."""
+    roles = specification.get("roles")
+    if specification.get("visualization") not in {"pie", "donut"} or not isinstance(roles, dict):
+        return specification
+    if "x" in roles and "dimensions" in roles:
+        return specification  # Preserve the normal conflicting-role diagnostic.
+    key = "dimensions" if "dimensions" in roles else "x"
+    slices = roles.get(key)
+    if isinstance(slices, list) and len(slices) == 1 and slices == roles.get("colors"):
+        return {**specification, "roles": {role: ids for role, ids in roles.items() if role != key}}
+    return specification
+
+
+def _local_fields(dataset, specification):
+    """Bind each expression to existing columns or earlier chart fields, never to a source write."""
+    entries = specification.get("local_fields", [])
+    if not isinstance(entries, list):
+        raise TypeError("wizard/local_fields: expected an array")
+    schema = dataset.result_schema if dataset is not None else ()
+    titles = {f.get("title") or f.get("name") for f in schema}
+    guids = {f["guid"] for f in schema}
+    keys = {"guid", "title", "type", "data_type", "formula"}
+    handles = {}
+    for index, entry in enumerate(entries):
+        path = f"local_fields/{index}"
+        item = closed(entry, keys, path)
+        if any(not isinstance(item.get(k), str) or not item[k].strip() for k in keys):
+            raise ValueError(f"wizard/{path}: expected guid, title, type, data_type and formula")
+        title, guid = item["title"], item["guid"]
+        if (title in titles or guid in guids or title in guids or guid in titles
+                or {title.lower(), guid.lower()} & TECHNICAL_MEASURES):
+            raise ValueError(f"wizard/{path}: duplicate or reserved title or GUID")
+        if dataset is not None and set(formula_references(item["formula"])) - titles:
+            raise ValueError(f"wizard/{path}/formula: unknown or forward field reference")
+        if item["data_type"] not in {"integer", "float", "string", "date", "genericdatetime", "boolean", "markup"}:
+            raise ValueError(f"wizard/{path}/data_type: unsupported formula result")
+        factory = {"MEASURE": WizardLocalField.measure, "DIMENSION": WizardLocalField.dimension}.get(item["type"])
+        if not factory:
+            raise ValueError(f"wizard/{path}/type: expected MEASURE or DIMENSION")
+        handles[guid] = factory(guid=guid, title=title, formula=item["formula"], cast=item["data_type"])
+        titles.add(title)
+        guids.add(guid)
+    return handles
+
+
+def validate_unbound_wizard(spec: Mapping) -> None:
+    """Check draft structure before a dataset reference is resolved by the write backend."""
+    _local_fields(None, spec)
+    _style_builder(None, spec, None)
+
+
+def _style_builder(builder, spec, lookup):
+    if "point_size_range" in spec:
+        radii = closed(spec["point_size_range"], {"minimum", "maximum"}, "point_size_range")
+        lower, upper = radii.get("minimum"), radii.get("maximum")
+        if (spec["visualization"] != "scatter" or not spec["roles"].get("size")
+                or not all(type(n) in {int, float} for n in (lower, upper)) or not 0 < lower < upper < float("inf")):
+            raise ValueError("wizard/point_size_range: expected increasing positive radii on a sized scatter")
+        if builder is not None:
+            builder.point_size_range(min_radius=lower, max_radius=upper)
+    columns = spec.get("column_styles", {})
+    if not isinstance(columns, Mapping) or (columns and spec["visualization"] != "flat_table"):
+        raise ValueError("wizard/column_styles: expected a flat_table column mapping")
+    for guid, raw in columns.items():
+        if guid not in spec["roles"].get("columns", []):
+            raise ValueError("wizard/column_styles: column is not present in table")
+        style = closed(raw, {"bars", "hint"}, "column_styles")
+        if not style:
+            raise ValueError("wizard/column_styles: empty column style")
+        if "hint" in style and (not isinstance(style["hint"], str) or not style["hint"].strip()):
+            raise ValueError("wizard/column_styles/hint: expected a nonempty string")
+        if "bars" in style:
+            field = lookup(guid) if lookup else None
+            if field is not None and field.type != "MEASURE":
+                raise ValueError("wizard/column_styles/bars: expected a measure")
+            bars = closed(style["bars"], {"color", "positive", "negative"}, "column_styles/bars")
+            if set(bars) == {"color"}:
+                settings = {"color": hex_color(bars["color"])}
+            elif set(bars) == {"positive", "negative"}:
+                settings = {"color_type": "two-color", "color_positive": hex_color(bars["positive"]),
+                            "color_negative": hex_color(bars["negative"])}
+            else:
+                raise ValueError("wizard/column_styles/bars: supply color or both positive and negative")
+            if builder is not None:
+                builder.column_bars(field, **settings)
 
 
 def _configure_wizard(client, dataset, specification, profile, *, name, location):
@@ -34,6 +123,7 @@ def _configure_wizard(client, dataset, specification, profile, *, name, location
         "dataset_id",
         "visualization",
         "roles",
+        "local_fields",
         "title",
         "title_mode",
         "table",
@@ -54,10 +144,18 @@ def _configure_wizard(client, dataset, specification, profile, *, name, location
     used_guids = [guid for guids in roles.values() if isinstance(guids, list) for guid in guids]
     used_guids.extend(order["field_guid"] for order in specification.get("sort", []))
     used_guids.extend(item["field_guid"] for item in specification.get("filters", []))
-    report = validate_visualization_fields(list(dataset.result_schema), used_guids)
+    local = _local_fields(dataset, specification)
+    schema = [*dataset.result_schema, *specification.get("local_fields", [])]
+
+    def lookup(guid):
+        return local[guid] if guid in local else dataset.fields.by_guid(guid)
+
+    report = validate_visualization_fields(schema, used_guids)
     if not report["ok"]:
         raise ValueError(report["issues"][0]["message"])
     builder = getattr(client.create.wizard_chart, visualization)(name=name, location=location).dataset(dataset)
+    for handle in local.values():
+        _setter(builder, "add_local_field")(handle)
     for role, guids in roles.items():
         if role not in {"x", "y", "y2", "columns", "rows", "measures", "colors", "labels", "size",
                         "shapes", "points", "dimensions", "segments"}:
@@ -68,7 +166,7 @@ def _configure_wizard(client, dataset, specification, profile, *, name, location
         if role == "measures" and visualization in {"indicator", "pie", "donut", "funnel", "treemap"}:
             target = "y"
         if role == "colors":
-            measure = any(field["guid"] in guids and field.get("type") == "MEASURE" for field in dataset.result_schema)
+            measure = any(field["guid"] in guids and field.get("type") == "MEASURE" for field in schema)
             target = "color_by_measure" if measure else "color_by_dimension"
         elif role == "shapes":
             target = "shape_by_dimension"
@@ -79,15 +177,15 @@ def _configure_wizard(client, dataset, specification, profile, *, name, location
         for guid in guids:
             if not isinstance(guid, str) or guid.lower() in TECHNICAL_MEASURES:
                 raise ValueError("Wizard field roles require Dataset GUIDs, not technical measures")
-            resolved.append(dataset.fields.by_guid(guid))
+            resolved.append(lookup(guid))
         if role in {"colors", "shapes"}:
             if len(resolved) != 1:
                 raise ValueError(f"wizard/roles/{role}: expected exactly one field")
             method(resolved[0])
         else:
             method(resolved)
-    _configure_layers(builder, dataset, specification)
-    _configure_filters(builder, dataset, specification)
+    _configure_layers(builder, lookup, specification)
+    _configure_filters(builder, lookup, specification)
     if "description" in specification:
         _setter(builder, "description")(specification["description"])
     if "palette" in specification:
@@ -107,7 +205,7 @@ def _configure_wizard(client, dataset, specification, profile, *, name, location
     for order in specification.get("sort", []):
         if order.get("direction") not in {"asc", "desc"}:
             raise ValueError("sort direction must be asc or desc")
-        builder.add_sort(dataset.fields.by_guid(order["field_guid"]), direction=order["direction"])
+        builder.add_sort(lookup(order["field_guid"]), direction=order["direction"])
     table = specification.get("table")
     if table is not None:
         if visualization not in {"flat_table", "pivot_table"} or not isinstance(table, dict):
@@ -134,11 +232,11 @@ def _configure_wizard(client, dataset, specification, profile, *, name, location
     for guid in specification.get("subtotals", []):
         if visualization != "pivot_table" or guid not in roles.get("rows", []) + roles.get("columns", []):
             raise ValueError("subtotals require a pivot row or column field")
-        builder.subtotals(dataset.fields.by_guid(guid), enabled=True)
+        builder.subtotals(lookup(guid), enabled=True)
     for guid, title in specification.get("column_titles", {}).items():
         if visualization != "flat_table":
             raise ValueError("column_titles require flat_table")
-        builder.column_title(dataset.fields.by_guid(guid), title=str(title))
+        builder.column_title(lookup(guid), title=str(title))
     for axis, enabled in specification.get("grid", {}).items():
         if axis not in {"x", "y", "y2"} or type(enabled) is not bool or not callable(getattr(builder, "grid", None)):
             raise ValueError("grid requires a supported x/y/y2 axis and boolean value")
@@ -154,11 +252,11 @@ def _configure_wizard(client, dataset, specification, profile, *, name, location
     labels = profile["values"]["labels"]
     formats = specification.get("formats", {})
     if not isinstance(formats, Mapping) or set(formats) - {
-        field.get("guid") for field in dataset.result_schema
+        field.get("guid") for field in schema
         if field.get("type") == "MEASURE" and field.get("guid") in used_guids
     }:
         raise ValueError("wizard/formats: expected referenced measure GUIDs")
-    for field in dataset.result_schema:
+    for field in schema:
         if str(field.get("type", "")).upper() != "MEASURE" or field.get("guid") not in used_guids:
             continue
         formatting = {"show_rank_delimiter": True}
@@ -173,7 +271,7 @@ def _configure_wizard(client, dataset, specification, profile, *, name, location
             formatting.pop("postfix", None)
             formatting.setdefault("precision", 0)
         formatting.update(custom)
-        _setter(builder, "measure_format")(dataset.fields.by_guid(field["guid"]), **formatting)
+        _setter(builder, "measure_format")(lookup(field["guid"]), **formatting)
     colors = specification.get("measure_colors")
     if colors is not None:
         if not isinstance(colors, Mapping) or not colors:
@@ -182,7 +280,11 @@ def _configure_wizard(client, dataset, specification, profile, *, name, location
         measures = set(roles.get(axis, []) + roles.get("y2", []))
         if set(colors) != measures:
             raise ValueError("wizard/measure_colors must assign every y/y2 measure GUID exactly once")
-        _setter(builder, "color_by_measure_name")(colors_map={dataset.fields.by_guid(k): v for k, v in colors.items()})
+        if len(colors) > 1:
+            _setter(builder, "color_by_measure_name")(colors_map={lookup(k): v for k, v in colors.items()})
+        elif visualization not in {"line", "column", "bar", "area", "bar_100p", "column_100p", "area_100p"}:
+            raise ValueError("wizard/measure_colors: unsupported single-measure chart")
+    _style_builder(builder, specification, lookup)
     return builder
 
 
@@ -286,7 +388,7 @@ def _setter(builder: Any, name: str) -> Any:
     return method
 
 
-def _configure_layers(builder: Any, dataset: Dataset, specification: Mapping[str, Any]) -> None:
+def _configure_layers(builder: Any, lookup, specification: Mapping[str, Any]) -> None:
     kind = specification["visualization"]
     layers = specification.get("layers", [])
     if kind in {"combined_chart", "geolayer"}:
@@ -300,7 +402,7 @@ def _configure_layers(builder: Any, dataset: Dataset, specification: Mapping[str
             layer = closed(item, {"type", "y", "y2", "name", "line_settings", "stack_totals", "shapes", "labels"}, path)
             if layer.get("type") not in ("line", "column", "area") or ("y" in layer) == ("y2" in layer):
                 raise ValueError(f"wizard/{path}: expected a layer type and exactly one y or y2 measure")
-            kwargs = {key: dataset.fields.by_guid(layer[key]) for key in ("y", "y2") if key in layer}
+            kwargs = {key: lookup(layer[key]) for key in ("y", "y2") if key in layer}
             builder.add_layer(layer["type"], name=layer.get("name"), **kwargs)
         else:
             geo = {"geopoint", "polygon", "polyline", "grouping", "size", "color", "sort_by"}
@@ -309,16 +411,16 @@ def _configure_layers(builder: Any, dataset: Dataset, specification: Mapping[str
             if layer.get("type") not in ("geopoint", "geopoint-with-cluster", "geopolygon", "heatmap", "polyline"):
                 raise ValueError(f"wizard/{path}: unsupported geo layer")
             settings = {key: layer[key] for key in attrs if key in layer}
-            settings.update({key: dataset.fields.by_guid(layer[key]) for key in geo if key in layer})
+            settings.update({key: lookup(layer[key]) for key in geo if key in layer})
             for key in ("tooltips", "labels"):
-                settings[key] = [dataset.fields.by_guid(guid) for guid in layer.get(key, [])]
+                settings[key] = [lookup(guid) for guid in layer.get(key, [])]
             builder.add_layer(layer["type"], **settings)
 
 
-def _configure_filters(builder: Any, dataset: Dataset, specification: Mapping[str, Any]) -> None:
+def _configure_filters(builder: Any, lookup, specification: Mapping[str, Any]) -> None:
     for index, raw in enumerate(specification.get("filters", [])):
         item = closed(raw, {"field_guid", "operation", "values"}, f"filters/{index}")
-        field = dataset.fields.by_guid(item["field_guid"])
+        field = lookup(item["field_guid"])
         operation = item["operation"]
         values = item.get("values", [])
         if operation not in {"IN", "EQ", "NE", "GT", "GTE", "LT", "LTE", "BETWEEN", "ISNULL",
@@ -349,13 +451,15 @@ def prepare_wizard_create(client: Any, dataset: Dataset, specification: Mapping[
         registry = OperationRegistry.load(client.INSTALLATION)
     resolved, profile = resolve_wizard_presentation(specification)
     legacy = registry.get("createWizardChart").get("legacy_format")
-    projected = resolved
+    projected = resolved if legacy else _slice_roles(resolved)
+    if legacy and resolved.get("local_fields"):
+        raise ValueError("native_feature_unavailable: local_fields require a verified v3 Wizard contract")
     if legacy and resolved["visualization"] == "treemap":
         projected = {k: v for k, v in resolved.items() if k != "legend"}
     builder = _configure_wizard(client, dataset, projected, profile, name=name, location=location)
     payload = WizardChartConverter.from_domain_create(builder.to_spec()).to_payload()
     visual = payload["data"]["visualization"]
-    fields = {field["guid"]: field for field in dataset.result_schema}
+    fields = {field["guid"]: field for field in (*dataset.result_schema, *resolved.get("local_fields", []))}
     if legacy:
         from datalens_dev_mcp.wizard.legacy import legacy_wizard_payload
 
@@ -363,7 +467,7 @@ def prepare_wizard_create(client: Any, dataset: Dataset, specification: Mapping[
         registry.validate("createWizardChart", wire)
         # Only the historical adapter may dispatch this request.
         return None, wire
-    if not apply_native(specification, registry, visual, fields=fields):
+    if not apply_native(resolved, registry, visual, fields=fields):
         return builder, payload
     # Raw creation accepts a complete, converted v3 document. The synthetic source
     # identity is for decoding only and never enters the request or the receipt.

@@ -1,4 +1,4 @@
-// Округляем только подпись. Расчёты и сортировка используют исходное значение.
+// Округляем только подпись. Расчеты и сортировка используют исходное значение.
 // У доли единица означает 100%, у готового процента она означает 1%.
 function displayNumber(value, options, format, unit = '') {
   if (value == null || value === '' || typeof value === 'boolean') return '—';
@@ -16,7 +16,7 @@ function displayNumber(value, options, format, unit = '') {
     places = labels.percent_precision ?? 0;
   }
 
-  // Небольшая ненулевая стоимость или задержка не должна стать визуальным нулём.
+  // Небольшая ненулевая стоимость или задержка не должна стать визуальным нулем.
   const magnitude = Math.abs(numeric);
   if (magnitude > 0 && Number(magnitude.toFixed(places)) === 0) {
     places = Math.min(15, Math.ceil(-Math.log10(magnitude)) + 1);

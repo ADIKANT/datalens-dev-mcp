@@ -87,7 +87,7 @@ WIZARD_SETTINGS = NATIVE_SETTINGS | frozenset(
         "legend",
         "labels_position",
         "subtotals",
-        "family", "project_root", "presentation", "grid_reason", "measure_colors",
+        "family", "project_root", "presentation", "grid_reason", "measure_colors", "local_fields",
     }
 )
 SUPPORTED_OBJECT_TYPES = frozenset({"dataset", "wizard_chart", "dashboard", "report", *EDITOR_OBJECT_TYPES})
@@ -222,7 +222,7 @@ def validate_drafts(
         from pathlib import Path
 
         from datalens_dev_mcp import __version__
-        from datalens_dev_mcp.api.sdk_adapter import SDK_VERSION, prepare_dashboard_wire
+        from datalens_dev_mcp.api.sdk_adapter import SDK_VERSION, prepare_dashboard_wire, prepare_wizard_wire
 
         if set(destination) != {"workbook_id"} or not isinstance(destination["workbook_id"], str) or not destination["workbook_id"]:
             raise ValueError("wire preparation requires exactly one workbook_id destination")
@@ -232,18 +232,21 @@ def validate_drafts(
         for draft, item in zip(resolved, items, strict=True):
             if item["status"] != "valid":
                 continue
+            wizard = draft.get("object_type") == "wizard_chart"
+            kind = "wizard" if wizard else "dashboard"
+            project = prepare_wizard_wire if wizard else prepare_dashboard_wire
             try:
-                wire = prepare_dashboard_wire(draft, destination, installation=installation or "yacloud", registry=registry)
+                wire = project(draft, destination, installation=installation or "yacloud", registry=registry)
             except (ValueError, TypeError) as exc:
                 item["status"] = "invalid"
-                item["errors"].append(_error("wire_preparation_failed", f"drafts/{item['index']}/dashboard", _compact_error(exc)))
+                item["errors"].append(_error("wire_preparation_failed", f"drafts/{item['index']}/{kind}", _compact_error(exc)))
                 continue
             directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-            descriptor, filename = tempfile.mkstemp(prefix="dashboard-wire-", suffix=".json", dir=directory)
+            descriptor, filename = tempfile.mkstemp(prefix=f"{kind}-wire-", suffix=".json", dir=directory)
             with os.fdopen(descriptor, "wb") as stream:
                 stream.write(wire)
             item["prepared_request"] = {
-                "method": "createDashboard", "artifact_path": filename,
+                "method": "createWizardChart" if wizard else "createDashboard", "artifact_path": filename,
                 "request_sha256": hashlib.sha256(wire).hexdigest(), "request_bytes": len(wire),
                 "runtime_version": __version__, "sdk_version": SDK_VERSION,
                 "prepared_at": datetime.now(UTC).isoformat(), "destination": dict(destination),
@@ -254,6 +257,11 @@ def validate_drafts(
                 "wire_scope": "template_before_per_operation_recovery_marker",
                 "required_fields": ["entry.name", "entry.workbookId", "entry.data.tabs"],
             }
+            if wizard:
+                item["prepared_request"].update(
+                    runtime_added_fields=[], wire_scope="template_from_supplied_fields",
+                    required_fields=["name", "workbookId", "data.sources", "data.visualization"],
+                )
             item["checks"].append("sdk_wire_serialization")
 
     return {
@@ -581,7 +589,7 @@ def _validate_wizard(draft: Mapping[str, Any], *, installation: str = "yacloud",
                 )
             )
     if not errors:
-        from datalens_dev_mcp.wizard.authoring import resolve_wizard_presentation
+        from datalens_dev_mcp.wizard.authoring import resolve_wizard_presentation, validate_unbound_wizard
 
         try:
             compiled, _ = resolve_wizard_presentation(specification)
@@ -609,6 +617,7 @@ def _validate_wizard(draft: Mapping[str, Any], *, installation: str = "yacloud",
                 from datalens_dev_mcp.api.schemas import OperationRegistry
 
                 registry = registry or OperationRegistry.load(installation or "yacloud")
+                validate_unbound_wizard(compiled)
                 if registry.get("createWizardChart").get("legacy_format"):
                     from datalens_dev_mcp.wizard.legacy import validate_legacy_settings
 

@@ -1,6 +1,8 @@
 """Closed Wizard v3 extensions layered on the SDK's projection of verified fields."""
 from __future__ import annotations
 
+import math
+import re
 from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
@@ -10,8 +12,9 @@ from datalens_dev_mcp.api.schemas import OperationRegistry, ProviderValidator, r
 NATIVE_SETTINGS = frozenset({
     "metricComparison", "metric_comparison", "direction", "line_settings", "shapes",
     "bar_overlap", "stack_totals", "labels", "legend_position", "legendPosition",
-    "chartSettings", "gradient", "layers", "filters", "axis_visibility", "formats",
+    "chartSettings", "gradient", "layers", "filters", "axis_visibility", "axis_settings", "formats",
     "palette", "row_count", "description",
+    "indicator_style", "dimension_colors", "point_size_range", "column_styles", "series_titles",
 })
 WIRE_TYPES = {
     "indicator": "metric", "bar_100p": "bar100p", "column_100p": "column100p",
@@ -131,6 +134,13 @@ def _comparison(value: Any, specification: Mapping, fields: Mapping[str, JSON] |
 def _gradient(raw: Any) -> JSON:
     value = closed(raw, {"palette", "minimum", "maximum", "midpoint", "reversed"}, "gradient")
     start, end = value.get("minimum"), value.get("maximum")
+    if type(value.get("reversed", False)) is not bool:
+        raise ValueError("wizard/gradient/reversed: expected a boolean")
+    if not isinstance(value.get("palette", "blue"), str) or not value.get("palette", "blue").strip():
+        raise ValueError("wizard/gradient/palette: expected a palette ID")
+    for number in (start, end, value.get("midpoint")):
+        if number is not None and (type(number) not in (int, float) or not math.isfinite(number)):
+            raise ValueError("wizard/gradient: expected finite numeric thresholds")
     if (start is not None or end is not None) and (
         type(start) not in (int, float) or type(end) not in (int, float) or start >= end
     ):
@@ -181,9 +191,157 @@ def _options(spec: Mapping) -> dict:
             bar = closed(chart["barSettings"], {"overlap"}, "chartSettings/barSettings")
             add("chartSettings.barSettings.overlap", bar.get("overlap"))
     if "gradient" in spec:
-        if spec.get("visualization") != "line" or spec.get("measure_colors") or spec.get("roles", {}).get("colors"):
-            raise ValueError("wizard/gradient: requires a line with no categorical color assignment")
-        add("colors", _gradient(spec["gradient"]))
+        kind = spec.get("visualization")
+        roles = spec.get("roles", {})
+        if kind not in {"line", "column", "bar"} or spec.get("measure_colors") or roles.get("colors"):
+            raise ValueError("wizard/gradient: requires a line, column or bar without categorical colors")
+        colors = _gradient(spec["gradient"])
+        if kind in {"column", "bar"}:
+            measures = roles.get("x" if kind == "bar" else "y", [])
+            if len(measures) != 1 or roles.get("y2"):
+                raise ValueError("wizard/gradient: select a single numeric measure for bar coloring")
+            colors["items"] = [{"datasetId": spec["dataset_id"], "guid": measures[0]}]
+            colors["settings"]["fieldGuid"] = measures[0]
+            colors["settings"]["nullMode"] = "ignore"
+        add("colors", colors)
+    return options
+
+
+def hex_color(value: str) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+        raise ValueError("wizard: expected a six-digit HEX color")
+    return value
+
+
+def _series_titles(spec, visual, fields, options):
+    titles = spec.get("series_titles", {})
+    if "series_titles" not in spec:
+        return {}
+    if (not isinstance(titles, Mapping) or not titles or visual["type"] not in {"bar", "column", "line", "area"}
+            or not all(isinstance(v, str) and v.strip() for v in titles.values())):
+        raise ValueError("wizard/series_titles: expected a measure GUID to display title mapping")
+    axes = ("x",) if visual["type"] == "bar" else ("y", "y2")
+    guids = [guid for axis in axes for guid in spec["roles"].get(axis, [])]
+    if set(titles) - set(guids) or len(set(titles.values())) != len(titles):
+        raise ValueError("wizard/series_titles: expected distinct titles for assigned measures")
+    if fields:
+        for guid in titles:
+            _measure(guid, fields, "series_titles")
+        names = {titles.get(guid, fields[guid]["title"]) for guid in guids}
+        if len(names) != len(guids):
+            raise ValueError("wizard/series_titles: ambiguous series titles")
+        for axis in axes:
+            if axis not in visual:
+                continue
+            projected = deepcopy(visual[axis])
+            for item in projected["items"]:
+                if item.get("guid") in titles:
+                    item["fakeTitle"] = titles[item["guid"]]
+            options[axis] = projected
+    return titles
+
+
+def _style_options(spec, visual, fields, options):
+    titles = _series_titles(spec, visual, fields, options)
+    if "indicator_style" in spec:
+        style = closed(spec["indicator_style"], {"size", "color"}, "indicator_style")
+        if visual["type"] != "metric" or not style:
+            raise ValueError("wizard/indicator_style: expected settings for an indicator")
+        if "color" in style:
+            options["chartSettings.metricFontColor"] = hex_color(style["color"])
+        if "size" in style:
+            options["chartSettings.metricFontSize"] = style["size"]
+    roles = spec.get("roles", {})
+    if visual["type"] == "metric" and fields:
+        ids = roles.get("measures", roles.get("y", []))
+        if len(ids) == 1 and fields[ids[0]].get("data_type") == "markup":
+            options["isMarkup"] = True
+    if "gradient" in spec and visual["type"] in {"bar", "column"}:
+        _measure(options["colors"]["items"][0]["guid"], fields, "gradient")
+    if "dimension_colors" in spec:
+        assigned, keys = spec["dimension_colors"], roles.get("colors", [])
+        if not isinstance(assigned, Mapping) or not assigned or len(keys) != 1 or spec.get("measure_colors"):
+            raise ValueError("wizard/dimension_colors: supply a value map and exactly one color dimension")
+        guid = keys[0]
+        if fields and fields.get(guid, {}).get("type") != "DIMENSION":
+            raise ValueError("wizard/dimension_colors: not a dimension")
+        if not all(isinstance(k, str) and k.strip() for k in assigned):
+            raise ValueError("wizard/dimension_colors: expected nonempty category names")
+        colors = deepcopy(visual.get("colors", {}))
+        colors.setdefault("settings", {}).update(
+            colorMode="palette", coloredByMeasure=False, fieldGuid=guid,
+            mountedColors={key: hex_color(value) for key, value in assigned.items()},
+        )
+        if fields:
+            options["colors"] = colors
+    palette = spec.get("measure_colors")
+    if isinstance(palette, Mapping) and palette:
+        if roles.get("colors") or "gradient" in spec:
+            raise ValueError("wizard/measure_colors: competing color assignments")
+        for guid, color in palette.items():
+            if len(palette) == 1:
+                hex_color(color)
+            _measure(guid, fields, "measure_colors")
+        if fields:
+            # The v3 palette for Measure Names is keyed by displayed values. The SDK
+            # emits field IDs for multiple measures, which silently uses default colors.
+            named = {titles.get(guid, fields[guid]["title"]): color for guid, color in palette.items()}
+            if len(named) != len(palette):
+                raise ValueError("wizard/measure_colors: ambiguous series titles")
+            options["colors"] = {
+                "items": [{"title": "Measure Names", "type": "PSEUDO", "data_type": "string"}],
+                "settings": {"colorMode": "palette", "mountedColors": named},
+            }
+    styles = spec.get("column_styles", {})
+    if not isinstance(styles, Mapping) or not all(isinstance(row, Mapping) for row in styles.values()):
+        raise ValueError("wizard/column_styles: expected a column mapping")
+    hints = {guid: row["hint"] for guid, row in styles.items() if "hint" in row}
+    if fields and hints:
+        columns = deepcopy(visual["columns"])
+        for item in columns["items"]:
+            if item.get("guid") in hints:
+                item["hintSettings"] = {"enabled": True, "text": hints[item["guid"]]}
+        options["columns"] = columns
+
+
+def _axis_options(spec: Mapping) -> dict:
+    """Format scale ticks independently of point labels and unrounded source values."""
+    axes = closed(spec.get("axis_settings", {}), {"x", "y", "y2"}, "axis_settings")
+    options = {}
+    for axis, settings in axes.items():
+        path = f"axis_settings/{axis}"
+        fields = {"title", "precision", "postfix", "limits", "date_format"}
+        style = closed(settings, fields, path)
+        if not style or not spec["roles"].get(axis):
+            raise ValueError(f"wizard/{path}: settings require an assigned axis")
+        prefix = axis + ".settings."
+        for key in ("title", "date_format", "postfix"):
+            if key in style and (not isinstance(style[key], str) or not style[key].strip()):
+                raise ValueError(f"wizard/{path}/{key}: expected nonempty text")
+        if "title" in style:
+            options[prefix + "title"] = "manual"
+            options[prefix + "titleValue"] = style["title"]
+        if "date_format" in style:
+            if set(style) & {"limits", "precision", "postfix"}:
+                raise ValueError(f"wizard/{path}: date labels conflict with numeric settings")
+            options[prefix + "axisFormatMode"] = "manual"
+            options[prefix + "axisLabelDateFormat"] = style["date_format"]
+        if "precision" in style or "postfix" in style:
+            if type(style.get("precision")) is not int or style["precision"] < 0:
+                raise ValueError(f"wizard/{path}/precision: expected a nonnegative integer")
+            numbers = {"format": "number", "showRankDelimiter": True, "precision": style["precision"]}
+            if "postfix" in style:
+                numbers["postfix"] = style["postfix"]
+            options[prefix + "axisFormatMode"] = "manual"
+            options[prefix + "axisLabelFormatting"] = numbers
+        if "limits" in style:
+            pair = style["limits"]
+            if (not isinstance(pair, list) or len(pair) != 2
+                    or any(type(n) not in {int, float} or not -math.inf < n < math.inf for n in pair)
+                    or pair[0] >= pair[1]):
+                raise ValueError(f"wizard/{path}/limits: expected two increasing finite numbers")
+            options[prefix + "scale"] = "manual"
+            options[prefix + "scaleValue"] = [str(n) for n in pair]
     return options
 
 
@@ -192,6 +350,9 @@ def apply_native(specification: Mapping, registry: OperationRegistry, visual: JS
     """Validate a closed patch against the selected visualization, even before fields are loaded."""
     kind = visual["type"]
     options = _options(specification)
+    if not layer:
+        _style_options(specification, visual, fields, options)
+        options.update(_axis_options(specification))
     schema = _branch(registry, kind, layer=layer)
     settings = _path(schema, "shapes.settings", registry)
     if kind in {"line", "area", "area100p"} and "interpolation" in settings.get("properties", {}):
@@ -244,8 +405,6 @@ def validate_native_change(before: JSON, after: JSON, registry: OperationRegistr
     saved = after.get("entry", after).get("data", {})
     current = original.get("visualization") or {}
     target = saved.get("visualization") or {}
-    if current == target or not isinstance(target, dict):
-        return
 
     def at(node: JSON, key: str):
         for token in key.split("."):
@@ -254,13 +413,31 @@ def validate_native_change(before: JSON, after: JSON, registry: OperationRegistr
             node = node.get(token)
         return node
 
+    datasets = at(saved, "sources.datasetsIds")
+    rebound = datasets != at(original, "sources.datasetsIds")
+    if not isinstance(target, dict) or (current == target and not rebound):
+        return
+
     def check(prev: JSON, proposed: JSON, *, layer: bool = False) -> None:
         schema = _branch(registry, proposed.get("type", ""), layer=layer)
+        # A sort can still point at the old dataset after replacing both axes.
+        # Inspect documented sections only. Preserve opaque provider extensions.
+        if isinstance(datasets, list):
+            for section in schema.get("properties", {}):
+                items = at(proposed, section + ".items")
+                if not isinstance(items, list) or (not rebound and items == at(prev, section + ".items")):
+                    continue
+                for index, item in enumerate(items):
+                    source = at(item, "datasetId")
+                    if source and source not in datasets:
+                        raise ValueError(
+                            f"wizard/{section}/items/{index}/datasetId: dataset missing from sources.datasetsIds"
+                        )
         for path in ("chartSettings.legendPosition", "chartSettings.barSettings.overlap",
                      "labels.settings.totals", "metricComparison", "shapes.settings"):
             value = at(proposed, path)
             old = at(prev, path)
-            if value is None or value == old:
+            if value is None or (value == old and not (rebound and path == "metricComparison")):
                 continue
             if path == "shapes.settings":
                 if not isinstance(value, dict):
@@ -296,7 +473,8 @@ def wizard_features(kind: str, registry: OperationRegistry) -> JSON:
     settings = {}
     for field in ("metricComparison", "shapes.settings.lineWidth", "shapes.settings.linecap",
                   "shapes.settings.linejoin", "shapes.settings.interpolation", "labels.settings.totals",
-                  "chartSettings.barSettings.overlap", "chartSettings.legendPosition", "chartSettings.legend"):
+                  "chartSettings.barSettings.overlap", "chartSettings.legendPosition", "chartSettings.legend",
+                  "x.settings.axisLabelFormatting", "y.settings.axisLabelFormatting", "y2.settings.axisLabelFormatting"):
         value = _path(schema, field, registry)
         if value:
             settings[field] = value.get("enum") or sorted(value.get("properties", {})) or value.get("type")

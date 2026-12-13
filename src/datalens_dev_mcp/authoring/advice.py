@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -49,11 +50,11 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
             and draft.get("recipe_id") not in {"selector"}
             and not _mapping(placement.get("hint")).get("text")
         ):
-            add("widget_hint_missing", "placement/hint", "Укажите методику расчёта в подсказке виджета.")
+            add("widget_hint_missing", "placement/hint", "Укажите методику расчета в подсказке виджета.")
         bindings = _mapping(draft.get("bindings"))
         metric = _mapping(bindings.get("metric"))
         if metric.get("aggregation") in ("ratio", "share") and not metric.get("denominator"):
-            add("metric_denominator_missing", "bindings/metric", "Для расчётной доли укажите знаменатель.")
+            add("metric_denominator_missing", "bindings/metric", "Для расчетной доли укажите знаменатель.")
         comparison = _mapping(bindings.get("comparison"))
         if comparison and _mapping(contract.get("comparison")).get("enabled") is not False:
             if not any(comparison.get(k) for k in ("label", "method", "period", "field_guid")):
@@ -95,8 +96,27 @@ def _widget_tabs(item: Mapping) -> list:
     return _array(_mapping(item.get("data")).get("tabs"))
 
 
+def _widget_copy(chart: Mapping, path: str, add, *, hint=None) -> None:
+    """Flag a few high-confidence copy issues, keeping user-provided labels intact."""
+    title = chart.get("title")
+    if isinstance(title, str) and re.search(r"\bна (?:конец|начало)\s*$", title, re.IGNORECASE):
+        add("widget_title_incomplete", path + "/title", "Уточните период в заголовке, например на конец месяца.")
+    if isinstance(hint, str):
+        axes = re.findall(r"\b(?:ос[ьи]|по)\s*[xyху]\b", hint, re.IGNORECASE)
+        reading = re.search(
+            r"\b(?:чем|если|ищите|сравните|выберите|проверьте|означает|указывает|обратите|показывают, где)\b",
+            hint, re.IGNORECASE,
+        )
+        if len(axes) >= 2 and not reading:
+            add("widget_hint_axes_only", path + "/hint",
+                "Объясните, как сравнить точки и какой вывод можно сделать. Подписи осей уже видны.")
+    for key, text in (("title", title), ("hint", hint)):
+        if isinstance(text, str) and re.search(r"[\u0401\u0451]", text):
+            add("widget_copy_spelling", path + "/" + key, 'Пишите букву "е" без точек. Сохраните точные имена полей.')
+
+
 def _missing_hint(path: str, add) -> None:
-    add("widget_hint_missing", path + "/hint", "Добавьте пояснение расчёта в подсказку виджета.")
+    add("widget_hint_missing", path + "/hint", "Добавьте пояснение расчета в подсказку виджета.")
 
 
 def _analysis_warning(path: str, add) -> None:
@@ -149,6 +169,8 @@ def _native_widgets(data: Mapping, previous: Mapping, add) -> None:
                     if chart == old_tabs.get(chart["id"]):
                         continue
                     hint = chart.get("hint")
+                    _widget_copy(chart, f"{kind}/data/{section}/{i}/items/{j}/data/tabs/{k}", add,
+                                 hint=hint if chart.get("enableHint") is not False else None)
                     if not isinstance(hint, str) or not hint.strip() or chart.get("enableHint") is False:
                         _missing_hint(f"{kind}/data/{section}/{i}/items/{j}/data/tabs/{k}", add)
 
@@ -198,6 +220,7 @@ def _draft_widgets(spec: Mapping, registry, add) -> None:
                     policy = chart_presentation(spec, item)["hint"]
                 except (ValueError, TypeError, OSError):
                     continue
+                _widget_copy(item, path, add, hint=item.get("hint", policy.get("text")))
                 if policy.get("enabled") and policy.get("owner") == "widget":
                     hint = item.get("hint", policy.get("text"))
                     if not isinstance(hint, str) or not hint.strip():
@@ -205,5 +228,6 @@ def _draft_widgets(spec: Mapping, registry, add) -> None:
             elif item.get("kind") == "chart_group":
                 for k, chart in enumerate(_array(item.get("charts"))):
                     hint = _mapping(chart).get("hint")
+                    _widget_copy(_mapping(chart), f"{path}/charts/{k}", add, hint=hint)
                     if not isinstance(hint, str) or not hint.strip():
                         _missing_hint(f"{path}/charts/{k}", add)

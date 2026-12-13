@@ -277,7 +277,7 @@ For an explicitly requested insight, add the following item to the previous exam
   "item_id": "trend-summary",
   "at": [0, 16, 36, 6],
   "title": "Динамика за период",
-  "prompt": "Сравни дни с наибольшим и наименьшим объёмом. Отметь пропуски.",
+  "prompt": "Сравни дни с наибольшим и наименьшим объемом. Отметь пропуски.",
   "show_title": true,
   "show_actions": false,
   "sources": [{"item_id": "views", "chart_id": "trend"}]

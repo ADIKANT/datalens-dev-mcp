@@ -184,3 +184,31 @@ def test_formatted_asset_preserves_isolated_renderer_output(name):
         before, after = json.loads(subprocess.check_output(["node", "-e", script], text=True, input=stdin))
         assert before == after
         assert "NaN" not in str(after) and "Infinity" not in str(after)
+
+
+@pytest.mark.parametrize("tag", [
+    """'<a href="' + path + '" target="_blank" rel="noopener">View</a>'""",
+    """`<a rel="noreferrer" href="${path}">View</a>`""",
+])
+def test_link_advice_identifies_unsupported_attribute(tag):
+    from datalens_dev_mcp.editor.analysis import source_advice
+
+    source = "const link = " + tag + ";\nmodule.exports = Editor.generateHtml(link);"
+    found = [item for item in source_advice(source, "tabs/prepare.js") if item["code"] == "js_link_attribute"]
+    assert len(found) == 1 and found[0]["path"] == "tabs/prepare.js/1"
+    assert not source_advice("// " + source, "tabs/prepare.js")
+    assert not source_advice(source.replace(" rel=", " data-rel="), "tabs/prepare.js")
+
+
+@pytest.mark.parametrize(("source", "warn"), [
+    ("const s = '<a href=\"/search?rel=all\">Find</a>'", False),
+    ("const s = '<a href=\"/\">Home</a>'; const note = 'data rel=book'", False),
+    ("const s = '<A REL=\"noopener\" href=\"/\">Home</A>'", True),
+    ("const s = '<a href=\"' + target + '\" rel=\"external\">Go</a>'", True),
+])
+def test_link_attribute_advice_is_specific_to_anchor_markup(source, warn):
+    from datalens_dev_mcp.editor.analysis import source_advice
+
+    code = source + "; module.exports = Editor.generateHtml(s);"
+    warnings = [item for item in source_advice(code, "tabs/prepare.js") if item["code"] == "js_link_attribute"]
+    assert bool(warnings) is warn

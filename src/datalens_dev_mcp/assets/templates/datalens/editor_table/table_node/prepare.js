@@ -3,17 +3,17 @@
  * Meta and Sources are the normal edit boundary. Params selects a registered
  * variant; Prepare always returns native head/rows and never Advanced HTML.
  */
-// @cookbook-locale ru Таблица остаётся нативным table_node: закрепление, ячейки и заголовки описаны в head.
+// @cookbook-locale ru Таблица остается нативным table_node: закрепление, ячейки и заголовки описаны в head.
 // @cookbook-locale en The table stays a native table_node: pinning, cells, and headers are declared in head.
 // @cookbook-locale ru Контракт источника и данных: Sources возвращает строки со стабильными aliases выбранного варианта.
 // @cookbook-locale en Source/data contract: Sources returns rows with the selected variant's stable aliases.
-// @cookbook-locale ru Параметры и config: table_variant выбирает один из четырёх нативных контрактов таблицы.
+// @cookbook-locale ru Параметры и config: table_variant выбирает один из четырех нативных контрактов таблицы.
 // @cookbook-locale en Params/config: table_variant selects one of four native table contracts.
 // @cookbook-locale ru Подготовка и нормализация модели: события metadata/row преобразуются в именованные объекты.
 // @cookbook-locale en Prepare/model normalization: metadata/row events are converted into named objects.
 // @cookbook-locale ru Жизненный цикл рендера: Prepare возвращает head/rows, а table_node выполняет отрисовку.
 // @cookbook-locale en Render lifecycle: Prepare returns head/rows and table_node performs the rendering.
-// @cookbook-locale ru Токены темы: цвета берутся из переменных Gravity для светлой и тёмной темы.
+// @cookbook-locale ru Токены темы: цвета берутся из переменных Gravity для светлой и темной темы.
 // @cookbook-locale en Theme tokens: colors come from Gravity variables for light and dark themes.
 // @cookbook-locale ru Взаимодействия: закрепление, ссылки, подсказки и пагинация остаются нативными возможностями таблицы.
 // @cookbook-locale en Interactions: pinning, links, hints, and pagination remain native table features.

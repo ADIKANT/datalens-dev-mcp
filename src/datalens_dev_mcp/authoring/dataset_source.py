@@ -148,7 +148,7 @@ const normalizeDateInput = (values, selector) => {
   return values;
 };
 """
-    sources += "// Передаём фильтры только после очистки пустых значений.\n"
+    sources += "// Передаем фильтры только после очистки пустых значений.\n"
     sources += "for (const selector of selectorContracts) {\n"
     sources += "  const rawValue = params[selector.param_name];\n"
     sources += (
@@ -580,7 +580,7 @@ def compile_direct_source(binding: Mapping[str, Any]) -> dict[str, Any]:
                    if kind == "ql" else "Подключение connection получает данные из указанного пути API.")
     sources_js = "// " + description + "\n"
     for parameter in normalized_params:
-        sources_js += f"// Параметр {comment_value(parameter)} передаёт выбор дашборда источнику.\n"
+        sources_js += f"// Параметр {comment_value(parameter)} передает выбор дашборда источнику.\n"
     sources_js += "module.exports = {source: " + source + "};\n"
     prelude = "// Ошибка источника и пустая выборка требуют разных состояний виджета.\n"
     prelude += "const loaded = Editor.getLoadedData();\n"
