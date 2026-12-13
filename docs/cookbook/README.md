@@ -55,7 +55,8 @@ Cookbook начинается с общих Tips, затем содержит 34
 - [Фильтры и детализация](cases/filters-and-detail/README.md)
 - [Мониторинг состояния](cases/status-monitoring/README.md)
 
+Справочник хранится в репозитории как статический сайт. Перед публикацией проверьте страницы, иллюстрации, вкладки примеров и контрольные суммы файлов из `manifest.json`.
+
 ```bash
-python3 scripts/build_javascript_cookbook.py --write
 python3 scripts/build_javascript_cookbook.py --check
 ```
