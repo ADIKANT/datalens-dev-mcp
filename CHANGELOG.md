@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.3
+
+- Validate changed Wizard settings against the active v3 chart or layer when previewing and saving. Report allowed label positions before dispatch. Expose supported label placement and selection rules through `dl_capabilities`.
+
 ## 1.8.2
 
 - Keep close current and previous values distinguishable on generated KPI cards and in period chart tooltips. Show small signed changes numerically, including changes below one percent. Preserve the original units, missing values and numeric inputs.

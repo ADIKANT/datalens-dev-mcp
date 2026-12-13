@@ -160,21 +160,30 @@ class ObjectMutationService:
             return caps.registry
         return None
 
-    def _widget_references(self, kind, current, proposed, patch=None):
-        if kind not in {"dashboard", "report"}:
+    def _validate_visual_change(self, kind, current, proposed, patch=None):
+        if kind not in {"dashboard", "report", "wizard_chart"}:
             return
         from datalens_dev_mcp.api.schemas import OperationRegistry
-        from datalens_dev_mcp.dashboard.references import check_widget_references
 
         document = proposed.get("entry", proposed)
         if not isinstance(document, dict) or not isinstance(document.get("data"), dict):
             return
-        previous = current.get("entry", current).get("data")
         capabilities = getattr(self.backend, "capabilities", None)
         config = getattr(self.backend, "config", None)
         registry = capabilities.registry if capabilities else OperationRegistry.load(
             getattr(config, "installation", "yacloud"), getattr(config, "api_version", "3")
         )
+        if kind == "wizard_chart":
+            # Keep v2 on its dedicated converter. The SDK repeats this check on
+            # fresh state and resolves any field types needed for a comparison.
+            if str(registry.metadata.get("api_version", getattr(config, "api_version", "3"))) == "3":
+                from datalens_dev_mcp.wizard.native import validate_native_change
+
+                validate_native_change(current, proposed, registry)
+            return
+        from datalens_dev_mcp.dashboard.references import check_widget_references
+
+        previous = current.get("entry", current).get("data")
         method = "updateDashboard" if kind == "dashboard" else "updateReport"
         normalized = check_widget_references(document["data"], registry, method, previous=previous)
         if normalized and patch is not None:
@@ -233,7 +242,7 @@ class ObjectMutationService:
         from datalens_dev_mcp.api.legacy_documents import validate_legacy_edit
 
         _check_patch_identity(current["object"], proposed)
-        self._widget_references(object_type, current["object"], proposed)
+        self._validate_visual_change(object_type, current["object"], proposed)
         validate_legacy_edit(self.backend, object_type, current["object"], proposed, addressed=dashboard_patch is not None)
         changes = semantic_diff(_recordable(current["object"], object_type), _recordable(proposed, object_type))
         result = {
@@ -476,7 +485,7 @@ class ObjectMutationService:
                     proposed, patch = apply_dashboard_patch(current["object"], change["dashboard_patch"])
                     item["exact_dashboard_tabs"] = True
                 absent_paths = _remove_dashboard_params(proposed, change)
-                self._widget_references(object_type, current["object"], proposed, patch)
+                self._validate_visual_change(object_type, current["object"], proposed, patch)
                 item["warnings"] = advice(proposed if object_type in {"dashboard", "report"} else patch,
                                           current=current["object"], prefix=f"changes/{index}/")
                 from datalens_dev_mcp.api.legacy_documents import validate_legacy_edit
