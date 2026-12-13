@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.4
+
+- Assign line patterns to Wizard measures by GUID. Match them to displayed names and preserve independent colors and formats.
+- Set date spacing and tick orientation on supported axes. Check edited bindings in previews and saves. Discover available settings through `dl_capabilities`.
+
 ## 1.8.3
 
 - Validate changed Wizard settings against the active v3 chart or layer when previewing and saving. Report allowed label positions before dispatch. Expose supported label placement and selection rules through `dl_capabilities`.
