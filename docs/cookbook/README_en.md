@@ -55,7 +55,8 @@ The cookbook starts with shared Tips, then provides 34 standalone recipes and th
 - [Filters and detail](cases/filters-and-detail/README_en.md)
 - [Status monitoring](cases/status-monitoring/README_en.md)
 
+The repository contains a static site. Before publishing, check the pages, previews, case tabs and file checksums listed in `manifest.json`.
+
 ```bash
-python3 scripts/build_javascript_cookbook.py --write
 python3 scripts/build_javascript_cookbook.py --check
 ```
