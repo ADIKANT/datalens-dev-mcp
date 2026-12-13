@@ -103,6 +103,42 @@ Preserve existing technology and manual geometry. For new work, use Wizard by de
 
 Arrange a tab in reading order. Give common selectors, the data horizon, independent KPIs, trends and diagnostic detail their own space. Place a local filter next to its consumers. Remove redundant wrappers, legends and captions. Put detail or a large table on a separate view when it competes with the main question. Keep a single vocabulary across tabs and slide groups. Match chart object names to the established workbook pattern, for example `[События] – Динамика запросов`. A concise visible title omits internal aliases, technical prefixes and navigation instructions.
 
+### Shared color plan
+
+Before choosing colors for a new dashboard, inspect the approved brand and existing bindings. Make one map for the whole requested view, including alternate widget tabs. Reserve the corporate accents for a few important quantities and navigation. Keep good, bad and neutral outcomes separate from identities. Decide which direction is favorable from the metric and its target. A positive expense variance may be adverse. Show the signed value or a label as well as the status color.
+
+Call `dl_authoring_defaults` with `explicit.color_plan` or use version 2 project `defaults.color_plan`. Use real field GUIDs for native measures and dimensions. Resolve the complete, authorized category domain before filtering. Supply a hex value to pin an assignment or JSON null to allocate one. Reuse the returned `values.color_plan` for every related chart. When new keys arrive, keep the resolved map and request colors only for the additions. Preserve manually selected swatches.
+
+```json
+{
+  "color_plan": {
+    "brand": ["#164982", "#8A6931"],
+    "style": "pastel",
+    "measures": {"actual": null, "target": "#71618F"},
+    "dimensions": {
+      "region": {"East": null, "West": null},
+      "category": {"Basic": null, "Plus": null}
+    },
+    "seeds": {"region": "#16888C", "category": "#6368B1"},
+    "signals": {"positive": "#147657", "negative": "#BA3548", "neutral": "#728095"}
+  }
+}
+```
+
+- Choose a tint family for each dictionary. Reuse a value's color across sorts, slices, dates and technologies. A shared label in two dictionaries does not imply a shared identity. Check neighboring widgets together. A reason code, a sales channel and a product should not each start with the same sequence of colors. A measure such as returns has one independent color.
+- Pick `pastel` for broad filled areas, `muted` for dense backgrounds, `balanced` for ordinary comparisons or `vivid` for a small focal set. Brand and manual assignments keep their original tones. Use thin separations or darker outlines for pale fills. Pair light fills with dark text. For many series, emphasize the selected few, mute context, offer a legend toggle or split the view. A single ranked metric seldom needs a color per bar. Use a monotone scale for magnitude and a diverging scale only around a meaningful center.
+- In Wizard, bind `roles.colors` to one category field for `dimension_colors`. For series by measure leave this role empty and supply all measure GUIDs in the shared map. Check the resulting `mountedColors`, title aliases and actual rendered marks. Native gradients, chart-specific colors and explicit legend placement take precedence.
+- In `period_series` set `presentation.color_plan.series_dimension` to the key for a category series. Names must match the source values. For measure series pass the measure GUID as `item.guid` or use a matching name. Explicit `item.color` wins. In custom JavaScript project just the chart's required assignments into the draft. Look up by stable key before sorting, never by row position. Resolve favorable direction and use the signals map for custom deviations. Preserve exact metric and threshold logic.
+- Inspect light and dark themes, unfiltered and single-value selections, small displays and adjacent widgets. Act on `color_role_collision`, `color_domain_dense` and `color_contrast_review` as advice. Verify distinction without color alone using text, line style, shape or ordering. Do not silently overwrite a brand choice to remove an advisory.
+
+A color plan supplies separate KPI signals for favorable, adverse and neutral changes. Set the metric direction first. Review both identical colors and near-duplicates across roles. Keep pinned values until an edit is explicitly in scope.
+
+### Reading order and compact figures
+
+Keep the dashboard purpose and one working description link beside the load panel. Use the dashboard's own annotation. Where supported, open the exact entry with `?_opened_info=1` and verify the result. The native-ID `dashboard_patch` can include `description` alongside `tabs`. Put detail about sources and exceptions in that description or a relevant hint. Keep technology badges, repeated navigation links and generic instruction strips out of the chart body.
+
+Place legends to the right of mode controls when space allows. Wrap above the plot at narrow widths. Keep the heat scale, its unit and direction together. Fit the share in its segment if the text is legible, with an outside fallback for narrow segments. In a profit bridge place the percentage and its denominator immediately above the profit figure. State the cause and the denominator in a share title. Keep one consistent decimal precision per comparison, for example one decimal for amounts in millions. Use compact Russian axis units such as "тыс" and "млн". Preserve small nonzero values, raw precision and exact values on hover.
+
 ### Widget copy and calendars
 
 - Read the final text in place, including titles, number formats, filter names, tooltips, legends, empty states and method notes. In Russian use е without dots, plain double quotes and sentence case. Remove filler, rhetorical questions, canned openings, vague praise, semicolons and long dashes. Preserve exact source identifiers, code, named entities, quoted material and approved wording. Spell out the reporting period where it changes the meaning. "Штат на конец месяца" identifies a snapshot. "Принято за месяц" counts events.

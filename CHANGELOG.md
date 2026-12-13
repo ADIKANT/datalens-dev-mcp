@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.6
+
+- Share brand accents, distinct category families, measures and status colors across Wizard and Editor. Keep pinned colors and flag collisions. Choose contrasting labels for stacked bars.
+- Edit a dashboard description alongside addressed tab changes. Position native series legends above the plot by default.
+- Distinguish local request timeouts, whole-read deadlines and HTTP 504 on chart reads. Keep available correlation IDs and prevent duplicate execution after a timeout.
+- Preserve the native updateOnChange key in all five localized selector examples.
+
 ## 1.8.5
 
 - Flag a widget hint that repeats its title or only describes both axes. Keep these suggestions local to the edited view and preserve supplied wording.

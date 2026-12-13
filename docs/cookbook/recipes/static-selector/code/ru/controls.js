@@ -12,7 +12,7 @@ module.exports = {
       label: "Статус",
       labelPlacement: 'left',
       width: '94%',
-      updateOnИзменение: true,
+      updateOnChange: true,
       multiselect: false,
       searchable: false,
       content: [{"title": "Все", "value": "all"}, {"title": "Открыт", "value": "open"}, {"title": "Готово", "value": "done"}],

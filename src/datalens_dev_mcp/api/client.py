@@ -19,6 +19,18 @@ from datalens_dev_mcp.api.schemas import OperationRegistry, resolve
 from datalens_dev_mcp.config import DataLensConfig
 
 
+def _timeout(exc: BaseException) -> bool:
+    return isinstance(exc, TimeoutError) or (isinstance(exc, error.URLError) and isinstance(exc.reason, TimeoutError))
+
+
+def _chart_timeout(*, response_received: bool = False, **diagnostics: Any) -> DataLensApiError:
+    return DataLensApiError(
+        "getChartData exceeded the client request timeout", method="getChartData",
+        remote_code="chart_request_timeout", response_received=response_received,
+        stage="response_read" if response_received else "transport", **diagnostics,
+    )
+
+
 class Transport(Protocol):
     def call(self, method: str, payload: dict[str, Any], headers: Mapping[str, str]) -> dict | list | None: ...
 
@@ -189,6 +201,9 @@ class HttpJsonTransport:
                                            http_status=http_status,
                                            stage="response_read" if response_received else "transport",
                                            **diagnostics) from exc
+            if method == "getChartData" and _timeout(exc):
+                raise _chart_timeout(response_received=bool(response_received), http_status=http_status,
+                                     **diagnostics) from exc
             raise
         try:
             result = None if not raw.strip() and method in {"deleteDataset", "deleteConnection", "updateConnection"} else json.loads(raw)
@@ -305,10 +320,16 @@ class DataLensApiClient:
                         self.config = replace(self.config, iam_token=token, credential_source="refreshed")
                     auth_refreshed = True
                     continue
+                # A gateway timeout may leave the original chart computation running.
+                # Keep its request ID and HTTP status rather than starting it again.
+                if method == "getChartData" and exc.http_status == 504:
+                    raise
                 if exc.dispatch_state == "not_dispatched" or exc.http_status not in {429, 500, 502, 503, 504}:
                     raise
                 failure = exc
             except (TimeoutError, ConnectionError, error.URLError) as exc:
+                if method == "getChartData" and _timeout(exc):
+                    raise _chart_timeout() from exc
                 failure = DataLensApiError(f"{method} failed before an HTTP response", method=method,
                                            response_received=False, stage="transport")
                 failure.__cause__ = exc

@@ -3399,9 +3399,9 @@
               "sha256": "876a91f0d208e997aa7f90a5ab3c9a5a00a88477ffd2ea9a2202f98ac16dccfa"
             },
             {
-              "bytes": 7237,
+              "bytes": 7225,
               "path": "recipes/search-selector/code/ru/controls.js",
-              "sha256": "7148a75d9c40c64b2bbfbbae0025a3998ce10fa25fccde222123e3522b8a29d8"
+              "sha256": "369fa752fe769cc95a5347c50ce05c0ebeab0c31e735e368f33c916759589f47"
             },
             {
               "bytes": 509,
@@ -3495,9 +3495,9 @@
               "sha256": "876a91f0d208e997aa7f90a5ab3c9a5a00a88477ffd2ea9a2202f98ac16dccfa"
             },
             {
-              "bytes": 7072,
+              "bytes": 7060,
               "path": "recipes/date-range-selector/code/ru/controls.js",
-              "sha256": "cf7690f2715af19b1c3945bac2bf22643e6193bdf9623de31220cf41a2ae9f14"
+              "sha256": "52094a1f702794b349dc308d351ce308e681e81179de5ed08f4f028eaf91872e"
             },
             {
               "bytes": 497,
@@ -3591,9 +3591,9 @@
               "sha256": "876a91f0d208e997aa7f90a5ab3c9a5a00a88477ffd2ea9a2202f98ac16dccfa"
             },
             {
-              "bytes": 7227,
+              "bytes": 7215,
               "path": "recipes/static-selector/code/ru/controls.js",
-              "sha256": "3c2204acaafed466834f9626a42f6087fab7aaaa9cbfd1d9e075202a9b4f6a40"
+              "sha256": "48e5d8958007abae115fd077a8fab54edb4346cc4c7daa0612f9b2498161f800"
             },
             {
               "bytes": 513,
@@ -3687,9 +3687,9 @@
               "sha256": "4f0a228ea19d0e662cedc0c96f70c12db4bbe1707f5a19966139f75abc76a8bd"
             },
             {
-              "bytes": 8362,
+              "bytes": 8350,
               "path": "recipes/dynamic-selector/code/ru/controls.js",
-              "sha256": "67836298b2cca8ed7bbda922151d8cf12fed29ce29c3be12c6b3742f8c27884c"
+              "sha256": "6209b64972ca92eb6ae10f3a9030d2fa167260218bc30e6cf1f59d7ce531200e"
             },
             {
               "bytes": 1272,
@@ -3786,9 +3786,9 @@
               "sha256": "4f0a228ea19d0e662cedc0c96f70c12db4bbe1707f5a19966139f75abc76a8bd"
             },
             {
-              "bytes": 8774,
+              "bytes": 8738,
               "path": "recipes/selector-group/code/ru/controls.js",
-              "sha256": "00cebe0ffd40f1efd2e2019417d8c0e4225fda7cded2bc68dd885b0914e6c8f7"
+              "sha256": "efffff31dce3dbe8e44843c4b1016840fc94571c988891d4b0b8a6598b4c7803"
             },
             {
               "bytes": 1264,
