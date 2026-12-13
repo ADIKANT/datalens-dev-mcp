@@ -14,7 +14,7 @@ NATIVE_SETTINGS = frozenset({
     "bar_overlap", "stack_totals", "labels", "legend_position", "legendPosition",
     "chartSettings", "gradient", "layers", "filters", "axis_visibility", "axis_settings", "formats",
     "palette", "row_count", "description",
-    "indicator_style", "dimension_colors", "point_size_range", "column_styles", "series_titles",
+    "indicator_style", "dimension_colors", "point_size_range", "column_styles", "series_titles", "measure_dashes",
 })
 WIRE_TYPES = {
     "indicator": "metric", "bar_100p": "bar100p", "column_100p": "column100p",
@@ -24,6 +24,47 @@ WIRE_TYPES = {
 DIRECTIONS = {"higher_is_better", "lower_is_better", "neutral"}
 FORMATS = {"format", "precision", "unit", "prefix", "postfix", "show_rank_delimiter"}
 JSON = dict[str, Any]
+# Named styles from the DataLens UI LineShapeType. The API schema only says "string".
+_LINE_STYLES = frozenset({
+    "Solid", "Dash", "Dot", "DashDot", "ShortDash", "ShortDot", "ShortDashDot",
+    "ShortDashDotDot", "LongDash", "LongDashDot", "LongDashDotDot", "auto",
+})
+
+
+def _check_dashes(styles: Mapping, previous: Mapping | None = None, *, path="shapes.settings.mountedShapes") -> None:
+    if not isinstance(styles, Mapping):
+        raise TypeError(f"wizard/{path}: expected a map of series to line styles")
+    for name, line in styles.items():
+        if isinstance(previous, Mapping) and name in previous and line == previous[name]:
+            continue
+        if not isinstance(name, str) or not name.strip() or not isinstance(line, str) or line not in _LINE_STYLES:
+            raise ValueError(f"wizard/{path}: named series require a supported style ({', '.join(sorted(_LINE_STYLES))})")
+
+
+def _measure_dashes(spec: Mapping, fields: Mapping | None, settings: JSON) -> dict:
+    if "measure_dashes" not in spec:
+        return {}
+    if "mountedShapes" not in settings.get("properties", {}):
+        raise ValueError("native_feature_unavailable: wizard/measure_dashes needs shapes.settings.mountedShapes")
+    roles = spec.get("roles", {})
+    if roles.get("shapes") or roles.get("colors") or "gradient" in spec:
+        raise ValueError("wizard/measure_dashes: a split dimension or gradient conflicts with Measure Names")
+    styles = spec["measure_dashes"]
+    _check_dashes(styles, path="measure_dashes")
+    measures = [guid for axis in ("y", "y2") for guid in roles.get(axis, ())]
+    if len(styles) < 2 or len(styles) != len(measures) or set(styles) != set(measures):
+        raise ValueError("wizard/measure_dashes: assign each of two or more distinct y/y2 measures once")
+    if fields is None:
+        return {}
+    titles = spec.get("series_titles", {})
+    named = {}
+    for guid, line in styles.items():
+        _measure(guid, fields, "measure_dashes")
+        title = titles.get(guid, fields[guid]["title"])
+        if not isinstance(title, str) or not title.strip() or title in named:
+            raise ValueError("wizard/measure_dashes: distinct displayed measure names required")
+        named[title] = line
+    return named
 
 
 def closed(value: Any, fields: set[str], path: str) -> JSON:
@@ -57,7 +98,7 @@ def _check(schema: JSON, path: str, value: Any, registry: OperationRegistry) -> 
     target = _path(schema, path, registry)
     if not target:
         raise ValueError(f"native_feature_unavailable: wizard/{path} is not in this visualization contract")
-    if isinstance(value, dict):
+    if isinstance(value, dict) and not path.endswith(".settings.axisModeMap"):
         closed(value, set(target.get("properties", {})), path)
     validator = ProviderValidator({"components": {"schemas": registry.schemas}, "allOf": [target]})
     error = next(validator.iter_errors(value), None)
@@ -344,13 +385,13 @@ def _style_options(spec, visual, fields, options):
         options["columns"] = columns
 
 
-def _axis_options(spec: Mapping) -> dict:
+def _axis_options(spec: Mapping, visual: JSON, dataset_fields: Mapping | None) -> dict:
     """Format scale ticks independently of point labels and unrounded source values."""
     axes = closed(spec.get("axis_settings", {}), {"x", "y", "y2"}, "axis_settings")
     options = {}
     for axis, settings in axes.items():
         path = f"axis_settings/{axis}"
-        fields = {"title", "precision", "postfix", "limits", "date_format"}
+        fields = {"title", "precision", "postfix", "limits", "date_format", "labels_view", "mode"}
         style = closed(settings, fields, path)
         if not style or not spec["roles"].get(axis):
             raise ValueError(f"wizard/{path}: settings require an assigned axis")
@@ -358,6 +399,25 @@ def _axis_options(spec: Mapping) -> dict:
         for key in ("title", "date_format", "postfix"):
             if key in style and (not isinstance(style[key], str) or not style[key].strip()):
                 raise ValueError(f"wizard/{path}/{key}: expected nonempty text")
+        if "mode" in style:
+            guids = spec["roles"][axis]
+            if len(guids) != 1 or ("limits" in style and style["mode"] == "discrete"):
+                raise ValueError(f"wizard/{path}/mode: use one assigned field and continuous numeric limits")
+            guid = guids[0]
+            options[prefix + "axisModeMap"] = {guid: style["mode"]}
+            if "date_format" in style and dataset_fields:
+                data_type = dataset_fields.get(guid, {}).get("data_type", "")
+                if str(data_type).lower() not in {"date", "datetime", "genericdatetime"}:
+                    raise ValueError(f"wizard/{path}/date_format: expected a date or datetime field")
+                if style["mode"] == "discrete":
+                    # Discrete ticks use the field format. Continuous ticks use the scale.
+                    items = deepcopy(visual[axis]["items"])
+                    if len(items) != 1 or items[0].get("guid") != guid:
+                        raise ValueError(f"wizard/{path}/mode: axis field mismatch")
+                    items[0]["format"] = style["date_format"]
+                    options[axis + ".items"] = items
+        if "labels_view" in style:
+            options[prefix + "labelsView"] = style["labels_view"]
         if "title" in style:
             options[prefix + "title"] = "manual"
             options[prefix + "titleValue"] = style["title"]
@@ -392,7 +452,7 @@ def apply_native(specification: Mapping, registry: OperationRegistry, visual: JS
     options = _options(specification)
     if not layer:
         _style_options(specification, visual, fields, options)
-        options.update(_axis_options(specification))
+        options.update(_axis_options(specification, visual, fields))
         _point_labels(visual, options)
     schema = _branch(registry, kind, layer=layer)
     settings = _path(schema, "shapes.settings", registry)
@@ -400,11 +460,17 @@ def apply_native(specification: Mapping, registry: OperationRegistry, visual: JS
         options.setdefault("shapes.settings", {})
         if isinstance(options["shapes.settings"], Mapping):
             options["shapes.settings"].setdefault("interpolation", "linear")
+    mounted = _measure_dashes(specification, fields, settings)
+    if mounted:
+        options["shapes.items"] = [{"title": "Measure Names", "type": "PSEUDO", "data_type": "string"}]
+        options.setdefault("shapes.settings", {})
     for path, value in options.items():
         if path == "metricComparison":
             value = _comparison(value, specification, fields)
         if path == "shapes.settings":
             value = closed(value, {"lineWidth", "linecap", "linejoin", "interpolation"}, path)
+            if mounted:
+                value["mountedShapes"] = mounted
             unsupported = set(value) - set(settings.get("properties", {}))
             if unsupported:
                 raise ValueError(f"native_feature_unavailable: wizard/{path}/{min(unsupported)}")
@@ -437,6 +503,31 @@ def apply_native(specification: Mapping, registry: OperationRegistry, visual: JS
             layer_spec = {**item, "roles": {"y": [item["y"]]} if "y" in item else {}}
             changed |= apply_native(layer_spec, registry, target, fields=fields, layer=True)
     return changed
+
+
+def _check_mode_update(
+    axis: str, previous: Mapping, proposed: Mapping, schema: JSON, registry: OperationRegistry,
+) -> None:
+    """Validate new field bindings while retaining untouched provider extensions."""
+    current = proposed.get(axis)
+    settings = current.get("settings") if isinstance(current, Mapping) else None
+    if not isinstance(settings, Mapping) or "axisModeMap" not in settings:
+        return
+    path = axis + ".settings.axisModeMap"
+    old = previous.get(axis) if previous.get("type") == proposed.get("type") else None
+    before = old.get("settings") if isinstance(old, Mapping) else None
+    modes = settings["axisModeMap"]
+    prior = before.get("axisModeMap", object()) if isinstance(before, Mapping) else object()
+    if modes == prior:
+        return
+    if not isinstance(modes, Mapping):
+        raise TypeError(f"wizard/{path}: expected an axis field map")
+    known = prior if isinstance(prior, Mapping) else {}
+    changed = {k: v for k, v in modes.items() if k not in known or known[k] != v}
+    assigned = {item.get("guid") for item in (current.get("items") or []) if isinstance(item, Mapping)}
+    if changed.keys() - assigned:
+        raise ValueError(f"wizard/{path}: select a field assigned to the axis")
+    _check(schema, path, changed, registry)
 
 
 def validate_native_change(before: JSON, after: JSON, registry: OperationRegistry, *,
@@ -474,15 +565,19 @@ def validate_native_change(before: JSON, after: JSON, registry: OperationRegistr
                         raise ValueError(
                             f"wizard/{section}/items/{index}/datasetId: dataset missing from sources.datasetsIds"
                         )
-        # The SDK omits an automatic position. A literal on the wire, even
-        # null, must be valid for this chart or layer. Keep untouched extensions.
-        labels = at(proposed, "labels.settings")
-        previous = at(prev, "labels.settings")
-        if isinstance(labels, Mapping) and "labelsPosition" in labels and (
-            proposed.get("type") != prev.get("type") or not isinstance(previous, Mapping)
-            or "labelsPosition" not in previous or previous["labelsPosition"] != labels["labelsPosition"]
-        ):
-            _check(schema, "labels.settings.labelsPosition", labels["labelsPosition"], registry)
+        # Validate explicit values (including null) only when newly assigned.
+        # An untouched extension can survive edits to a neighboring setting.
+        for path in ("labels.settings.labelsPosition", "x.settings.labelsView",
+                     "y.settings.labelsView", "y2.settings.labelsView"):
+            parent, key = path.rsplit(".", 1)
+            settings, previous = at(proposed, parent), at(prev, parent)
+            if isinstance(settings, Mapping) and key in settings and (
+                proposed.get("type") != prev.get("type") or not isinstance(previous, Mapping)
+                or key not in previous or previous[key] != settings[key]
+            ):
+                _check(schema, path, settings[key], registry)
+        for axis in ("x", "y", "y2"):
+            _check_mode_update(axis, prev, proposed, schema, registry)
         selection = ("labels.settings.labelsDisplayMode", "labels.settings.labelsSelectionRules")
         if any(at(proposed, key) != at(prev, key) for key in selection):
             _label_selection(at(proposed, "labels.settings") or {})
@@ -495,7 +590,10 @@ def validate_native_change(before: JSON, after: JSON, registry: OperationRegistr
             if path == "shapes.settings":
                 if not isinstance(value, dict):
                     raise ValueError("wizard/shapes.settings: expected an object")
-                changes = {k: v for k, v in value.items() if (old or {}).get(k) != v}
+                prior = old if isinstance(old, Mapping) else {}
+                changes = {k: v for k, v in value.items() if k not in prior or prior[k] != v}
+                if "mountedShapes" in changes:
+                    _check_dashes(changes["mountedShapes"], prior.get("mountedShapes"))
                 if "commonLineSettings" in changes:
                     raise ValueError("wizard/shapes.settings: edit the current fields instead of commonLineSettings")
                 value = changes
@@ -525,14 +623,21 @@ def wizard_features(kind: str, registry: OperationRegistry) -> JSON:
         return {"type": kind, "status": "not_in_schema"}
     settings = {}
     for field in ("metricComparison", "shapes.settings.lineWidth", "shapes.settings.linecap",
-                  "shapes.settings.linejoin", "shapes.settings.interpolation", "labels.settings.totals",
+                  "shapes.settings.linejoin", "shapes.settings.interpolation", "shapes.settings.mountedShapes",
+                  "x.settings.axisModeMap", "y.settings.axisModeMap", "y2.settings.axisModeMap",
+                  "x.settings.labelsView", "y.settings.labelsView", "y2.settings.labelsView", "labels.settings.totals",
                   "labels.settings.labelsPosition", "labels.settings.overlap",
                   "labels.settings.labelsDisplayMode", "labels.settings.labelsSelectionRules",
                   "chartSettings.barSettings.overlap", "chartSettings.legendPosition", "chartSettings.legend",
                   "x.settings.axisLabelFormatting", "y.settings.axisLabelFormatting", "y2.settings.axisLabelFormatting"):
         value = _path(schema, field, registry)
         if value:
+            mapping = value.get("additionalProperties")
             settings[field] = (value.get("enum") or value.get("items", {}).get("enum")
+                               or (mapping.get("enum") if isinstance(mapping, Mapping) else None)
                                or sorted(value.get("properties", {})) or value.get("type"))
-    return {"type": wire_type, "status": "schema_available", "settings": settings,
-            "sections": sorted(schema.get("properties", {}))}
+    result = {"type": wire_type, "status": "schema_available", "settings": settings,
+              "sections": sorted(schema.get("properties", {}))}
+    if "shapes.settings.mountedShapes" in settings:
+        result["measure_dashes"] = sorted(_LINE_STYLES)
+    return result
