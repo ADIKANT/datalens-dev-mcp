@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.2
+
+- Keep close current and previous values distinguishable on generated KPI cards and in period chart tooltips. Show small signed changes numerically, including changes below one percent. Preserve the original units, missing values and numeric inputs.
+
 ## 1.8.1
 
 - Use Measure Values for shared labels on new multi-measure Wizard charts. Preserve individual axis formats and explicit custom bindings.

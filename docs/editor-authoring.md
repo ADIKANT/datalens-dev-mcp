@@ -11,7 +11,7 @@ Start in the exact dashboard project. Keep any existing technology and style out
 
 | Recipe | Principal checks |
 |---|---|
-| `kpi_sparkline` | Identical measure and cutoff for the aggregate and trend. Missing observations, prior baseline and one point |
+| `kpi_sparkline` | Use the same measure and cutoff for the aggregate and trend. Check close values, small changes, missing observations, a zero baseline and a single point |
 | `time_comparison` | Comparable intervals, progress through the current period and available history |
 | `categorical_bar` | Long names, label space, zero baseline, one meaningful legend at most |
 | `comparison_matrix` | Actual header levels, versions as strings, stable classifications, distinct missing and error states |
@@ -20,7 +20,7 @@ Start in the exact dashboard project. Keep any existing technology and style out
 | `native_detail_table` | GUIDs, useful columns, labels, pagination and export |
 | `selector` | Left title, clearing and independent parameter consumers |
 | `heatmap` | Full hour domain, real zero and absent observations |
-| `period_series` | First and last dates, nearby lines, gaps, signed stacks, previous-only series and interval tooltips |
+| `period_series` | First and last dates, nearby lines, gaps, signed stacks, previous-only series, close comparisons and interval tooltips |
 
 These rules apply to both editions. Local compilation does not grant access. When Enterprise has different tab or visualization contracts, verify the installed shape first. Do not drop an option or replace a chart type just to pass validation.
 

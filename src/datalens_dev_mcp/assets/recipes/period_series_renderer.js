@@ -862,6 +862,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           const border = 'var(--g-color-line-generic,#EAECF0)';
 
           // @include displayNumber
+          // @include comparisonFormat
 
           // Всплывающая подсказка работает отдельно от функции отрисовки.
           function escapeHtml(value) {
@@ -921,17 +922,14 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             const color = effect > 0 ? 'var(--g-color-text-positive,#0B8043)' :
               effect < 0 ? 'var(--g-color-text-danger,#B3261E)' : muted;
             const relative = previous === 0 ? null : delta * 100 / Math.abs(previous);
-            const text = (relative > 0 ? '+' : '') + displayNumber(relative, presentation,
-              'percent');
+            const text = displayChange(relative, presentation);
             const label = en ? 'Change' : 'Изменение';
             return `<div style="margin-top:3px;font-size:11px;color:${color}">` +
               `${label} · ${escapeHtml(text)}</div>`;
           }
 
-          // Единицы и точность в подсказке совпадают с подписями графика.
-          function cell(label, value, item) {
-            const format = item.format || data.primaryFormat || 'integer';
-            const text = displayNumber(value, presentation, format, item.unit || '');
+          // Подпись периода и число остаются в одной ячейке.
+          function cell(label, text) {
             const caption = label ?
               `<div style="font-size:10px;color:${hint}">${label}</div>` : '';
             const escaped = escapeHtml(text);
@@ -955,13 +953,16 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               return '';
             const layout = 'margin-top:4px;display:grid;gap:12px;grid-template-columns:' +
               (compare ? '1fr 1fr' : '1fr');
+            const format = item.format || data.primaryFormat || 'integer';
+            const [now, prior] = comparisonValues(current, previous, presentation,
+              format, item.unit || '');
             const currentLabel = compare ? (en ? 'Current' : 'Текущий') : '';
             const previousLabel = en ? 'Previous' : 'Предыдущий';
             const tone = /^#[a-f0-9]{6}$/i.test(item.color) ? item.color : muted;
             return `<div style="padding-top:8px;margin-top:8px;border-top:1px solid ${border}">` +
               `<span style="color:${tone}">● </span>${escapeHtml(item.name)}` +
-              `<div style="${layout}">` + cell(currentLabel, current, item) +
-              (compare ? cell(previousLabel, previous, item) : '') +
+              `<div style="${layout}">` + cell(currentLabel, now) +
+              (compare ? cell(previousLabel, prior) : '') +
               '</div>' + change(current, previous, item) + '</div>';
           }
 

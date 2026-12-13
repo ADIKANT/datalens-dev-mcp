@@ -16,6 +16,7 @@ from pathlib import Path
 
 REQUIRED_RUNTIME = ("server.py", "api/sdk_adapter.py", "assets/recipes/registry.json",
                     "assets/recipes/temporal_prepare.js", "assets/recipes/number_format.js",
+                    "assets/recipes/comparison_format.js",
                     "assets/recipes/raw_data.js", "assets/recipes/data_status.js", "schemas/capability-coverage.json",
                     "schemas/supported-operations.json", "schemas/enterprise-schemas.json",
                     "schemas/yacloud-schemas.json", "schemas/yacloud-v2.json", "schemas/enterprise-v2.json",

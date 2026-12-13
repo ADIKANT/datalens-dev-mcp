@@ -80,3 +80,35 @@ def test_profile_reference_and_explicit_priority(tmp_path):
     assert contract()['direction'] == 'higher_is_better'
     assert contract(reference={'kpi': {'direction': 'lower_is_better'}})['direction'] == 'higher_is_better'
     assert contract(reference={'kpi': {'direction': 'lower_is_better'}}, presentation={'kpi': {'direction': 'neutral'}})['direction'] == 'neutral'
+
+
+@pytest.mark.parametrize(
+    "current,previous,kind,scale,now,prior,change",
+    [
+        (8.137, 8.132, "absolute", None, "8.137", "8.132", "+0.0050 ms"),
+        (37.499, 37.501, "percentage_points", "percent", "37.499%", "37.501%", "-0.002 pp"),
+        (0.998, 1.0, "relative", "fraction", "99.8%", "100.0%", "-0.2%"),
+        (0.002, 0.001, "percentage_points", "fraction", "0.2%", "0.1%", "+0.1 pp"),
+        (100.1, 100, "relative", None, "100.1", "100.0", "+0.1%"),
+        (100.8, 100, "relative", None, "100.8", "100.0", "+0.8%"),
+        (99.2, 100, "relative", None, "99.2", "100.0", "-0.8%"),
+    ],
+)
+def test_close_values_and_signed_changes_survive_rounding(current, previous, kind, scale, now, prior, change):
+    options = {"value_scale": scale} if scale else {}
+    out = render(current, previous, delta_kind=kind, **options)
+    for section in ("body", "tooltip"):
+        visible = out[section].split("Raw value")[0]
+        assert now in visible
+        assert prior in visible
+        assert change in visible
+        assert "+&lt;" not in visible
+
+
+def test_precision_changes_only_for_a_visible_comparison():
+    for enabled, previous in ((False, .009), (True, .005), (True, None)):
+        out = render(.005, previous, value_scale="fraction", comparison_enabled=enabled)
+        assert "&lt;1%" in out["body"]
+    out = render(20.02, 20.02, delta_kind="absolute")
+    assert "20.0" in out["body"] and "20.02" not in out["body"]
+    assert "0.0 ms" in out["tooltip"]

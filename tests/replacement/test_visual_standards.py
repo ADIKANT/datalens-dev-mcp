@@ -49,6 +49,49 @@ def test_prior_only_series_stays_visible_and_suppressed_zero_is_not_a_gap():
     assert "Prior" not in output["html"] and "Текущий" not in output["tooltip"]
 
 
+@pytest.mark.parametrize(
+    "current,previous,style,unit,left,right,delta",
+    [
+        (15.06, 15, "decimal1", "kg", "15,06 kg", "15,00 kg", "+0,4%"),
+        (99.8, 100, "percent", "", "99,8%", "100,0%", "-0,2%"),
+        (0.751, 0.75, "fraction", "", "75,1%", "75,0%", "+0,13%"),
+        (0.002, 0.001, "fraction", "", "0,2%", "0,1%", "+100%"),
+        (25, 0, "integer", "", "25", "0", "—"),
+    ],
+)
+def test_series_tooltip_disambiguates_only_visible_pairs(current, previous, style, unit, left, right, delta):
+    contract = list_recipes()["period_series"]["visual_contract"]
+    contract["comparison"]["enabled"] = True
+    contract["tooltip"]["comparison"].update(values=True, relative_delta=True)
+    item = {"type": "line", "name": "Example", "format": style, "unit": unit,
+            "values": [current], "comparisonValues": [previous]}
+    data = {"categories": ["2025-02-01"], "series": [item]}
+    tip = _run_renderer("period_series_renderer.js", data, contract, target_id="combo-bucket-0")["tooltip"]
+    assert f">{left}<" in tip and f">{right}<" in tip
+    assert f"Изменение · {delta}" in tip
+    assert "+&lt;" not in tip
+    contract["tooltip"]["comparison"]["values"] = False
+    hidden = _run_renderer("period_series_renderer.js", data, contract, target_id="combo-bucket-0")["tooltip"]
+    assert "Предыдущий" not in hidden and "Изменение ·" not in hidden
+
+
+def test_kpi_uses_same_close_pair_on_card_and_tooltip_without_raw_diagnostics():
+    contract = list_recipes()["kpi_sparkline"]["visual_contract"]
+    contract["kpi"].update(value_scale="fraction", delta_kind="relative", direction="higher_is_better")
+    contract["labels"].update(unit="%", percent_precision=0)
+    data = {"value": .854, "previous": .853, "points": [{"value": .854}, {"value": None}]}
+    output = _run_renderer("kpi_sparkline_renderer.js", data, contract, target_id="kpi-value")
+    for part in ("html", "tooltip"):
+        assert all(text in output[part] for text in ("85,4%", "85,3%", "+0,12%"))
+        assert "0.854" not in output[part] and "Без округления" not in output[part]
+    tip = _run_renderer("kpi_sparkline_renderer.js", data, contract, target_id="sparkline-point-0")
+    assert "85,4%" in tip["tooltip"]
+    contract["labels"]["percent_precision"] = 4
+    detailed = _run_renderer("kpi_sparkline_renderer.js", data, contract, target_id="kpi-value")
+    for part in ("html", "tooltip"):
+        assert all(text in detailed[part] for text in ("85,4000%", "85,3000%", "+0,1172%"))
+
+
 def test_russian_kpi_without_double_scaling_and_diagnostics():
     contract = list_recipes()["kpi_sparkline"]["visual_contract"]
     contract["kpi"].update(value_scale="fraction", delta_kind="percentage_points")
