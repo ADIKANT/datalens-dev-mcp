@@ -22,6 +22,8 @@ python3 -m venv .venv
 
 ## Dashboard development
 
+[Wizard local fields](skills/datalens-dataset-wizard/references/dataset-wizard-contracts.md#chart-local-fields-and-styling) keep calculations in one chart and preserve the shared dataset. Preview the serialized request with `dl_editor_validate`. For month-to-date and year-to-date comparisons, check the first visible value against the [whole calendar window](skills/datalens-dashboard/references/decision-quality.md#widget-copy-and-calendars).
+
 - Default to Wizard for new standard charts. Choose Editor on request or for a documented native gap. Create QL only on direct request. Keep the technology and manual edits of existing objects.
 - Ten recipes cover independent KPIs, time comparisons, categories, matrices, cross-tab totals, weekly totals, native detail tables, selectors, heatmaps and period series. `dl_compile_recipe` produces a local draft. Widgets own titles and hints by default. The plugin includes [visual guidelines](skills/datalens-dashboard/references/decision-quality.md) and [layout examples](skills/datalens-dashboard/references/composition.md).
 - Profile v2 applies shared defaults, user `authoring.json` under the configuration directory, project `.datalens/authoring.json` and explicit options. A reference supplies structure and technology. The [Editor guide](docs/editor-authoring.md) covers JavaScript checks and preserving unmodified tabs.

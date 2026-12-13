@@ -15,7 +15,7 @@ module.exports = function renderKpi(data, config) {
     .precision)) : 0;
   const format = percent ? (semantic.value_scale || 'percent') : 'decimal' + places;
 
-  // Относительное изменение считаем по модулю базы. Изменение доли задаём в процентных пунктах.
+  // Относительное изменение считаем по модулю базы. Изменение доли задаем в процентных пунктах.
   const enabled = config.comparison?.enabled !== false;
   const previous = enabled && data ? data.previous : null;
   const current = data?.value;
@@ -43,7 +43,7 @@ module.exports = function renderKpi(data, config) {
   function valueText(value) {
     return numeric(value) ? displayNumber(value, config, format) : '—';
   }
-  // Показываем исходную шкалу только в явно включённом режиме диагностики.
+  // Показываем исходную шкалу только в явно включенном режиме диагностики.
   function diagnostic(value) {
     const suffix = scale === 100 ? (en ? ' (fraction)' : ' (доля)') :
       percent ? '%' : unit ? ' ' + unit : '';
@@ -121,7 +121,7 @@ module.exports = function renderKpi(data, config) {
             '</div>';
         }
 
-        // Пропуск не получает единицу измерения. Процент уже включён в текст значения.
+        // Пропуск не получает единицу измерения. Процент уже включен в текст значения.
         function unitFor(value) {
           return model.unit && Number.isFinite(value) ? ' <small>' + escape(model.unit) +
             '</small>' : '';
@@ -212,7 +212,7 @@ module.exports = function renderKpi(data, config) {
             return segments;
           }
 
-          // Приглушённый предыдущий ряд использует ту же шкалу, без повторной заливки.
+          // Приглушенный предыдущий ряд использует ту же шкалу, без повторной заливки.
           function drawSegment(segment, previous) {
             const coords = segment.map(point => point.x + ',' + point.y).join(' ');
             const first = segment[0];

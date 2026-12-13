@@ -5,6 +5,8 @@ description: Use when composing, updating, or visually verifying DataLens report
 
 # DataLens Dashboard
 
+For new or edited titles, hints, filters and data status, apply [widget copy and calendars](references/decision-quality.md#widget-copy-and-calendars). Check the question each view answers, its denominator, and the next action. Keep the existing project language.
+
 For new elements, use the effective authoring profile: current explicit requirements override project and user choices; references supply structure/technology below the common visual policy. `visible_title` is canonical (`title` remains an input alias). Keep object name, visible title, hint and geometry separate. Preserve current tabs, widgets, relations and manual layout outside the requested change.
 
 If the dashboard is known, confirm its current identity, parent and affected bindings through addressed reads; a supplied workbook URL does not add a full inventory step. Establish the workbook card and complete inventory when the target or requested group must be discovered, or completeness/absence must be proved. Reuse sufficient current evidence. Route dependencies by actual subtype/renderer; keep unknown types explicit. Project examples and browser tabs supply context, never a replacement target.

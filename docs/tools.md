@@ -14,20 +14,20 @@
 | Данные и снимки | `dl_chart_data`, `dl_screenshot` | Все таблицы, rawData, полнота результата и параметры отображения. Загрузка в S3 требует разрешения |
 | Состояния дашборда | `dl_entry_state_get`, `dl_entry_state_create` | Соответствие хеша нужному объекту. Создание только по запросу |
 | Подготовка | `dl_authoring_defaults`, `dl_compile_recipe`, `dl_editor_validate`, `dl_object_diff` | Локальные настройки и структура, адресные предупреждения, изменения относительно свежего чтения |
-| Сохранение и выпуск | `dl_object_create`, `dl_object_update`, `dl_object_publish` | Чтение после записи. Публикация отдельно из проверенной сохранённой версии |
+| Сохранение и выпуск | `dl_object_create`, `dl_object_update`, `dl_object_publish` | Чтение после записи. Публикация отдельно из проверенной сохраненной версии |
 | Неизвестный исход | `dl_operation_get`, `dl_operation_reconcile` | Квитанция и фактический результат без повторной записи |
 | Резервная копия и удаление | `dl_backup_export`, `dl_cleanup_preview`, `dl_cleanup_apply` | Полнота локальной копии, зависимости, точное подтверждение целей и проверка оставшихся объектов |
-| Отчёты и страницы | `dl_html_page_preview`, `dl_object_diff`, `dl_object_update` | Временная ссылка по запросу. Для отчётов проверяйте ID слайда, элемента и вкладки |
+| Отчеты и страницы | `dl_html_page_preview`, `dl_object_diff`, `dl_object_update` | Временная ссылка по запросу. Для отчетов проверяйте ID слайда, элемента и вкладки |
 | Каталог | `dl_tenant_details`, `dl_navigation`, `dl_collections` | Доступность папок, настройки установки, поиск, избранное, содержимое и родительская цепочка |
-| Изменение структуры | `dl_container_preview`, `dl_container_apply`, `dl_entry_lock` | Точный состав, конфликты имён, наследуемые права и владение блокировкой |
+| Изменение структуры | `dl_container_preview`, `dl_container_apply`, `dl_entry_lock` | Точный состав, конфликты имен, наследуемые права и владение блокировкой |
 | Перенос воркбуков | `dl_workbook_transfer_preview`, `dl_workbook_export`, `dl_workbook_import`, `dl_workbook_transfer_status` | [Порядок переноса и восстановления](workbook-transfer.md), состояние процесса, возможные пропуски, соответствие объектов и настроек |
 | Права | `dl_access`, `dl_access_preview`, `dl_access_apply` | Прямые и наследуемые роли, получатель и риск потери доступа |
 | Общие объекты | `dl_shared`, `dl_shared_preview`, `dl_shared_apply` | Исходный объект, получатель, ссылка и делегирование |
-| Аудит | `dl_audit` | Разрешённый период, страницы, явное право на доступ к метаданным |
-| Встраивание | `dl_embed`, `dl_embed_preview`, `dl_embed_apply`, `dl_embed_url` | Локальное хранение ключа, экспорт и защищённые параметры |
-| Рассылки | `dl_subscription`, `dl_subscription_preview`, `dl_subscription_apply` | Состояние дашборда или отчёта, получатели, расписание и условия доставки |
+| Аудит | `dl_audit` | Разрешенный период, страницы, явное право на доступ к метаданным |
+| Встраивание | `dl_embed`, `dl_embed_preview`, `dl_embed_apply`, `dl_embed_url` | Локальное хранение ключа, экспорт и защищенные параметры |
+| Рассылки | `dl_subscription`, `dl_subscription_preview`, `dl_subscription_apply` | Состояние дашборда или отчета, получатели, расписание и условия доставки |
 | Лимиты | `dl_admin_license_preview`, `dl_admin_set_license_limit` | [Оценка последствий](administration.md) для текущего и следующего периода |
-| Сохранённый SQL | `dl_sql_query`, `dl_sql_query_preview`, `dl_sql_query_apply` | Чтение ревизии и сохранение определения без запуска |
+| Сохраненный SQL | `dl_sql_query`, `dl_sql_query_preview`, `dl_sql_query_apply` | Чтение ревизии и сохранение определения без запуска |
 | Запуск SQL | `dl_sql_preview`, `dl_sql_run` | [Проверка запроса](sql.md), прав и реальных последствий каждого оператора |
 | Асинхронный SQL | `dl_sql_status`, `dl_sql_result`, `dl_sql_cancel` | Trino, страницы результата, частичный успех и проверка отмены |
 | Облачные окружения | `dl_environment`, `dl_environment_preview`, `dl_environment_apply` | [Окружения](platform.md), сеть, хранение и зависимости |
@@ -42,16 +42,18 @@
 ## Примеры чтения
 
 - Выберите метод через `dl_capabilities(method="getChartData",refresh=true)`. Для схемы ответа используйте `dl_method_schema(method="getChartData",detail=true,section="response")`. Запрос каталога другой редакции не переключает установку.
-- Передайте `branch="saved"`, `branch="published"` или конкретный `revision_id` в поддерживающий это инструмент. Для `dl_dataset_preview` задайте GUID в `columns` и выбранные поля в `sort`. Для `dl_chart_data` используйте реальные параметры чарта. Сохранённые и опубликованные данные проверяйте отдельно.
+- Передайте `branch="saved"`, `branch="published"` или конкретный `revision_id` в поддерживающий это инструмент. Для `dl_dataset_preview` задайте GUID в `columns` и выбранные поля в `sort`. Для `dl_chart_data` используйте реальные параметры чарта. Сохраненные и опубликованные данные проверяйте отдельно.
 - `dl_object_revisions` возвращает страницу истории в порядке провайдера. Фильтр `rev_ids` и следующий `page_token` помогают найти известную ревизию. Одна страница не доказывает отсутствие записи.
-- `dl_dataset_validate(dataset_id="synthetic-dataset",provider=true)` проверяет сохранённое состояние. Обновление схемы `refresh_source_ids` меняет только возвращаемый кандидат. Для отдельного сохранения запросите полный результат через `include_provider_state=true` и заново проверьте ревизии.
+- `dl_dataset_validate(dataset_id="synthetic-dataset",provider=true)` проверяет сохраненное состояние. Обновление схемы `refresh_source_ids` меняет только возвращаемый кандидат. Для отдельного сохранения запросите полный результат через `include_provider_state=true` и заново проверьте ревизии.
 
-В ответах различайте `warnings` с кодом, путём и сообщением, ошибки контракта и неопределённый исход записи. Учитывайте [ограничения частоты](../skills/datalens-inspect/references/direct-reads.md#rate-limits). Подробности известной операции доступны через `dl_operation_get(operation_id="existing-operation",include_detail=true)`.
+В ответах различайте `warnings` с кодом, путем и сообщением, ошибки контракта и неопределенный исход записи. Учитывайте [ограничения частоты](../skills/datalens-inspect/references/direct-reads.md#rate-limits). Подробности известной операции доступны через `dl_operation_get(operation_id="existing-operation",include_detail=true)`.
 
 ## Состояние, снимки и защита данных
 
-Для сохранения фильтров передайте в `dl_entry_state_create` идентификатор дашборда, `data` и уникальный `operation_id`. Сервер сверит хеш, объект и всё содержимое состояния с учётом типов значений. Если хеш получен, а повторное чтение не удалось, вызовите `dl_operation_reconcile` с тем же `operation_id`. При потере ответа без хеша изучите `dl_operation_get`. Не создавайте второе состояние для проверки первого.
+Для сохранения фильтров передайте в `dl_entry_state_create` идентификатор дашборда, `data` и уникальный `operation_id`. Сервер сверит хеш, объект и все содержимое состояния с учетом типов значений. Если хеш получен, а повторное чтение не удалось, вызовите `dl_operation_reconcile` с тем же `operation_id`. При потере ответа без хеша изучите `dl_operation_get`. Не создавайте второе состояние для проверки первого.
 
-`dl_screenshot` по умолчанию сохраняет снимок в закрытом локальном файле. Для отдельно разрешённой загрузки в S3 нужны `s3=true` и `allow_upload=true`. Задайте уникальный `operation_id`. Временная ссылка доступна один раз в `structuredContent` успешной загрузки. В квитанции ссылки нет. При неопределённом исходе не повторяйте загрузку автоматически.
+Для локальной проверки запроса создания Wizard v3 укажите `dataset_fields` на верхнем уровне черновика. В `dl_editor_validate` передайте `destination` с `workbook_id` и закрытый каталог `output_dir`. Результат `prepared_request` содержит путь к файлу и контрольную сумму. Проверяйте фактические данные отдельным вызовом после сохранения. См. [пример расчета](../skills/datalens-dataset-wizard/references/dataset-wizard-contracts.md#chart-local-fields-and-styling).
+
+`dl_screenshot` по умолчанию сохраняет снимок в закрытом локальном файле. Для отдельно разрешенной загрузки в S3 нужны `s3=true` и `allow_upload=true`. Задайте уникальный `operation_id`. Временная ссылка доступна один раз в `structuredContent` успешной загрузки. В квитанции ссылки нет. При неопределенном исходе не повторяйте загрузку автоматически.
 
 Ошибка `sensitive_result` означает, что ответ мог содержать данные авторизации или подписанную ссылку. Проверьте состав полей. Ошибка не означает пустую выборку. Поля и фильтры с ключами, токенами и временными ссылками исключайте до отправки.

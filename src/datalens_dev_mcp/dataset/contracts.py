@@ -17,6 +17,11 @@ def _formula_code(formula: str, *, retain_fields: bool = False) -> str:
     return _FORMULA_NONCODE.sub(lambda m: m[0] if retain_fields and m[0].startswith("[") else " " * len(m[0]), formula)
 
 
+def formula_references(formula: str) -> list[str]:
+    """References outside comments and quoted strings, in source order."""
+    return re.findall(r"\[([^\]]+)\]", _formula_code(formula, retain_fields=True))
+
+
 def dataset_validation_summary(dataset: Mapping[str, Any]) -> dict[str, Any]:
     """Provider metadata only; never echo component messages, SQL or data."""
     sources, fields = dataset.get("sources"), dataset.get("result_schema")
@@ -176,7 +181,7 @@ def validate_visualization_fields(fields: list[dict[str, Any]], field_guids: lis
         if field is None:
             continue
         selected.append(field)
-        for title in re.findall(r"\[([^\]]+)\]", _formula_code(str(field.get("formula") or ""), retain_fields=True)):
+        for title in formula_references(str(field.get("formula") or "")):
             if title in by_title:
                 pending.append(by_title[title])
     formulas = [_formula_code(str(field.get("formula") or "")) for field in selected]

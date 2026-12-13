@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0
+
+- Add chart-local Wizard formulas and offline v3 request previews using observed dataset fields. Check dataset references in chart sections after source changes.
+- Bind colors to displayed series and category names. Support independent tick formatting, scatter radii, indicator styles, column hints and signed table bars. Remove repeated pie and donut legend categories.
+- Flag incomplete widget titles, hints that only list axes, and unsupported Editor link attributes without changing user content. Clarify calendar filters, MTD and YTD checks, source refresh panels and Russian display copy.
+
 ## 1.7.6
 
 - Match chart tabs by their native IDs before reporting missing hints on dashboard and report edits. Account for automatic selector widths and preserve neighboring views when order changes.

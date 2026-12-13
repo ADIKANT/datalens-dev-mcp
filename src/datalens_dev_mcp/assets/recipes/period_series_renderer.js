@@ -76,7 +76,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           return displayNumber(value, presentation, format, unit);
         }
 
-        // Заголовок внутри графика разрешён только при явном выборе такого размещения.
+        // Заголовок внутри графика разрешен только при явном выборе такого размещения.
         function header() {
           if (!presentation.visible_title.visible || presentation.visible_title.owner !==
             "body") return "";
@@ -153,7 +153,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               axis === 'right'))
             .every(item => (item.format || data.primaryFormat || 'integer') === 'integer');
 
-          // Пустая строка и пропуск дают разрыв. Ноль остаётся на графике.
+          // Пустая строка и пропуск дают разрыв. Ноль остается на графике.
           function finiteValue(value) {
             if (value === null || value === undefined || (typeof value === 'string' && value
                 .trim() === '')) return null;
@@ -261,7 +261,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               }, (_unused, index) => index * step)
             };
           }
-          // У столбцов сохраняем ноль. Для линии вдали от нуля берём шаг по её разбросу.
+          // У столбцов сохраняем ноль. Для линии вдали от нуля берем шаг по ее разбросу.
           function seriesScale(axis, lower, upper, requestedMax) {
             const observed = Number.isFinite(lower) && Number.isFinite(upper);
             const lineOnly = axis === 'right' || !bars.length;
@@ -377,7 +377,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             ]));
           }
           // Храним проекции отрезков в столбцах экрана, включая пунктир прошлого периода.
-          // Проверка подписи зависит от её ширины и не обходит каждый раз весь ряд.
+          // Проверка подписи зависит от ее ширины и не обходит каждый раз весь ряд.
           const occupiedMarks = [];
 
           function blockStroke(a, b, radius) {
@@ -434,7 +434,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               `font-size="${size}" font-weight="600" fill="${esc(color)}">${esc(text)}</text>`;
           }
 
-          // Высота всегда положительна. Начало прямоугольника вычислено с учётом знака.
+          // Высота всегда положительна. Начало прямоугольника вычислено с учетом знака.
           function barAt(x, y, width, height, color) {
             const position = `x="${x.toFixed(1)}" y="${y.toFixed(1)}"`;
             const size =
@@ -467,7 +467,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             if (currentSegment.length) segments.push(currentSegment);
             return segments;
           }
-          // Изолированная точка остаётся видимой даже при выключенных маркерах.
+          // Изолированная точка остается видимой даже при выключенных маркерах.
           function marker(point, color, opacity = 1) {
             blockStroke(point, point, 5);
             const center = `cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}"`;
@@ -634,7 +634,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           marks += lineMarks;
           // Размещаем подписи в порядке высоты. На плотной шкале оставляем экстремумы
           // и крайние точки, остальные значения доступны в подсказках своих интервалов.
-          // Сначала даём место каждому участку длинного ряда, затем уплотняем подписи.
+          // Сначала даем место каждому участку длинного ряда, затем уплотняем подписи.
           const counts = new Map();
           const ranked = lineLabels.map((labels, i) => {
             const zone = Math.floor(centerAt(i) / 64);
@@ -677,7 +677,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               const attempts = low || (offset > 0 && !last) ?
                 below.concat(above) : above.concat(below);
               let x = point.x;
-              // Для трёх близких точек одной даты используем свободное место по бокам.
+              // Для трех близких точек одной даты используем свободное место по бокам.
               if (single && crowded && stride * 3 < plotWidth) {
                 x += (index - 1) * stride;
                 attempts.unshift(point.y < 36 ? 17 + index * 4 : -15 + index * 4);

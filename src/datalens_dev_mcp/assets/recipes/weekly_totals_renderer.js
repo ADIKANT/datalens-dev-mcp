@@ -6,7 +6,7 @@ module.exports = function renderWeeklyTotals(data, config) {
   const times = weeks.map(week => Date.parse(week.date_from));
   if (times.every(Number.isFinite)) indices.sort((a, b) => times[a] - times[b]);
 
-  // Итог по пустой выборке остаётся пропуском. У неаддитивных мер берём итог из источника.
+  // Итог по пустой выборке остается пропуском. У неаддитивных мер берем итог из источника.
   function total(values) {
     if (config.table.totals_additive === false) return undefined;
     const observed = values.filter(value => value != null && String(value).trim() !== '');
@@ -78,7 +78,7 @@ module.exports = function renderWeeklyTotals(data, config) {
         const alternate = dark ? '#292a2d' :
           'var(--g-color-base-generic-ultralight,rgba(124,136,160,.06))';
 
-        // Непрозрачная подложка защищает закреплённые ячейки при горизонтальной прокрутке.
+        // Непрозрачная подложка защищает закрепленные ячейки при горизонтальной прокрутке.
         // Правую колонку освобождаем на узком экране, если она перекроет поле периода.
         function cell(value, role, tint, id = '', heading = false) {
           const key = role === 'key';
@@ -105,7 +105,7 @@ module.exports = function renderWeeklyTotals(data, config) {
           return `<div${keyAttr} ${info} style="${style}">${text}</div>`;
         }
 
-        // Весь ряд, включая закреплённые края, имеет общую высоту и ширину.
+        // Весь ряд, включая закрепленные края, имеет общую высоту и ширину.
         function rowHtml(cells, sticky = '') {
           const style =
             `display:flex;width:${minWidth}px;min-width:${minWidth}px;min-height:40px;` +

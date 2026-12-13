@@ -1179,7 +1179,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_editor_validate",
-        "description": "Validate one Editor draft or a mixed typed draft batch, including artifact references, without execution. With destination and output_dir, prepare exact typed-dashboard wire in a private local artifact (static_validity_only, zero provider calls). An Editor draft uses the observed variant and filename-keyed tabs (meta.json, params.js, etc.), not raw provider data keys. Required tabs depend on subtype; a static draft does not replace the full saved snapshot.",
+        "description": "Validate one Editor draft or a mixed typed draft batch, including artifact references, without execution. With destination and output_dir, prepare a typed Dashboard or v3 Wizard request in a private local artifact. Provide top-level dataset_fields for Wizard previews (static_validity_only, zero provider calls). An Editor draft uses the observed variant and filename-keyed tabs (meta.json, params.js, etc.), not raw provider data keys. Required tabs depend on subtype; a static draft does not replace the full saved snapshot.",
         "inputSchema": {
             "type": "object",
             "properties": {

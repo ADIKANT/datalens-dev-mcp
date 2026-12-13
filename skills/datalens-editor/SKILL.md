@@ -5,6 +5,8 @@ description: Use when authoring or diagnosing DataLens JavaScript Editor table, 
 
 # DataLens Editor
 
+Apply [widget copy and calendars](../datalens-dashboard/references/decision-quality.md#widget-copy-and-calendars) to visible text and time windows. Test both direct calendar input and a link carrying the same date interval. For dense matrices keep row labels visible while moving through columns. Check narrow layouts after switching series and clearing a selection.
+
 Use the [technology and source selection](../datalens-inspect/SKILL.md#technology-and-source-selection) order first.
 
 For a known Editor, start with that target's current identity, parent and subtype/renderer; no workbook-wide inventory is needed. Use inventory when selecting an unknown target or discovering a suitable existing example. If that evidence is insufficient, inspect the business workspace's root navigation and only relevant project `AGENTS.md`/`CONTEXT.md` files; confirm a candidate's live ID and type. A Wizard-only project does not establish that Editor is unavailable. For authorized creation, use a supported recipe or example in the requested workbook, remapping aliases and dependencies to authorized objects or read-only sources. Dependencies do not expand mutation scope.

@@ -77,7 +77,29 @@ def exported_parameters(source: Any) -> dict | None:
         return None
 
 
-_ADVICE = Query(LANGUAGE, "[(comment) (call_expression) (function_declaration) (function_expression) (arrow_function)] @node")
+_ADVICE = Query(
+    LANGUAGE,
+    "[(comment) (call_expression) (string_fragment) (function_declaration) (function_expression) (arrow_function)] @node",
+)
+
+
+def _unsupported_link_attribute(nodes) -> int | None:
+    """Follow an opening tag across literal parts of the same link expression."""
+    anchors = set()
+    for fragment in nodes:
+        if fragment.type != "string_fragment":
+            continue
+        literal = fragment.parent
+        while literal.parent and literal.parent.type in {"binary_expression", "parenthesized_expression"}:
+            literal = literal.parent
+        for part in re.finditer(rb"<a(?=\s)|>|(?<=\s)rel\s*=", fragment.text, re.IGNORECASE):
+            if part[0].startswith(b"<"):
+                anchors.add(literal.id)
+            elif part[0] == b">":
+                anchors.discard(literal.id)
+            elif literal.id in anchors:
+                return fragment.start_byte + part.start()
+    return None
 
 
 def source_advice(source: str, path: str) -> list[dict[str, str]]:
@@ -89,6 +111,14 @@ def source_advice(source: str, path: str) -> list[dict[str, str]]:
     nodes = sorted(QueryCursor(_ADVICE).captures(root).get("node", ()), key=lambda n: n.start_byte)
     lines = [m.start() for m in re.finditer(b"\n", source.encode())]
     comments = [(bisect_right(lines, n.end_byte), n.text.decode()) for n in nodes if n.type == "comment"]
+    if "rel" in source.lower() and any(
+        n.type == "call_expression" and (fn := n.child_by_field_name("function")) and fn.text == b"Editor.generateHtml"
+        for n in nodes
+    ):
+        position = _unsupported_link_attribute(nodes)
+        if position is not None:
+            add("js_link_attribute", bisect_right(lines, position),
+                'DataLens отклоняет атрибут rel в ссылке. Проверьте адрес и разметку в Editor.')
     for index, line in enumerate(source.splitlines()):
         if len(line) > 150 and not line.lstrip().startswith(("//", "/*")):
             add("js_long_expression", index, "Разбейте длинное выражение на строки, сохранив текст литералов.")
@@ -120,7 +150,7 @@ def source_advice(source: str, path: str) -> list[dict[str, str]]:
             continue
         if not any(0 <= row - end <= 2 for end, _ in comments):
             add("js_function_comment_missing", row,
-                f"Поясните расчёт или граничные условия функции {name.text.decode()[:64]}.")
+                f"Поясните расчет или граничные условия функции {name.text.decode()[:64]}.")
     return result
 
 

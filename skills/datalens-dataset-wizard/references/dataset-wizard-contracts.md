@@ -94,6 +94,26 @@ Use `dl_dataset_preview` with the observed dataset ID and GUID columns. Supply e
 
 Order every paged query by selected GUIDs. For example, use `sort=[{"column":"date-guid","direction":"asc"}]` with a selected unique tie breaker in `tie_breaker_guids`. Offset requires ordering. Limit one page to 1–100000 rows, default 100. Avoid paginating over a changing source. Compare boundary keys, missing records and totals with an independent control. Equal counts cannot prove equal values.
 
+## Chart-local fields and styling
+
+Place observed fields in top-level `dataset_fields` and chart calculations in `wizard.local_fields`. Each calculation has a unique chart GUID, title, formula, role (`type`) and `data_type`. Reference existing fields by their exact title in formulas and use GUIDs in roles. For example, given confirmed additive measures, a calculated unit price uses an aggregate ratio.
+
+```json
+{
+  "guid": "local-price",
+  "title": "Unit price",
+  "formula": "IF([Units] = 0, NULL, [Net sales] / [Units])",
+  "type": "MEASURE",
+  "data_type": "float"
+}
+```
+
+The compiler adds a field to the chart's source updates. It leaves the underlying dataset and file connection intact. Use `dl_editor_validate` with `destination.workbook_id` and a private `output_dir` for the serialized Wizard request. Inspect `prepared_request`, then verify the saved and published data. Local checks cannot execute a formula against the source. When changing datasets, replace source references in every affected section, including sort and filters. Keep unknown fields outside the edit.
+
+- For accumulated totals, partition by the correct month or year and order by the business date. An expression such as `RSUM([Revenue] WITHIN [Month] ORDER BY [Date] ASC BEFORE FILTER BY [Date])` requires an actual month including the year in the grouping. Check the first visible row against the source when a range starts mid-month. Use a verified year partition or isolate one year explicitly. Keep dimension filters active.
+- Assign `measure_colors` and `series_titles` by field GUID. The provider keys series colors by the displayed title. Check both in readback. Use `dimension_colors` for stable category identities, `indicator_style` for size and fixed color, and `column_styles` for hints or signed bars. A fixed color cannot indicate whether the value met a target. Test a confirmed threshold above, below and at the target.
+- Use `axis_settings` keyed by an assigned `x`, `y` or `y2` role. A numeric scale can set `title`, `precision`, `postfix` and increasing `limits`. For an already scaled percentage use `{"x":{"precision":1,"postfix":"%","limits":[0,100]}}`. Use `date_format` on a time axis. Check a filtered single point as well as the full range. Scale tick formatting must not round the underlying measures.
+
 ## Native visualization settings
 
 Check `dl_capabilities(visualization="indicator")` or the exact family and the observed edition. Put native options on `wizard` in a typed draft. Preserve its actual `dataset_fields`. The following indicator compares a measure with the previous week.

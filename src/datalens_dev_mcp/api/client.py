@@ -62,7 +62,7 @@ def _data_failure(value: Any, method: str, status: int, diagnostics: dict) -> Da
         http = source.get("status")
         http = http if type(http) is int and 100 <= http <= 599 else None
         message = {401: "Требуется авторизация источника.", 403: "Нет доступа к источнику.",
-                   404: "Проверьте наличие и видимость источника.", 422: "Проверьте параметры и объём выборки.",
+                   404: "Проверьте наличие и видимость источника.", 422: "Проверьте параметры и объем выборки.",
                    429: "Превышена частота запросов."}.get(http, "Ошибка при выполнении запроса к источнику.")
         safe.append({"index": position, "code": public_code(source.get("code")), "status": http, "message": message})
     return DataLensApiError(

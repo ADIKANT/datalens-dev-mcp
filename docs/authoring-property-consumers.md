@@ -46,6 +46,8 @@ a scoped server preflight read before the first batch write. Pure local validati
 never needs a provider call. Existing raw imports and narrow updates retain their separate
 preservation validation. No extra save or automatic restyle is performed.
 
+For Wizard v3 the serialized palette uses visible series names. The authoring keys remain GUIDs. When setting a series title, check the new legend item and its color after applying a filter. A chart-local field goes into the chart's source updates and must leave the observed dataset unchanged. Validate the [local field and style contract](../skills/datalens-dataset-wizard/references/dataset-wizard-contracts.md#chart-local-fields-and-styling) before saving.
+
 ## Dataset weekly source semantics
 
 The `weekly_totals_table` Dataset shortcut reads aggregation from the selected metric's Dataset field readback and/or `metric.aggregation`. It sums group/date rows into ISO weeks only when the known aggregations are `sum` or `count`; conflicting or unknown aggregation (including `none`) is rejected. `metric.additive: true` alone does not establish aggregation, and cannot override an average, ratio or distinct count. A Dataset query must represent the intended group/date partitions: additive totals do not deduplicate overlapping source populations.

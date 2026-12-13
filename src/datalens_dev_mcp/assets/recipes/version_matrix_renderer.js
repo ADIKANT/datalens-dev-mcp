@@ -122,7 +122,7 @@ module.exports = function renderVersionMatrix(data, config) {
           missing: palette.muted,
           manual_not_applicable: palette.muted
         };
-        // Оттенок статуса перекрывает непрозрачную основу закреплённой ячейки.
+        // Оттенок статуса перекрывает непрозрачную основу закрепленной ячейки.
         const tinted = (color, content) =>
           '<span aria-hidden="true" style="position:absolute;inset:0;background:' +
           color +

@@ -26,6 +26,8 @@ These rules apply to both editions. Local compilation does not grant access. Whe
 
 ## Composition and verification
 
+Review [widget copy and calendars](../skills/datalens-dashboard/references/decision-quality.md#widget-copy-and-calendars) for titles, hints, date controls and comparisons. Keep a data status panel independent of report filters when it describes an entire load. Check the published link with active parameters. Validate links in Editor-generated HTML against the allowed attributes and test navigation in the rendered view. Use [Wizard local fields](../skills/datalens-dataset-wizard/references/dataset-wizard-contracts.md#chart-local-fields-and-styling) when the calculation belongs only to one native chart.
+
 For offline template work, run the [synthetic Chromium gallery](testing/golden_runtime_gallery.md). It checks the assembled JavaScript, scrolling and hover callbacks.
 
 Use [typed placement and updates](../skills/datalens-dashboard/references/composition.md#native-placement-in-api-v3). For selector groups reserve up to 94% in each logical row. Use two grid units per row. Assign a width to individual members with `width_percent` and a logical `row` starting at 1. Put alternate views inside one `chart_group`. Preserve manual geometry and update native item and inner tab IDs in place.
