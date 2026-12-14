@@ -2,6 +2,7 @@
 
 ## 1.8.7
 
+- Refresh the December 14 Cloud v3 contracts. Validate screenshot and state IDs, including state readback. Expose optional point markers in Wizard line settings when the selected schema supports them. Keep existing series styling by default.
 - Accept an omitted links field in Cloud v3 entry searches when the caller did not request links. Keep requested links, returned values and every other required field under strict validation.
 - Document how to distinguish chart request IDs, browser traces and available audit evidence during timeout diagnosis.
 

@@ -28,6 +28,9 @@ def _provider_pattern(validator, pattern, instance, schema):
     # suffix. Keep the spec intact and adapt this exact pattern at validation.
     if pattern == r"^#(?:[\da-f]{3}|[\da-f]{6})$/i":
         pattern = r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\Z"
+    # Public API v3 requires exactly 13 characters, even before a newline.
+    if pattern == r"^[0-9a-z]{13}$":
+        pattern = r"^[0-9a-z]{13}\Z"
     yield from Draft202012Validator.VALIDATORS["pattern"](validator, pattern, instance, schema)
 
 
@@ -143,7 +146,7 @@ def example(schema: JSON, definitions: JSON, depth: int = 0, *, variant: int = 0
         return False
     if kind == "string":
         size = root.get("minLength", 0)
-        for base in ("synthetic", "1", "#ABC", 'name="synthetic"'):
+        for base in ("synthetic", "1", "sample123abcd", "#ABC", 'name="synthetic"'):
             value = base.ljust(size, base[-1])[:root.get("maxLength")]
             if ProviderValidator(root).is_valid(value):
                 return value

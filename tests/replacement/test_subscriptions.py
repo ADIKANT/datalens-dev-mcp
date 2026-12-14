@@ -16,7 +16,7 @@ CREATE = {
     "self_subscribe_enabled": False,
     "content": {
         "type": "dash",
-        "entryId": "dash",
+        "entryId": "board00000001",
         "options": {"states": [{"state": "view", "tab": "page", "parameters": {"period": "day"}}]},
     },
     "trigger": {"type": "cron", "options": {"timezone": "Europe/Moscow", "expression": "0 8 * * 1"}},
@@ -45,9 +45,10 @@ def delivery(site):
         "mirrored": False,
         "publishedId": "live",
     }
-    entries = [{**entry, "entryId": k, "scope": k} for k in ("dash", "report", "connection")]
+    entries = [{**entry, "entryId": "board00000001" if k == "dash" else k, "scope": k}
+               for k in ("dash", "report", "connection")]
     dash = site.sample("getDashboard")
-    dash["entry"].update(entryId="dash", workbookId="book", revId="live", publishedId="live")
+    dash["entry"].update(entryId="board00000001", workbookId="book", revId="live", publishedId="live")
     dash["entry"]["data"]["tabs"][0]["id"] = "page"
     records = {}
 
@@ -67,7 +68,7 @@ def delivery(site):
         getWorkbookEntries={"entries": entries},
         getDashboard=dash,
         getEntriesRelations={"relations": []},
-        getEntryState={**site.sample("getEntryState"), "entryId": "dash", "hash": "view"},
+        getEntryState={**site.sample("getEntryState"), "entryId": "board00000001", "hash": "view"},
         listWorkbookAccessBindings={
             "nextPageToken": "",
             "subjectsWithBindings": [

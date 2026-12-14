@@ -15,17 +15,17 @@ LINK = "https://storage.invalid/picture.png?signature=synthetic-private"
 
 
 def _state(data=STATE):
-    return {"hash": "example-hash", "entryId": "board", "data": data, "createdAt": "2026-01-01"}
+    return {"hash": "example-hash", "entryId": "board00000001", "data": data, "createdAt": "2026-01-01"}
 
 
 def _create(site, key="state-save", data=STATE):
-    return site.invoke("entry_state_create", entry_id="board", operation_id=key, data=data)
+    return site.invoke("entry_state_create", entry_id="board00000001", operation_id=key, data=data)
 
 
 def _render(site, key="shot", kind="dashboard"):
     return site.invoke(
         "screenshot",
-        object_id="target",
+        object_id="target0000001",
         object_type=kind,
         s3=True,
         allow_upload=True,
@@ -46,7 +46,7 @@ def _receipt(key):
 def test_state_readback_uses_json_types_even_without_explicit_operation_id(installation):
     site = installation()
     site.routes.update(createEntryState={"hash": "example-hash"}, getEntryState=_state({"active": 1}))
-    saved = site.invoke("entry_state_create", entry_id="board", data={"active": True})
+    saved = site.invoke("entry_state_create", entry_id="board00000001", data={"active": True})
     assert not saved["ok"] and not saved["readback_verified"]
     assert saved["status"] == "state_mismatch"
     assert _receipt(saved["operation_id"])["status"] == "state_mismatch"
@@ -149,7 +149,7 @@ def test_screenshot_budget_depends_on_delivery_mode(installation):
         return {"data": LINK if body["s3"] else value}
 
     site.routes["getDashScreenshot"] = render
-    result = site.invoke("screenshot", object_type="dashboard", object_id="target")
+    result = site.invoke("screenshot", object_type="dashboard", object_id="target0000001")
     assert result["ok"] and "operation_id" not in result
     assert _render(site)["ok"]
     assert modes == [True, False]
@@ -162,8 +162,8 @@ def test_preview_link_and_selector_values_not_duplicated_into_text(installation)
     )
     for name, args in [
         ("html_page_preview", {"entry_id": "page"}),
-        ("entry_state_create", {"entry_id": "board", "data": STATE}),
-        ("entry_state_get", {"entry_id": "board", "state_hash": "example-hash"}),
+        ("entry_state_create", {"entry_id": "board00000001", "data": STATE}),
+        ("entry_state_get", {"entry_id": "board00000001", "state_hash": "example-hash"}),
     ]:
         result = server.call_tool("dl_" + name, args)
         assert "synthetic-private" in str(result["structuredContent"])
@@ -210,12 +210,29 @@ def test_credentials_are_not_saved_as_state_or_uploaded_to_s3(installation, data
     shot = site.invoke(
         "screenshot",
         object_type="dashboard",
-        object_id="board",
+        object_id="board00000001",
         s3=True,
         allow_upload=True,
         query_params={"redirect": LINK},
     )
     assert shot["code"] == "safety_precondition_failed" and not site.calls
-    read = site.invoke("entry_state_get", entry_id="board", state_hash="example-hash")
+    read = site.invoke("entry_state_get", entry_id="board00000001", state_hash="example-hash")
     assert read["code"] == "sensitive_result"
     assert len(site.calls) == 1 and "synthetic-private" not in str((created, shot, read))
+
+
+@pytest.mark.parametrize(("method", "field"), [
+    ("getDashScreenshot", "dashId"), ("getChartScreenshot", "chartId"),
+    ("createEntryState", "entryId"), ("getEntryState", "entryId"),
+])
+def test_cloud_screenshot_and_state_ids_obey_the_selected_contract(method, field):
+    from datalens_dev_mcp.api.errors import InputContractError
+    from datalens_dev_mcp.api.schemas import OperationRegistry, example
+
+    registry = OperationRegistry.load()
+    schema = registry.get(method)["request_schema"]
+    request = example(schema, registry.schemas)
+    registry.validate(method, {**request, field: "sample123abcd"})
+    for invalid in ["short", "SAMPLE123abcd", "sample123abcde", "sample123abcd\n", "sample123-abc"]:
+        with pytest.raises(InputContractError):
+            registry.validate(method, {**request, field: invalid})

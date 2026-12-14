@@ -59,6 +59,9 @@ Repeat the preparation commands with `--evidence "$DATALENS_CONTRACT_EVIDENCE_DI
 | November 25 | 173 | 675 | Airflow, DataLens Skills, Spark update, retired Cloud audit route |
 | December 4 | 174 | 676 | Raw SQL execution |
 | December 12 | 179 | 677 | Asynchronous SQL, revisions, Wizard, license types, Trino deletion |
+| December 14 | 179 | 677 | Screenshot and entry state IDs require 13 lowercase letters or digits. Wizard line settings support point markers. |
+
+The December 14 change affects four screenshot and state methods and three Wizard methods through shared schemas. The Cloud v2 document and the December 12 page indexes are unchanged. Confirm the active edition before sending marker settings.
 
 The net change is 47 additions and six removals. The 20 OpenAPI-only Cloud routes span SQL, Airflow, entry states, shared entries, DataLens Skills and Spark. Include these when comparing the Markdown index.
 
