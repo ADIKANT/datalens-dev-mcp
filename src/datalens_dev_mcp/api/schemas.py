@@ -14,6 +14,8 @@ from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError
 from datalens_dev_mcp.api.policy import policy
 
 JSON = dict[str, Any]
+# Cloud v3 omits links on getEntries unless includeLinks is true.
+_CLOUD_ENTRIES_V3 = "74b8d70150bd6634efdcb4e4894a89e54e231c0ae87d55168664659d1f4d80ec"
 # Exact Enterprise SDK V3 and the pinned V2 snapshot, including nested schemas.
 _UPDATE_CONNECTION_NAME_CONFLICT = frozenset({
     "4b02b2b3c7b9c3e1e042bbd9eda8cac48d9fd279533e5ad9f29f55c832595597",
@@ -289,7 +291,17 @@ class OperationRegistry:
 
     def validate_response(self, method: str, value: Any, *, request: JSON | None = None) -> None:
         """Validate live envelopes. The strict schema and evidence gate stay unchanged."""
-        schema = self._operations[method]["response_schema"]
+        operation = self._operations[method]
+        schema = operation["response_schema"]
+        if (method == "getEntries" and operation.get("schema_digest") == _CLOUD_ENTRIES_V3
+                and request is not None and request.get("includeLinks", False) is False
+                and isinstance(value, dict) and isinstance(value.get("entries"), list)):
+            # Validate a projection only. Keep an omitted field absent on the wire
+            # and in the caller's result. An actual links value always takes priority.
+            value = {**value, "entries": [
+                {"links": None, **item} if isinstance(item, dict) and "links" not in item else item
+                for item in value["entries"]
+            ]}
         if (method not in {"getDataset", "createDataset", "updateDataset", "validateDataset"}
                 or schema.get("$ref") != REF + "DatasetRead"):
             self.validate(method, value, response=True)
