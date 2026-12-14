@@ -39,7 +39,7 @@ def test_inline_screenshot_is_not_browser_acceptance(installation, kind, route, 
     site = installation()
     data = base64.b64encode(b"\x89PNG\r\n\x1a\nexample").decode()
     site.routes[route] = {"data": data}
-    result = site.invoke("screenshot", object_type=kind, object_id=kind, inline_base64=True)
+    result = site.invoke("screenshot", object_type=kind, object_id="sample123abcd", inline_base64=True)
     assert result["ok"] and not result["visual_verified"], result
     assert site.calls[-1][0] == route
     assert site.calls[-1][1]["base64"] and not site.calls[-1][1]["s3"]
@@ -51,7 +51,7 @@ def test_entry_state_and_scoped_history(installation, edition):
     data = {"params": {"department": ["example"]}}
     site.routes.update(
         createEntryState={"hash": "sample"},
-        getEntryState={"hash": "sample", "entryId": "board", "data": data, "createdAt": "2026-01-01T00:00:00Z"},
+        getEntryState={"hash": "sample", "entryId": "board00000001", "data": data, "createdAt": "2026-01-01T00:00:00Z"},
         getRevisions={"entries": [dict(site.sample("getRevisions")["entries"][0], revId="ref")]},
         getEntriesRelations={"relations": []},
     )
@@ -59,11 +59,11 @@ def test_entry_state_and_scoped_history(installation, edition):
         site.runtime.capabilities.apply(
             spec(edition, "getEntryState", "createEntryState", "getRevisions", "getEntriesRelations")
         )
-    created = site.invoke("entry_state_create", entry_id="board", data=data)
+    created = site.invoke("entry_state_create", entry_id="board00000001", data=data)
     assert created["readback_verified"], created
-    actual = site.invoke("entry_state_get", entry_id="board", state_hash="sample")
+    actual = site.invoke("entry_state_get", entry_id="board00000001", state_hash="sample")
     assert actual["ok"], actual
-    assert site.invoke("object_revisions", entry_id="board", rev_ids=["ref"])["ok"]
+    assert site.invoke("object_revisions", entry_id="board00000001", rev_ids=["ref"])["ok"]
     assert site.calls[-1][1]["revIds"] == ["ref"]
-    assert site.invoke("object_relations", object_id="board", direction="to")["ok"]
-    assert site.calls[-1][1]["entryIds"] == ["board"]
+    assert site.invoke("object_relations", object_id="board00000001", direction="to")["ok"]
+    assert site.calls[-1][1]["entryIds"] == ["board00000001"]

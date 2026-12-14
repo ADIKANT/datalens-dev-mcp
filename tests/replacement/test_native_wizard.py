@@ -245,3 +245,29 @@ def test_validate_label_selection_on_patches_only_when_touched():
     kept = deepcopy(changed)
     kept["data"]["visualization"]["chartSettings"] = {"legendPosition": "right"}
     validate_native_change(changed, kept, registry)
+
+
+def test_cloud_line_markers_follow_the_selected_visualization_contract():
+    from datalens_dev_mcp.api.schemas import OperationRegistry
+    from datalens_dev_mcp.wizard.native import wizard_features
+
+    markers = {"shape": "diamond", "radius": 2.5, "fillColor": "line",
+               "borderWidth": 1, "borderColor": "#234567"}
+    settings = visual("line", line_settings={"markers": markers})["shapes"]["settings"]
+    assert settings["markers"] == markers and settings["interpolation"] == "linear"
+    assert "markers" not in visual("line")["shapes"]["settings"]
+    paths = wizard_features("line", OperationRegistry.load())["settings"]
+    assert paths["shapes.settings.markers"] == sorted(markers)
+    draft1 = draft("line", line_settings={"markers": {"shape": "none"}})
+    assert validate_drafts([draft1])["ok"]
+    result = validate_drafts([draft1], installation="enterprise")
+    assert not result["ok"] and "native_feature_unavailable" in str(result)
+
+
+@pytest.mark.parametrize("markers", [
+    {"shape": "star"}, {"radius": 0}, {"radius": 31}, {"borderWidth": -1},
+    {"borderWidth": 13}, {"fillColor": True}, {"colour": "line"}, {"radius": True},
+])
+def test_invalid_cloud_line_markers_fail_before_writing(markers):
+    result = validate_drafts([draft("line", line_settings={"markers": markers})])
+    assert not result["ok"] and "markers" in str(result)

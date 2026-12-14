@@ -90,7 +90,7 @@ def test_editor_result_limits_and_invalid_arguments(fake):
 
 def test_screenshot_delivery_and_http_200_error(fake):
     calls, replies, _ = fake
-    args = {"object_type": "dashboard", "object_id": "synthetic"}
+    args = {"object_type": "dashboard", "object_id": "board00000001"}
     for invalid in ({"s3": True}, {"width": 6001}, {"format": "svg"}):
         assert server.call_tool("dl_screenshot", {**args, **invalid})["isError"]
     assert not calls
@@ -111,12 +111,12 @@ def test_screenshot_delivery_and_http_200_error(fake):
 def test_entry_state_readback_and_identity(fake):
     calls, replies, _ = fake
     data = {"params": {"region": ["north"]}}
-    state = {"entryId": "dashboard", "hash": "sample", "data": data, "createdAt": "2026-01-01"}
-    replies.extend([{"hash": "sample"}, state, {**state, "entryId": "different"}])
-    response = server.call_tool("dl_entry_state_create", {"entry_id": "dashboard", "data": data})
+    state = {"entryId": "board00000001", "hash": "sample", "data": data, "createdAt": "2026-01-01"}
+    replies.extend([{"hash": "sample"}, state, {**state, "entryId": "board00000002"}])
+    response = server.call_tool("dl_entry_state_create", {"entry_id": "board00000001", "data": data})
     assert response["structuredContent"]["readback_verified"]
     assert [m for m, _ in calls] == ["createEntryState", "getEntryState"]
-    assert server.call_tool("dl_entry_state_get", {"entry_id": "dashboard", "state_hash": "sample"})["isError"]
+    assert server.call_tool("dl_entry_state_get", {"entry_id": "board00000001", "state_hash": "sample"})["isError"]
 
 @pytest.mark.parametrize(("first", "following", "verified"), [
     ([[1], [2], [3]], [[3]], True), ([[1], [2], [3]], [[4]], False),

@@ -100,6 +100,8 @@ def _check(schema: JSON, path: str, value: Any, registry: OperationRegistry) -> 
         raise ValueError(f"native_feature_unavailable: wizard/{path} is not in this visualization contract")
     if isinstance(value, dict) and not path.endswith(".settings.axisModeMap"):
         closed(value, set(target.get("properties", {})), path)
+        if path == "shapes.settings" and "markers" in value:
+            _check(schema, path + ".markers", value["markers"], registry)
     validator = ProviderValidator({"components": {"schemas": registry.schemas}, "allOf": [target]})
     error = next(validator.iter_errors(value), None)
     if error:
@@ -468,7 +470,7 @@ def apply_native(specification: Mapping, registry: OperationRegistry, visual: JS
         if path == "metricComparison":
             value = _comparison(value, specification, fields)
         if path == "shapes.settings":
-            value = closed(value, {"lineWidth", "linecap", "linejoin", "interpolation"}, path)
+            value = closed(value, {"lineWidth", "linecap", "linejoin", "interpolation", "markers"}, path)
             if mounted:
                 value["mountedShapes"] = mounted
             unsupported = set(value) - set(settings.get("properties", {}))
@@ -624,6 +626,7 @@ def wizard_features(kind: str, registry: OperationRegistry) -> JSON:
     settings = {}
     for field in ("metricComparison", "shapes.settings.lineWidth", "shapes.settings.linecap",
                   "shapes.settings.linejoin", "shapes.settings.interpolation", "shapes.settings.mountedShapes",
+                  "shapes.settings.markers",
                   "x.settings.axisModeMap", "y.settings.axisModeMap", "y2.settings.axisModeMap",
                   "x.settings.labelsView", "y.settings.labelsView", "y2.settings.labelsView", "labels.settings.totals",
                   "labels.settings.labelsPosition", "labels.settings.overlap",

@@ -14,6 +14,8 @@ from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError
 from datalens_dev_mcp.api.policy import policy
 
 JSON = dict[str, Any]
+# Cloud v3 omits links on getEntries unless includeLinks is true.
+_CLOUD_ENTRIES_V3 = "74b8d70150bd6634efdcb4e4894a89e54e231c0ae87d55168664659d1f4d80ec"
 # Exact Enterprise SDK V3 and the pinned V2 snapshot, including nested schemas.
 _UPDATE_CONNECTION_NAME_CONFLICT = frozenset({
     "4b02b2b3c7b9c3e1e042bbd9eda8cac48d9fd279533e5ad9f29f55c832595597",
@@ -26,6 +28,9 @@ def _provider_pattern(validator, pattern, instance, schema):
     # suffix. Keep the spec intact and adapt this exact pattern at validation.
     if pattern == r"^#(?:[\da-f]{3}|[\da-f]{6})$/i":
         pattern = r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\Z"
+    # Public API v3 requires exactly 13 characters, even before a newline.
+    if pattern == r"^[0-9a-z]{13}$":
+        pattern = r"^[0-9a-z]{13}\Z"
     yield from Draft202012Validator.VALIDATORS["pattern"](validator, pattern, instance, schema)
 
 
@@ -141,7 +146,7 @@ def example(schema: JSON, definitions: JSON, depth: int = 0, *, variant: int = 0
         return False
     if kind == "string":
         size = root.get("minLength", 0)
-        for base in ("synthetic", "1", "#ABC", 'name="synthetic"'):
+        for base in ("synthetic", "1", "sample123abcd", "#ABC", 'name="synthetic"'):
             value = base.ljust(size, base[-1])[:root.get("maxLength")]
             if ProviderValidator(root).is_valid(value):
                 return value
@@ -289,7 +294,17 @@ class OperationRegistry:
 
     def validate_response(self, method: str, value: Any, *, request: JSON | None = None) -> None:
         """Validate live envelopes. The strict schema and evidence gate stay unchanged."""
-        schema = self._operations[method]["response_schema"]
+        operation = self._operations[method]
+        schema = operation["response_schema"]
+        if (method == "getEntries" and operation.get("schema_digest") == _CLOUD_ENTRIES_V3
+                and request is not None and request.get("includeLinks", False) is False
+                and isinstance(value, dict) and isinstance(value.get("entries"), list)):
+            # Validate a projection only. Keep an omitted field absent on the wire
+            # and in the caller's result. An actual links value always takes priority.
+            value = {**value, "entries": [
+                {"links": None, **item} if isinstance(item, dict) and "links" not in item else item
+                for item in value["entries"]
+            ]}
         if (method not in {"getDataset", "createDataset", "updateDataset", "validateDataset"}
                 or schema.get("$ref") != REF + "DatasetRead"):
             self.validate(method, value, response=True)
