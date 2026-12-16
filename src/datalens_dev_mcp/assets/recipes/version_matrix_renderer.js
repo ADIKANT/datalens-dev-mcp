@@ -320,7 +320,7 @@ module.exports = function renderVersionMatrix(data, config) {
           const context = cell.tooltip || cell.provenance || '';
           return Editor.generateHtml('<div style="padding:10px"><strong>' + escape(row
               .label) +
-            '</strong><div>' + escape((column.headers || []).join(' · ')) +
+            '</strong><div>' + (column.headers || []).map(escape).join('<br>') +
             '</div><div>' +
             escape(text) + '</div><div>' + escape(description) +
             '</div><div>' + escape(context) + '</div></div>');

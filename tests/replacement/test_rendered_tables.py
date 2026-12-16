@@ -26,8 +26,11 @@ def test_only_observed_headers_and_statuses_are_generated():
     assert "Изменение ПО" in output["html"] and "Изменение ПО" in output["tooltip"]
     assert "Ошибка настройки" in output["html"] and "Нет значения" not in output["html"]
     assert "&lt;R2&gt;" in output["html"]
+    assert "Результат<br>Первый" in output["tooltip"]
+    columns[0]["headers"] = ["A < B", "R\u00b72"]
     contract["locale"] = "en"
     output = _run_renderer("version_matrix_renderer.js", data, contract, target_id="matrix-cell-0-0")
+    assert "A &lt; B<br>R\u00b72" in output["tooltip"]
     assert "Software change" in output["html"] and "Software change" in output["tooltip"]
 
 

@@ -745,7 +745,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                 dd = rawLabel.slice(8, 10);
               if (grain === 'year') label = rawLabel.slice(0, 4);
               else if (grain === 'quarter') label =
-                `Q${Math.ceil(Number(mm) / 3)} · ${yy}`;
+                `Q${Math.ceil(Number(mm) / 3)} ${rawLabel.slice(0, 4)}`;
               else label = grain === 'month' ? `${mm}.${yy}` : `${dd}.${mm}.${yy}`;
             }
             // Крайние метки не должны выходить за область SVG.
@@ -898,7 +898,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               if (data.grain === 'month') return month + '.' + year.slice(2);
               if (data.grain === 'year') return year;
               if (data.grain === 'quarter') return 'Q' + Math.ceil(Number(month) / 3) +
-                ' · ' + year;
+                ' ' + year;
             }
             return raw.slice(8, 10) + '.' + month + '.' + year.slice(2);
           }
@@ -924,7 +924,9 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             };
             const grain = tooltip.period_label || grains[data.grain] || (en ? 'Period' :
               'Период');
-            return escapeHtml(grain + ' · ' + dates);
+            if (!tooltip.period_label && data.grain === 'quarter' && !pair &&
+              /^Q[1-4] [0-9]{4}$/.test(dates)) return escapeHtml(dates);
+            return escapeHtml(grain + ' ' + dates);
           }
 
           // Цвет зависит от смысла изменения. При неизвестном направлении оставляем нейтральный.
@@ -943,7 +945,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             const text = displayChange(relative, presentation);
             const label = en ? 'Change' : 'Изменение';
             return `<div style="margin-top:3px;font-size:11px;color:${color}">` +
-              `${label} · ${escapeHtml(text)}</div>`;
+              `${label} ${escapeHtml(text)}</div>`;
           }
 
           // Подпись периода и число остаются в одной ячейке.

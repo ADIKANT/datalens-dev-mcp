@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.8
+
+- Remove decorative middle dots from KPI and time series tooltips, quarter labels, heatmap cells and matrix headers. Preserve exact input values and escape each header before adding line breaks.
+- Check numeric precision and generated labels against the saved dashboard and its requested variants.
+
 ## 1.8.7
 
 - Refresh the December 14 Cloud v3 contracts. Validate screenshot and state IDs, including state readback. Expose optional point markers in Wizard line settings when the selected schema supports them. Keep existing series styling by default.

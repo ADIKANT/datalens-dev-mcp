@@ -84,7 +84,7 @@ module.exports = function renderHeatmap(data, presentation) {
             const value = number(values[row][source]);
             const alpha = value === null ? 0 : 0.12 + 0.58 * Math.sqrt(Math.abs(value) /
               max);
-            const title = esc(label + ' · ' + labels[column] + ' · ' + text(value));
+            const title = esc(label + ', ' + labels[column] + '\n' + text(value));
             const style = 'border-radius:4px;text-align:center;white-space:nowrap;' +
               `height:calc((100% - 22px)/${rows.length});background:rgba(${rgb},${alpha});` +
               'color:' + ink;

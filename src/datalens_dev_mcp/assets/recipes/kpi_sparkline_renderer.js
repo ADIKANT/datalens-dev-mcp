@@ -299,22 +299,25 @@ module.exports = function renderKpi(data, config) {
               (en ? 'Current' : 'Текущий') : (en ? 'Period' : 'Период');
             const previous = en ? 'Previous' : 'Предыдущий';
             const change = en ? 'Change' : 'Изменение';
-            body = `<div><strong>${label}</strong> ${escape(prepared.current_period)} · ` +
+            // Скобки отделяют дату от значения и нужны только при наличии даты.
+            const period = value => value == null || value === '' ? '' :
+              ' (' + escape(value) + ')';
+            body = `<div><strong>${label}</strong>${period(prepared.current_period)} ` +
               escape(model.value) + (Number.isFinite(prepared.value) ? unit : '') +
               '</div>';
             if (model.comparisonEnabled) {
               body +=
-                `<div><strong>${previous}</strong> ${escape(prepared.previous_period)} · ` +
+                `<div><strong>${previous}</strong>${period(prepared.previous_period)} ` +
                 escape(model.previous) + (Number.isFinite(prepared.previous) ? unit : '') +
                 '</div>' +
-                `<div><strong>${change}</strong> · ${escape(model.deltaText)}</div>`;
+                `<div><strong>${change}</strong> ${escape(model.deltaText)}</div>`;
               if (model.reason) body += '<div>' + escape(model.reason) + '</div>';
             }
             if (presentation.tooltip.raw_values) {
               body +=
-                `<div>${en ? 'Raw value' : 'Без округления'} · ${escape(model.rawValue)}</div>`;
+                `<div>${en ? 'Raw value' : 'Без округления'} ${escape(model.rawValue)}</div>`;
               if (model.comparisonEnabled) {
-                body += `<div>${previous} · ${escape(model.rawPrevious)}</div>`;
+                body += `<div>${previous} ${escape(model.rawPrevious)}</div>`;
               }
             }
           }
