@@ -68,11 +68,32 @@ def test_series_tooltip_disambiguates_only_visible_pairs(current, previous, styl
     data = {"categories": ["2025-02-01"], "series": [item]}
     tip = _run_renderer("period_series_renderer.js", data, contract, target_id="combo-bucket-0")["tooltip"]
     assert f">{left}<" in tip and f">{right}<" in tip
-    assert f"Изменение · {delta}" in tip
+    assert f"Изменение {delta}" in tip
     assert "+&lt;" not in tip
     contract["tooltip"]["comparison"]["values"] = False
     hidden = _run_renderer("period_series_renderer.js", data, contract, target_id="combo-bucket-0")["tooltip"]
-    assert "Предыдущий" not in hidden and "Изменение ·" not in hidden
+    assert "Предыдущий" not in hidden and "Изменение" not in hidden
+
+
+@pytest.mark.parametrize("locale", ["ru", "en"])
+def test_quarter_and_kpi_keep_context_without_decorative_separators(locale):
+    recipes = list_recipes()
+    series = recipes["period_series"]["visual_contract"]
+    series["locale"] = locale
+    data = {"grain": "quarter", "categories": ["2026-04-01"], "series": [
+        {"type": "line", "name": "Sales", "values": [13], "comparisonValues": [10]},
+    ]}
+    chart = _run_renderer("period_series_renderer.js", data, series, target_id="combo-bucket-0")
+    assert "Q2 2026" in chart["html"] and "Q2 2026" in chart["tooltip"]
+    assert "+30%" in chart["tooltip"]
+    kpi = recipes["kpi_sparkline"]["visual_contract"]
+    kpi["locale"] = locale
+    kpi["tooltip"]["raw_values"] = True
+    values = {"value": 23, "previous": 20, "current_period": "2026", "previous_period": "2025"}
+    card = _run_renderer("kpi_sparkline_renderer.js", values, kpi, target_id="kpi-value")
+    assert all(part in card["tooltip"] for part in ("2026", "2025", "23", "20", "+15%"))
+    for output in (chart, card):
+        assert all("\u00b7" not in text for text in output.values())
 
 
 def test_kpi_uses_same_close_pair_on_card_and_tooltip_without_raw_diagnostics():
@@ -131,8 +152,8 @@ def test_hourly_heatmap_keeps_zeros_and_does_not_fill_missing_hours():
     html = _run_renderer("heatmap_renderer.js", data, contract)["html"]
     assert html.count('<th scope="col"') == 24
     assert html.index("00:00") < html.index("12:00") < html.index("23:00")
-    assert 'title="Пн · 00:00 · 0"' in html and ">0</td>" in html
-    assert 'title="Пн · 23:00 · Нет наблюдений"' in html
+    assert 'title="Пн, 00:00\n0"' in html and ">0</td>" in html
+    assert 'title="Пн, 23:00\nНет наблюдений"' in html
     assert "overflow:auto" in html
 
 
