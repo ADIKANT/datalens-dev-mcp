@@ -4,6 +4,7 @@ import json
 from copy import deepcopy
 
 import pytest
+from private_files import permissions
 from test_access_bindings import rights, submit
 from test_platform_catalogs import catalog
 from test_platform_environments import process, ready
@@ -244,6 +245,7 @@ def test_spark_pool_update_preserves_unselected_settings(installation):
 def test_airflow_singleton_and_protected_git_binding(installation, tmp_path):
     root = tmp_path / "protected"
     root.mkdir(mode=0o700)
+    permissions(root, 0o700)
     site = installation(secret_dir=str(root))
     row, _ = engines(site, "airflow")
     assert not site.invoke("cluster_preview", **CREATE["airflow"])["ok"]
@@ -270,7 +272,7 @@ def test_airflow_singleton_and_protected_git_binding(installation, tmp_path):
             }
         )
     )
-    secret.chmod(0o600)
+    permissions(secret, 0o600)
     plan = site.invoke("cluster_preview", **update)
     assert "allow_credential_use" in plan["required_authority"] and "private-value" not in json.dumps(plan)
     assert not submit(site, plan, "cluster_apply", operation_id="deny")["ok"]

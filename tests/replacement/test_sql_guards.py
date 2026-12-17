@@ -5,6 +5,7 @@ import json
 from contextlib import redirect_stderr
 
 import pytest
+from private_files import assert_private
 from test_access_bindings import submit
 from test_sql_editor import FAIL, GOOD, RAW, SAVED, execute, phase, prepare, starts
 
@@ -119,7 +120,8 @@ def test_provider_limits_large_pages_and_private_results(installation, tmp_path)
     assert len(page["rows"]) == 4 and page["preview_only"] and not page["complete"]
     path = Path(page["artifact"]["artifact_path"])
     try:
-        assert path.stat().st_mode & 0o777 == 0o600 and len(json.loads(path.read_text())) == 55
+        assert_private(path)
+        assert len(json.loads(path.read_text())) == 55
         receipt = OperationStore().get("first")
         assert "artifact_path" not in json.dumps(receipt) and "SELECT" not in json.dumps(receipt)
     finally:

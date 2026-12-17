@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 import re
-import tempfile
 import time
 from contextlib import contextmanager
 from copy import deepcopy
@@ -19,6 +18,7 @@ from datalens_dev_mcp.api.errors import (
     InputContractError,
     UncertainWriteError,
 )
+from datalens_dev_mcp.api.private import private_temp
 
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -361,7 +361,7 @@ class OperationStore:
         operation_id = str(record.get("operation_id") or "")
         path = self._path(operation_id)
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        descriptor, filename = tempfile.mkstemp(prefix=f".{operation_id}-", suffix=".tmp", dir=self.root)
+        descriptor, filename = private_temp(prefix=f".{operation_id}-", suffix=".tmp", dir=self.root)
         temporary = Path(filename)
         try:
             with os.fdopen(descriptor, "w", encoding="utf-8") as stream:

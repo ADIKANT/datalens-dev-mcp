@@ -2,7 +2,7 @@
 
 [Русский](access.md) · **English** · [Profile examples](configuration_en.md)
 
-Keep separate files outside the project with owner-only access (directory 700, files 600). Never put credentials in command arguments, MCP calls, chat, GitHub issues or artifacts.
+Keep separate files outside the project. On POSIX use directory mode 700 and file mode 600. On Windows follow the [private file and ACL instructions](installation.md). Never put credentials in command arguments, MCP calls, chat, GitHub issues or artifacts.
 
 ## Cloud
 
@@ -18,6 +18,8 @@ Use `DATALENS_INSTALLATION=enterprise`, the real API base including any proxy pr
 - For service accounts use `DATALENS_SERVICE_ACCOUNT_KEY_FILE` pointing to the exported JSON. Required fields are `id`, `service_account_id` and `private_key`. Additional fields are supported. A locally signed PS256 JWT carries `kid`, `iss`, `iat` and a five-minute `exp`. The `exchangeServiceAccountToken` exchange normally issues a 15-minute access token. SDK and HTTP calls share a credential renewed 60 seconds early. The provider notices a rotated key on subsequent use.
 
 Check [Public API setup](https://datalens.ru/on-premises/docs/ru/operations/api-start.html), Swagger access and CA trust. Use a local Swagger export for a disconnected site. Installation contracts and licensing determine capability.
+
+When Enterprise requires `workbookId` and `name`, create the object in a workbook. Check supported controls, settings and connectors against the installation schema. Check SQL access inside Editor separately from the availability of `runRawSqlQuery`.
 
 ### When the access probe stops before dispatch
 

@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 import pytest
+from private_files import assert_private, link
 from test_containers import book, structure
 
 from datalens_dev_mcp.operation_store import OperationStore
@@ -71,7 +72,7 @@ def exported(site):
     result = site.invoke("workbook_transfer_status", action="result", start_operation_id="begin")
     assert result["ok"] and result["inventory_status"] == "matched", result
     path = Path(result["artifact_path"])
-    assert not path.stat().st_mode & 0o077
+    assert_private(path)
     assert json.loads(path.read_bytes()) == site.routes["getWorkbookExportResult"]["data"]
     assert hashlib.sha256(path.read_bytes()).hexdigest() == result["artifact_sha256"]
     assert "native-hash" not in json.dumps(result)
@@ -137,7 +138,7 @@ def test_no_export_when_disabled_or_wrong_file_or_modified_content(installation)
     artifact = exported(site)
     path = Path(artifact["artifact_path"])
     fake = path.with_name("renamed.json")
-    fake.symlink_to(path)
+    link(fake, path)
     for p in (fake, path):
         if p == path:
             p.write_bytes(b"{}")

@@ -20,6 +20,8 @@ When `dl_auth_check` returns `stage=compatibility` and `dispatch_state=not_dispa
 
 For a private installation, ask for the output of `datalens-dev-mcp check-compatibility getWorkbooksList getWorkbook` with the required catalog methods appended. This command reads only the schema. Keep raw logs, credentials and exports local. After a compatible result, repeat the probe and read the exact target before preparing changes. Never test a capability by creating a resource.
 
+For a workbook-only Enterprise contract supply the workbook and a name. Inspect the installation controls and connector types before authoring. If `runRawSqlQuery` or `getChartData` is missing, report which checks remain. Editor SQL has separate permissions. An existing dataset query can verify its own data only. Never switch editions, create a substitute object or change installation flags to test availability.
+
 ## Authentication recovery
 
 Confirm the edition first. On Enterprise the configured service account renews access locally through the installation's token exchange. Use `dl_auth_refresh` for an explicit renewal. Static tokens require replacement in the protected profile. Check system time, key rotation, account status and licensing where relevant. Enterprise never calls YC. See [one active installation](../../datalens-maintenance/references/boundaries.md#one-active-installation) for Swagger, CA and profile selection.

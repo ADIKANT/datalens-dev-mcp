@@ -14,6 +14,7 @@ import httpx
 from datalens_dev_mcp.api.contracts import body_mismatch, compare, dependencies, digest, normalize
 from datalens_dev_mcp.api.errors import DataLensApiError
 from datalens_dev_mcp.api.schemas import OperationRegistry, resolve
+from datalens_dev_mcp.api.v3_variants import comparison_schemas
 from datalens_dev_mcp.config import DataLensConfig
 
 MAX_SPEC_SIZE = 16 * 1024 * 1024
@@ -77,7 +78,15 @@ def _envelope_mismatch(prior: dict, found: dict, spec: dict, schemas: dict, *, e
     # The SDK's Enterprise subset can inherit Cloud IAM/organization labels.
     # Only the selected Enterprise v3 client actually sends this Bearer-only wire.
     reviewed = enterprise and version == "3" and not candidate
-    bearer = (reviewed and prior["security"] in ([{"IAM token": []}, {"Organization ID": []}], [{"Access token": []}])
+    # The credential exchange is owned by EnterpriseCredential only. Some
+    # documents label the bootstrap operation with the privileged Bearer policy.
+    exchange = (reviewed and prior["method"] == "exchangeServiceAccountToken"
+                and prior.get("backend") == "enterprise_credentials" and prior["security"] == []
+                and found["security"] == [{"Access token": []}] and found["authorization_scope"] == "privileged"
+                and all(resolve(found[part], schemas) == prior[part] and len(found[part]) == 1
+                        for part in ("request_schema", "response_schema")))
+    bearer = (reviewed and (exchange or prior["security"] in (
+                  [{"IAM token": []}, {"Organization ID": []}], [{"Access token": []}]))
               and _enterprise_bearer(found["security"], spec.get("components", {}).get("securitySchemes", {})))
     if not bearer:
         if not found["security"] and prior["security"]:
@@ -90,7 +99,7 @@ def _envelope_mismatch(prior: dict, found: dict, spec: dict, schemas: dict, *, e
 
     operation = spec["paths"][found["endpoint"]][found["http_method"].lower()]
     if (found["authorization_scope"] != prior["authorization_scope"]
-            and not (reviewed and "x-mcp-scope" not in operation)):
+            and not exchange and not (reviewed and "x-mcp-scope" not in operation)):
         return "scope_changed", "/x-mcp-scope"
     if found["provider_mcp_disabled"] != prior["provider_mcp_disabled"]:
         return "mcp_policy_changed", "/x-mcp-disabled"
@@ -286,6 +295,8 @@ class InstallationCapabilities:
         for name, path in active.get("invalid_refs", {}).items():
             self.diagnostics[name] = _diagnostic("invalid_reference", path)
         self.revision = digest([sorted(rejected), {k: v["schema_digest"] for k, v in active["operations"].items()}])
+        reference, guards = (comparison_schemas(cfg.installation, self.packaged.schemas, active["schemas"])
+                             if cfg.api_version == "3" else (self.packaged.schemas, {}))
         accepted = []
         for name, found in active["operations"].items():
             if name in rejected:
@@ -314,7 +325,8 @@ class InstallationCapabilities:
             except (TypeError, ValueError, KeyError, AttributeError, RecursionError):
                 issue = ("invalid_operation", "/paths")
             if not same and not issue:
-                issue = body_mismatch(prior, found, baseline.schemas, active["schemas"])
+                expected = reference if baseline is self.packaged else baseline.schemas
+                issue = body_mismatch(prior, found, expected, active["schemas"])
                 if cfg.api_version != "3" or extension:
                     issue = issue or ("exact_contract_required", "/paths")
             if issue:
@@ -329,7 +341,10 @@ class InstallationCapabilities:
                     and found["security_scheme_digest"] != prior.get("security_scheme_digest"))):
                 notes.append("enterprise_bearer" if len(found["security"]) == 1 else "security_order")
             if found["authorization_scope"] != prior["authorization_scope"]:
-                notes.append("catalog_scope_retained")
+                if name == "exchangeServiceAccountToken" and found["authorization_scope"] == "privileged":
+                    prior = {**prior, "authorization_scope": "privileged"}
+                else:
+                    notes.append("catalog_scope_retained")
             if not same:
                 notes.append("compatible_body_change")
             # Provider tags and missing MCP annotations never redefine a reviewed effect or scope.
@@ -339,7 +354,7 @@ class InstallationCapabilities:
                              "experimental": prior["experimental"] or found["experimental"],
                              "deprecated": prior["deprecated"] or found["deprecated"],
                              "installation_available": True})
-        self.registry = OperationRegistry(accepted, schemas=active["schemas"], metadata={
+        self.registry = OperationRegistry(accepted, schemas=active["schemas"], request_guards=guards, metadata={
             **self.packaged.metadata, "api_version": cfg.api_version, "installation_verified": True,
         })
         self.status = "verified"

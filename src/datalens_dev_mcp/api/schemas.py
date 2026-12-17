@@ -12,6 +12,7 @@ from jsonschema import Draft202012Validator, ValidationError, validators
 from datalens_dev_mcp.api.contracts import REF, dependencies, digest
 from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError
 from datalens_dev_mcp.api.policy import policy
+from datalens_dev_mcp.api.v3_variants import local_connector
 
 JSON = dict[str, Any]
 # Cloud v3 omits links on getEntries unless includeLinks is true.
@@ -24,9 +25,8 @@ _UPDATE_CONNECTION_NAME_CONFLICT = frozenset({
 
 
 def _provider_pattern(validator, pattern, instance, schema):
-    # The two metric comparison color definitions carry a JavaScript /i
-    # suffix. Keep the spec intact and adapt this exact pattern at validation.
-    if pattern == r"^#(?:[\da-f]{3}|[\da-f]{6})$/i":
+    # Match ASCII hex colors in both the JavaScript /i form and the explicit case variant.
+    if pattern in {r"^#(?:[\da-f]{3}|[\da-f]{6})$/i", r"^#(?:[\da-fA-F]{3}|[\da-fA-F]{6})$"}:
         pattern = r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\Z"
     # Public API v3 requires exactly 13 characters, even before a newline.
     if pattern == r"^[0-9a-z]{13}$":
@@ -155,9 +155,11 @@ def example(schema: JSON, definitions: JSON, depth: int = 0, *, variant: int = 0
 
 
 class OperationRegistry:
-    def __init__(self, operations: list[JSON], *, schemas: JSON | None = None, metadata: JSON | None = None) -> None:
+    def __init__(self, operations: list[JSON], *, schemas: JSON | None = None,
+                 metadata: JSON | None = None, request_guards: JSON | None = None) -> None:
         self._operations = {item["method"]: {**item, **policy(item)} for item in operations}
         self.schemas = schemas or {}
+        self._request_schemas = {**self.schemas, **request_guards} if request_guards else self.schemas
         self.metadata = metadata or {}
         if self.metadata.get("installation_verified"):
             for item in self._operations.values():
@@ -264,7 +266,9 @@ class OperationRegistry:
             key = candidate.removeprefix(REF)
             original = pinned.schemas.get(key, {})
             if (candidate in mapping.values() and "name" in original.get("required", [])
-                    and original == self.schemas.get(key)):
+                    and (original == self.schemas.get(key)
+                         or operation["api_version"] == "3" and self.metadata.get("installation_verified")
+                         and local_connector(key, original) == self.schemas.get(key))):
                 return True
         return False
 
@@ -292,11 +296,21 @@ class OperationRegistry:
             branch["required"].remove("name")
         return branch
 
+    def _verified_enterprise_entries(self, operation: JSON) -> bool:
+        if (not self.metadata.get("installation_verified") or operation.get("installation") != "enterprise"
+                or operation["api_version"] != "3"):
+            return False
+        pinned = OperationRegistry.load("enterprise")
+        schemas = [operation["request_schema"], operation["response_schema"]]
+        return (all(operation[k] == pinned.get("getEntries")[k] for k in ("request_schema", "response_schema"))
+                and dependencies(schemas, self.schemas) == dependencies(schemas, pinned.schemas))
+
     def validate_response(self, method: str, value: Any, *, request: JSON | None = None) -> None:
         """Validate live envelopes. The strict schema and evidence gate stay unchanged."""
         operation = self._operations[method]
         schema = operation["response_schema"]
-        if (method == "getEntries" and operation.get("schema_digest") == _CLOUD_ENTRIES_V3
+        if (method == "getEntries" and (operation.get("schema_digest") == _CLOUD_ENTRIES_V3
+                or self._verified_enterprise_entries(operation))
                 and request is not None and request.get("includeLinks", False) is False
                 and isinstance(value, dict) and isinstance(value.get("entries"), list)):
             # Validate a projection only. Keep an omitted field absent on the wire
@@ -340,7 +354,8 @@ class OperationRegistry:
                 return
             raise DataLensApiError(f"{method}: expected object result", method=method,
                                    remote_code="invalid_response", response_received=True, stage="response_validation")
-        validator = ProviderValidator({"components": {"schemas": self.schemas}, "allOf": [schema]})
+        definitions = self.schemas if response else self._request_schemas
+        validator = ProviderValidator({"components": {"schemas": definitions}, "allOf": [schema]})
         error = next(validator.iter_errors(value), None)
         if error is None:
             return

@@ -6,11 +6,29 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import stat
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from datalens_dev_mcp.api.errors import DataLensApiError, DataLensSafetyError, InputContractError
+
+
+def create_private(path: Path) -> int:
+    """Create exclusively, with private permissions from the first byte."""
+    if os.name == "nt":
+        from datalens_dev_mcp.api.windows_private import file_descriptor
+
+        return file_descriptor(path.absolute(), create=True)
+    return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+
+
+def private_temp(*, prefix: str, dir: Path, suffix: str = "") -> tuple[int, str]:
+    if os.name != "nt":
+        return tempfile.mkstemp(prefix=prefix, suffix=suffix, dir=dir)
+    path = dir.absolute() / (prefix + secrets.token_hex(12) + suffix)
+    return create_private(path), str(path)
 
 
 def read_private(path: str | Path, *, limit: int, sha256: str | None = None) -> bytes:
@@ -18,13 +36,17 @@ def read_private(path: str | Path, *, limit: int, sha256: str | None = None) -> 
         location = Path(path).expanduser()
         if not location.is_absolute() or location.is_symlink():
             raise ValueError
-        fd = os.open(location, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        if os.name == "nt":
+            from datalens_dev_mcp.api.windows_private import file_descriptor
+
+            fd = file_descriptor(location, create=False)
+        else:
+            fd = os.open(location, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as stream:
             info = os.fstat(stream.fileno())
             if (
                 not stat.S_ISREG(info.st_mode)
-                or info.st_uid != os.getuid()
-                or info.st_mode & 0o077
+                or (os.name != "nt" and (info.st_uid != os.getuid() or info.st_mode & 0o077))
                 or info.st_size > limit
             ):
                 raise ValueError

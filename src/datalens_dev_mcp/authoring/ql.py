@@ -89,8 +89,11 @@ def prepare_ql(client, specification: Mapping, *, name, location, registry: Oper
         raise InputContractError("Unsupported ql/language or ql/visualization")
     if connection is None:
         # This object is used only in the pure static preview. Dispatch re-reads the actual connection.
-        connector = {"sql": "postgres", "promql": "promql", "monitoringql": "monitoring"}[language]
-        if connector_features(connector, registry)["status"] == "not_in_schema":
+        types = registry.schemas.get("ConnectionCreate", {}).get("discriminator", {}).get("mapping", {})
+        preferred = {"sql": "postgres", "promql": "promql", "monitoringql": "monitoring"}[language]
+        connector = next((key for key in (preferred, *types)
+                          if connector_features(key, registry).get("ql_language") == language), None)
+        if connector is None:
             raise InputContractError("ql/language: unavailable in this edition")
         connection = dl.Connection(id=cid, type=connector)
     else:

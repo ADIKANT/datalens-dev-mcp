@@ -16,15 +16,17 @@ For an existing installation retain the previous verified wheel and plugin revis
 
 Set `DATALENS_ENV_FILE` in the MCP process environment to the selected external profile. Cloud uses IAM and an organization. Enterprise uses a static access token or a service account key, even in an isolated network with local Swagger. For independent skills attribution set `DATALENS_PLUGIN_ROOT` to that plugin's absolute root or use the host's `CODEX_PLUGIN_ROOT`. Missing evidence leaves the observed skills version unknown.
 
-On Windows, stop the existing DataLens stdio process before replacing its executable. Use the Python interpreter beside that executable in the registered virtual environment. Verify the wheel against the release checksum and retain the previous wheel. For a compatible patch with unchanged dependencies, the following PowerShell example uses a local wheel and the existing profile.
+On Windows, stop the existing DataLens stdio process before replacing its executable. Use the Python interpreter beside that executable in the registered virtual environment. Verify the wheel against the release checksum and retain the previous wheel. The Windows package requires `pywin32` and `tzdata`. For an offline upgrade, place their verified wheels for the target Python version and architecture beside the plugin wheel. Keep the existing profile.
 
 ```powershell
 $wheel = Read-Host "Path to the verified wheel"
-& .\.venv\Scripts\python.exe -m pip install --no-index --no-deps --upgrade $wheel
+& .\.venv\Scripts\python.exe -m pip install --no-index --find-links (Split-Path -Parent $wheel) --upgrade $wheel
 & .\.venv\Scripts\python.exe -m pip check
 & .\.venv\Scripts\datalens-dev-mcp.exe --version
-& .\.venv\Scripts\datalens-dev-mcp.exe check-compatibility getWorkbooksList getWorkbook
+& .\.venv\Scripts\datalens-dev-mcp.exe check-compatibility getWorkbooksList getWorkbook getConnection createEditorChart getEditorChart createDashboard getDashboard
 ```
+
+On Windows store private inputs and `DATALENS_SECRET_DIR` on a local NTFS drive outside Git. The current user must own them. Only the owner, SYSTEM and local Administrators may have access. Avoid junctions, network paths, hard links and alternate data streams. Newly created private files grant access to the owner only.
 
 Keep the configured server command, arguments and `DATALENS_ENV_FILE`. See [Enterprise diagnostics](access_en.md#when-the-access-probe-stops-before-dispatch) for interpreting the report.
 

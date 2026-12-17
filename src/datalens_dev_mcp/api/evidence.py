@@ -13,7 +13,7 @@ from typing import Any
 
 from datalens_dev_mcp.api.discovery import unavailable
 from datalens_dev_mcp.api.errors import DataLensApiError, DataLensSafetyError, InputContractError, safe_diagnostic_id
-from datalens_dev_mcp.api.private import check_portable, check_query_output, secure_delivery_url
+from datalens_dev_mcp.api.private import check_portable, check_query_output, create_private, secure_delivery_url
 from datalens_dev_mcp.api.schemas import OperationRegistry, resolve
 from datalens_dev_mcp.operation_store import OperationStore
 
@@ -29,7 +29,7 @@ def contracts_for(runtime: Any, method: str) -> OperationRegistry:
 def private_result(data: bytes, extension: str, scope: str) -> dict:
     directory = Path(tempfile.mkdtemp(prefix="datalens-" + scope[:12] + "-"))
     output = directory / ("result." + extension)
-    with os.fdopen(os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+    with os.fdopen(create_private(output), "wb") as stream:
         stream.write(data)
     return {"artifact_path": str(output), "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 

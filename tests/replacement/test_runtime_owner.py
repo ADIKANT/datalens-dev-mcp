@@ -151,19 +151,26 @@ def test_yc_refresh_restores_system_paths_needed_by_desktop_processes(monkeypatc
         assert kwargs["stdin"] is auth_module.subprocess.DEVNULL
         return SimpleNamespace(returncode=0, stdout="fresh-synthetic\n")
 
-    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    import os
+
+    helper = r"C:\Tools\yc.exe" if os.name == "nt" else "/synthetic/bin/yc"
+    system = r"C:\Windows\System32" if os.name == "nt" else "/usr/bin:/bin"
+    monkeypatch.setenv("PATH", system)
     monkeypatch.setattr(auth_module.subprocess, "run", fake_run)
 
-    assert refresh_iam_token_with_yc(yc_binary="/synthetic/bin/yc", allow_browser=allow_browser) == "fresh-synthetic"
+    assert refresh_iam_token_with_yc(yc_binary=helper, allow_browser=allow_browser) == "fresh-synthetic"
     assert seen["command"] == [
-        "/synthetic/bin/yc",
+        helper,
         "iam",
         "create-token",
         *([] if allow_browser else ["--no-browser"]),
         "--no-user-output",
     ]
     assert seen["timeout"] == (120.0 if allow_browser else 15.0)
-    assert str(seen["env"]["PATH"]).split(":") == [
+    if os.name == "nt":
+        assert str(seen["env"]["PATH"]).split(os.pathsep) == [r"C:\Tools", system]
+        return
+    assert str(seen["env"]["PATH"]).split(os.pathsep) == [
         "/synthetic/bin",
         "/usr/bin",
         "/bin",

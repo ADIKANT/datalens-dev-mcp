@@ -92,7 +92,8 @@ def check(site: Path) -> None:
             paths = [(folder / name).relative_to(site).as_posix() for name in tabs]
             exact((f["path"] for f in version["files"]), paths, f"tab paths for {folder}")
             for record in version["files"]:
-                body = (site / record["path"]).read_bytes()
+                # Manifest lengths and digests cover canonical LF text, including on a CRLF checkout.
+                body = (site / record["path"]).read_bytes().replace(b"\r\n", b"\n")
                 if len(body) != record["bytes"] or hashlib.sha256(body).hexdigest() != record["sha256"]:
                     raise ValueError(f"Size or checksum differs for {record['path']}")
 

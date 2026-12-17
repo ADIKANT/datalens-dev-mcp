@@ -8,6 +8,7 @@ import ssl
 from pathlib import Path
 
 import pytest
+from private_files import assert_private, permissions
 from test_access_bindings import submit
 from test_platform_environments import ready
 
@@ -35,7 +36,7 @@ def objects(site, exists=False):
 def upload(site, tmp_path):
     path = tmp_path / "synthetic.csv"
     path.write_bytes(SOURCE)
-    path.chmod(0o600)
+    permissions(path, 0o600)
     return {**DEST, "action": "upload", "source_file": str(path), "sha256": SHA}
 
 
@@ -119,7 +120,8 @@ def test_download_uses_private_output(installation, bucket):
     assert requests[0][0] == "GET" and requests[0][2] is None
     assert result["readback_verified"] and result["artifact"]["sha256"] == SHA, result
     target = Path(result["artifact"]["artifact_path"])
-    assert target.read_bytes() == SOURCE and target.stat().st_mode & 0o777 == 0o600
+    assert_private(target)
+    assert target.read_bytes() == SOURCE
     assert "synthetic-signature" not in json.dumps(result)
     target.unlink()
     target.parent.rmdir()
@@ -197,13 +199,14 @@ def test_external_link_and_checksum_contract(installation, tmp_path, bucket):
     args = {**DEST, "action": "upload", "size": len(SOURCE), "content_md5": MD5}
     assert not site.invoke("storage_preview", **{**args, "content_md5": "!" * 24})["ok"]
     file_args = upload(site, tmp_path)
-    Path(file_args["source_file"]).chmod(0o644)
+    permissions(Path(file_args["source_file"]), 0o644)
     assert not site.invoke("storage_preview", **file_args)["ok"]
     assert not link(site, args)["ok"]
     result = link(site, args, export_to_file=True)
     assert result["ok"] and "synthetic-signature" not in json.dumps(result)
     target = Path(result["artifact"]["artifact_path"])
-    assert target.read_text() == URL and target.stat().st_mode & 0o777 == 0o600
+    assert_private(target)
+    assert target.read_text() == URL
     assert not site.invoke("storage_transfer", **TRANSFER)["ok"] and not bucket[0]
     target.unlink()
     target.parent.rmdir()

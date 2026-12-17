@@ -34,7 +34,8 @@ def refresh_iam_token_with_yc(
     binary_path = Path(yc_binary)
     if binary_path.is_absolute():
         path_entries.insert(0, str(binary_path.parent))
-    for system_path in ("/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"):
+    system_paths = () if os.name == "nt" else ("/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
+    for system_path in system_paths:
         if system_path not in path_entries:
             path_entries.append(system_path)
     env["PATH"] = os.pathsep.join(dict.fromkeys(path_entries))

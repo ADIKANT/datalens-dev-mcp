@@ -7,6 +7,7 @@ from io import BytesIO
 import datalens_sdk
 import httpx
 import pytest
+from private_files import permissions
 
 from datalens_dev_mcp.api.runtime import DataLensRuntime
 from datalens_dev_mcp.api.sdk_adapter import SdkAdapter
@@ -1103,12 +1104,12 @@ def test_public_unbranched_type_has_no_publish_dispatch(install_runtime, object_
 def test_native_stdio_http_fault_receipts(tmp_path, fault):
     """Real stdio process and local HTTP; optional exact installed interpreter."""
     import os
-    import selectors
     import socket
     import subprocess
     import sys
     import time
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from queue import Queue
     from threading import Event, Thread
 
     state = dataset_state()
@@ -1137,7 +1138,7 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
                 state["savedId"] = "A2"
                 durable.write_text(json.dumps({"effects": len(effects), "state": state}))
                 if fault == "receipt_storage":
-                    (tmp_path / "datalens-dev-mcp" / "operations").chmod(0o500)
+                    permissions(tmp_path / "datalens-dev-mcp" / "operations", 0o500)
                 if fault == "lost_response":
                     self.connection.shutdown(socket.SHUT_RDWR)
                     self.connection.close()
@@ -1177,8 +1178,15 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
     interpreter = os.environ.get("DATALENS_TEST_PYTHON", sys.executable)
     process = subprocess.Popen([interpreter, "-I", "-m", "datalens_dev_mcp.cli", "stdio"], cwd=tmp_path,
                                env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    selector = selectors.DefaultSelector()
-    selector.register(process.stdout, selectors.EVENT_READ)
+    # Windows select() supports sockets only. Keep a bounded wait for pipe reads.
+    output = Queue()
+
+    def responses():
+        for line in process.stdout:
+            output.put(line)
+
+    reader = Thread(target=responses, daemon=True)
+    reader.start()
     request_id = 0
     def call(name, arguments):
         nonlocal request_id
@@ -1186,8 +1194,7 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
         process.stdin.write(json.dumps({"id": request_id, "method": "tools/call", "params": {
             "name": name, "arguments": arguments}}) + "\n")
         process.stdin.flush()
-        assert selector.select(5), f"stdio response missing for {name}"
-        response = json.loads(process.stdout.readline())
+        response = json.loads(output.get(timeout=8))
         assert response["id"] == request_id
         return response.get("result", {}).get("structuredContent", response)
     try:
@@ -1226,7 +1233,7 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
             assert repeated["status"] == "uncertain"
             assert len(effects) == 1
         if fault == "receipt_storage":
-            (tmp_path / "datalens-dev-mcp" / "operations").chmod(0o700)
+            permissions(tmp_path / "datalens-dev-mcp" / "operations", 0o700)
             assert result["code"] == "receipt_storage_failed", result
             assert result["receipt_persisted"] is False
             assert result["results"][0]["effect_outcome"] == "applied"
@@ -1251,13 +1258,14 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
                                  "print(json.dumps(dl_operation_get('local-fault')))")], cwd=tmp_path, env=env,
                                capture_output=True, text=True, check=True, timeout=5)
         assert json.loads(probe.stdout)["results"] == receipt["results"]
-        assert not process.stdout.read(), "late duplicate stdio response"
+        reader.join(3)
+        assert not reader.is_alive() and output.empty(), "late duplicate stdio response"
     finally:
         release_response.set()
         if process.poll() is None:
             process.kill()
             process.wait()
-        selector.close()
+        reader.join(3)
         http.shutdown()
         http.server_close()
         thread.join(2)

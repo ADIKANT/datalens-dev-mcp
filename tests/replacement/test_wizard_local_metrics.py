@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from datalens_sdk import DataLensClientEnterprise, DataLensClientYC, Dataset, EntryLocation
+from private_files import assert_private
 from test_native_wizard import DATE, draft, visual
 
 from datalens_dev_mcp.authoring.advice import advice
@@ -114,7 +115,7 @@ def test_wizard_wire_preview_matches_local_fields_without_provider(tmp_path, edi
     item = valid["items"][0]["prepared_request"]
     assert item["method"] == "createWizardChart" and not item["runtime_added_fields"]
     file = Path(item["artifact_path"])
-    assert file.stat().st_mode & 0o777 == 0o600
+    assert_private(file)
     assert hashlib.sha256(file.read_bytes()).hexdigest() == item["request_sha256"]
     payload = json.loads(file.read_bytes())
     assert payload["workbookId"] == "synthetic"
