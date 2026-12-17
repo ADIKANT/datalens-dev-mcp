@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.9
+
+- Recognize Enterprise v3 HTTP Bearer declarations and retain reviewed access scopes when Swagger omits MCP annotations. Check request and response changes independently. Block an incompatible operation before dispatch and identify its first mismatch.
+- Add `check-compatibility` for a local, redacted Swagger comparison. Report compatibility details in capability queries, method descriptions and errors.
+- Support Windows locks and receipt replacement for object saves. Use UTF-8 on MCP pipes and test synthetic Enterprise read and write paths on Windows.
+
 ## 1.8.8
 
 - Remove decorative middle dots from KPI and time series tooltips, quarter labels, heatmap cells and matrix headers. Preserve exact input values and escape each header before adding line breaks.

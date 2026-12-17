@@ -6,7 +6,7 @@ import uuid
 from typing import Any
 
 ERROR_DIAGNOSTIC_FIELDS = ("stage", "method", "http_status", "provider_code", "request_id", "trace_id", "retry_after_sec",
-                           "response_received", "provider_diagnostics")
+                           "response_received", "provider_diagnostics", "compatibility")
 
 
 def safe_diagnostic_id(value: Any) -> str | None:
@@ -50,6 +50,7 @@ class DataLensApiError(RuntimeError):
         request_id: str | None = None,
         trace_id: str | None = None,
         provider_diagnostics: dict[str, Any] | None = None,
+        compatibility: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.operation_id: str | None = None
@@ -67,6 +68,7 @@ class DataLensApiError(RuntimeError):
         self.request_id = safe_diagnostic_id(request_id)
         self.trace_id = safe_diagnostic_id(trace_id)
         self.provider_diagnostics = provider_diagnostics
+        self.compatibility = compatibility
 
 
 class UncertainWriteError(DataLensApiError):
@@ -146,7 +148,11 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
     effect_possible = effect_possible and not not_dispatched
     if not_dispatched and isinstance(error, DataLensApiError) and error.stage in {"compatibility", "enterprise_auth"}:
         code = error.remote_code or "unverified"
-        action = "Check the active connection, credential and selected API contract before continuing."
+        if error.compatibility:
+            action = ("Refresh dl_capabilities for this method and check the reported Swagger path. "
+                      "The call stopped before dispatch. No permissions were tested by this call.")
+        else:
+            action = "Check the active connection, credential and selected API contract before continuing."
     elif isinstance(error, InputContractError):
         code = "input_error"
         action = "Correct the stated input contract; the request was rejected before provider dispatch."
@@ -250,6 +256,8 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
             result["provider_code"] = safe_diagnostic_id(error.remote_code)
         elif error.provider_diagnostics is not None:
             result["provider_diagnostics"] = error.provider_diagnostics
+        if error.compatibility:
+            result["compatibility"] = error.compatibility
         if error.retry_after_sec is not None:
             result["retry_after_sec"] = error.retry_after_sec
         guidance = {
