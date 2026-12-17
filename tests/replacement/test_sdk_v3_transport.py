@@ -1233,7 +1233,10 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
             assert repeated["status"] == "uncertain"
             assert len(effects) == 1
         if fault == "receipt_storage":
-            permissions(tmp_path / "datalens-dev-mcp" / "operations", 0o700)
+            directory = tmp_path / "datalens-dev-mcp" / "operations"
+            permissions(directory, 0o700)
+            with (directory / ".store.lock").open("r+b"):
+                pass
             assert result["code"] == "receipt_storage_failed", result
             assert result["receipt_persisted"] is False
             assert result["results"][0]["effect_outcome"] == "applied"
@@ -1243,7 +1246,7 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
             assert len(effects) == 1
             reconciled = call("dl_operation_reconcile", {"operation_id": "local-fault"})
             assert len(effects) == 1
-            assert reconciled["status"] == ("uncertain" if fault == "readback_429" else "completed")
+            assert reconciled["status"] == ("uncertain" if fault == "readback_429" else "completed"), reconciled
         if fault == "healthy":
             assert result["status"] == "completed", result
         receipt = call("dl_operation_get", {"operation_id": "local-fault"})

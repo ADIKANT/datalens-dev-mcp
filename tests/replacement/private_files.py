@@ -14,9 +14,13 @@ def permissions(path, mode):
     # Block file creation during a simulated storage failure, retaining the
     # fixture owner's rights to restore the owner and ACL after the fault.
     rights = "FA" if mode & 0o200 else "FRFXWDWO"
+    # SetNamedSecurityInfo also replaces inherited entries on existing children.
+    # Only the directory loses create-file permission. Existing lock files must
+    # remain writable while the test blocks receipt replacement and restores it.
+    children = f"(A;OICIIO;FA;;;{sid})" if path.is_dir() else ""
     extra = "(A;;FR;;;WD)" if mode & 0o077 else ""
     descriptor = security.ConvertStringSecurityDescriptorToSecurityDescriptor(
-        f"D:P(A;;{rights};;;{sid}){extra}", security.SDDL_REVISION_1
+        f"D:P(A;;{rights};;;{sid}){children}{extra}", security.SDDL_REVISION_1
     )
     security.SetNamedSecurityInfo(
         str(path), security.SE_FILE_OBJECT,
