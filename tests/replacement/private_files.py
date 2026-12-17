@@ -11,7 +11,9 @@ def permissions(path, mode):
     import win32security as security
 
     sid = user_sid()
-    rights = "FA" if mode & 0o200 else "FRFX"
+    # Block file creation during a simulated storage failure, retaining the
+    # fixture owner's rights to restore the owner and ACL after the fault.
+    rights = "FA" if mode & 0o200 else "FRFXWDWO"
     extra = "(A;;FR;;;WD)" if mode & 0o077 else ""
     descriptor = security.ConvertStringSecurityDescriptorToSecurityDescriptor(
         f"D:P(A;;{rights};;;{sid}){extra}", security.SDDL_REVISION_1
