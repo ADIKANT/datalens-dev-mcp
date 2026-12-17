@@ -32,8 +32,9 @@ def describe(method: str, *, installation: str | None, detail: bool, section: st
                 "next_action": "Use dl_capabilities to filter supported methods by edition and group."}
     op["availability"] = caps.state(method) if active and version == caps.config.api_version else "unverified"
     op["installation_available"] = (method in caps.available if active and version == caps.config.api_version and caps.available is not None else None)
-    if op["availability"] in {"unsupported_version", "schema_mismatch"}:
+    if active and version == caps.config.api_version and (issue := caps.diagnostic(method)):
         op["execution_blocked"] = True
+        op["compatibility"] = issue
     return {"ok": True, "operation": op, "schema_kind": op["contract_kind"], "full_payload_schema": detail}
 
 
@@ -75,6 +76,8 @@ def dl_capabilities(installation: str | None = None, api_version: str | None = N
         rows.append({k: row[k] for k in ("method", "group", "effect", "tool", "implementation_status",
                                          "verification_status", "availability", "permission_verified",
                                          "experimental", "deprecated", "changed")})
+        if selected:
+            rows[-1].update(caps.comparison(name))
     end = offset + page_size
     details = {}
     if connector_type:

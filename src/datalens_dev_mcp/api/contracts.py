@@ -91,6 +91,14 @@ def _auth_operation(version: str) -> JSON:
             "requestBody": body("saToken"), "responses": {"200": body("accessToken")}}
 
 
+class _InvalidReference(ValueError):
+    """Identify only the envelope section, never an untrusted reference target."""
+
+    def __init__(self, section: str):
+        super().__init__("Invalid local schema reference")
+        self.path = "/" + section + "/$ref"
+
+
 def _contract(spec: JSON, version: str, path: str, verbs: JSON, verb: str, name: str,
               schemas: JSON, hashes: JSON, text_hashes: JSON) -> JSON:
     op = verbs[verb]
@@ -102,6 +110,8 @@ def _contract(spec: JSON, version: str, path: str, verbs: JSON, verb: str, name:
     response = responses[0] if len(responses) == 1 else {"anyOf": responses} if responses else {}
     security = op.get("security", spec.get("security", []))
     schemes = spec.get("components", {}).get("securitySchemes", {})
+    if not isinstance(security, list) or not all(isinstance(rule, dict) for rule in security):
+        raise TypeError("Expected OpenAPI security requirements")
     required_schemes = {key for rule in security for key in rule}
     formats = sorted(body.get("content", {}))
     wire = {
@@ -114,7 +124,12 @@ def _contract(spec: JSON, version: str, path: str, verbs: JSON, verb: str, name:
         "request_schema": structural(request), "response_schema": structural(response),
         "request_required": bool(body.get("required", False)),
     }
-    related = dependencies([wire["request_schema"], wire["response_schema"], wire["parameters"]], schemas)
+    related = {}
+    for section in ("request_schema", "response_schema", "parameters"):
+        try:
+            related.update(dependencies(wire[section], schemas))
+        except ValueError as exc:
+            raise _InvalidReference(section) from exc
     return {
         **wire, "method": name, "api_version": version,
         "authorization_scope": op.get("x-mcp-scope"), "provider_mcp_disabled": bool(op.get("x-mcp-disabled")),
@@ -147,6 +162,7 @@ def normalize(spec: JSON, *, include_token_exchange: bool = False, rejected: set
     if include_token_exchange:
         paths.setdefault("/rpc/exchangeServiceAccountToken", {"post": _auth_operation(version)})
     routes: JSON = {}
+    invalid_refs = {}
     for path, verbs in sorted(paths.items()):
         if not isinstance(verbs, dict):
             if rejected is None:
@@ -167,17 +183,24 @@ def normalize(spec: JSON, *, include_token_exchange: bool = False, rejected: set
                 continue
             try:
                 routes[name] = _contract(spec, version, path, verbs, verb, name, schemas, hashes, text_hashes)
-            except (ValueError, TypeError, AttributeError, KeyError, IndexError, RecursionError):
+            except (ValueError, TypeError, AttributeError, KeyError, IndexError, RecursionError) as exc:
                 if rejected is None:
                     raise
                 rejected.add(name)
-    return {"api_version": version, "operations": routes, "schemas": schemas, "text_digests": text_hashes}
+                if isinstance(exc, _InvalidReference):
+                    invalid_refs[name] = exc.path
+    result = {"api_version": version, "operations": routes, "schemas": schemas, "text_digests": text_hashes}
+    if invalid_refs:
+        result["invalid_refs"] = invalid_refs
+    return result
 
 
 def _classify(key: str, old: Any, new: Any, added: bool, removed: bool) -> str:
     if key == "description_digest":
         return "text_review"
     if key == "required" and isinstance(old, list) and isinstance(new, list):
+        if not all(isinstance(item, str) for item in [*old, *new]):
+            return "breaking"
         return "breaking" if set(new) - set(old) else "compatible"
     if key in {"security", "security_scheme_digest", "request_formats", "response_formats", "parameters", "authorization_scope", "provider_mcp_disabled", "experimental",
                "deprecated", "default", "writeOnly", "readOnly", "group"}:
@@ -315,3 +338,119 @@ def compare(previous: JSON, current: JSON) -> JSON:
     return {"added": added, "removed": removed, "possible_renames": renamed, "changed": changes,
             "schema_changes": schema_changes, "new_operations_require_review": added,
             "api_version_changed": previous["api_version"] != current["api_version"]}
+
+
+def _set_values(values: Any) -> set[str]:
+    """Compare literal values without treating True as 1 or sorting inside a literal."""
+    if not isinstance(values, list):
+        raise TypeError("Expected a schema list")
+    unique = {digest(item) for item in values}
+    if len(unique) != len(values):
+        raise ValueError("Duplicate schema value")
+    return unique
+
+
+def body_mismatch(prior: JSON, found: JSON, packaged: JSON, installed: JSON) -> tuple[str, str] | None:
+    """Compare v3 JSON contracts by direction. Paths come only from the reviewed side.
+
+    The release diff still records every change, including local component names.
+    This walk pairs reachable schemas, so a change in an unrelated schema, header
+    or description cannot change the verdict on an optional property.
+    """
+    for part in ("request_schema", "response_schema"):
+        try:
+            issue = _schema_mismatch(prior[part], found[part], packaged, installed, part)
+        except (ValueError, TypeError, AttributeError, IndexError, KeyError, RecursionError):
+            return "invalid_schema", "/" + part
+        if issue:
+            return issue
+    return None
+
+
+def _schema_mismatch(expected: JSON, actual: JSON, packaged: JSON, installed: JSON, part: str) -> tuple[str, str] | None:
+    seen: set[tuple[int, int]] = set()
+    request = part == "request_schema"
+
+    def visit(old: Any, new: Any, path: str) -> tuple[str, str] | None:
+        if not isinstance(old, dict) or not isinstance(new, dict):
+            return None if digest(old) == digest(new) else ("schema_changed", path)
+        if "$ref" in old or "$ref" in new:
+            # A sibling constraint still applies in OpenAPI 3.1.
+            if (any("$ref" in node and len(node) > 1 for node in (old, new))
+                    and ("$ref" not in old or "$ref" not in new
+                         or {**old, "$ref": None} != {**new, "$ref": None})):
+                return "reference_changed", path + "/$ref"
+            if "$ref" in old:
+                old = packaged[old["$ref"][len(REF):]]
+            if "$ref" in new:
+                new = installed[new["$ref"][len(REF):]]
+            if "$ref" in old or "$ref" in new:
+                return "reference_changed", path + "/$ref"
+            pair = (id(old), id(new))
+            if pair in seen:
+                return None
+            seen.add(pair)
+
+        required, supplied = old.get("required", []), new.get("required", [])
+        if (not isinstance(supplied, list) or not all(isinstance(v, str) for v in supplied)
+                or len(set(supplied)) != len(supplied)):
+            return "invalid_schema", path + "/required"
+        if request and set(supplied) - set(required):
+            return "required_field_added", path + "/required"
+        if not request and set(required) - set(supplied):
+            return "required_field_removed", path + "/required"
+
+        for key in sorted(old.keys() | new.keys()):
+            if key == "required":
+                continue
+            # Never copy an installation-only keyword, field, reference or value.
+            location = path + "/" + key if key in old else path
+            before, after = old.get(key), new.get(key)
+            if key == "properties" and isinstance(after, dict):
+                for field, schema in (before or {}).items():
+                    child = location + "/" + field.replace("~", "~0").replace("/", "~1")
+                    if field not in after:
+                        return "field_removed", child
+                    if issue := visit(schema, after[field], child):
+                        return issue
+            elif key == "not" and request and key not in old:
+                # An exclusive pair of newly added optional fields (e.g. branch/revId)
+                # cannot exclude any request previously valid in a closed object.
+                added = new.get("properties", {}).keys() - old.get("properties", {}).keys()
+                if (old.get("additionalProperties") is not False or not isinstance(after, dict)
+                        or set(after) != {"required"} or not isinstance(after["required"], list)
+                        or len(after["required"]) != 2 or len(set(after["required"])) != 2
+                        or not set(after["required"]) <= added):
+                    return "constraint_changed", path + "/not"
+            elif key in ("items", "additionalProperties") and key in old and key in new:
+                if issue := visit(before, after, location):
+                    return issue
+            elif key in ("oneOf", "anyOf", "allOf", "prefixItems") and key in old and key in new:
+                left, right = _ref_branches(before), _ref_branches(after)
+                if key in ("oneOf", "anyOf") and left and right:
+                    # A mapped connector family can advertise a new provider subtype.
+                    mapping = new.get("discriminator", {}).get("mapping", {})
+                    if left.keys() - right.keys() or not (right.keys() - left.keys()) <= set(mapping.values()):
+                        return "variant_changed", location
+                    pairs = [(i, right[ref]) for ref, i in left.items()]
+                elif len(before) == len(after):
+                    pairs = [(i, i) for i in range(len(before))]
+                else:
+                    return "variant_changed", location
+                for i, j in pairs:
+                    if issue := visit(before[i], after[j], location + "/" + str(i)):
+                        return issue
+            elif key == "discriminator" and key in old and key in new:
+                mapping = after.get("mapping", {})
+                if (before.get("propertyName") != after.get("propertyName")
+                        or any(mapping.get(k) != v for k, v in before.get("mapping", {}).items())):
+                    return "discriminator_changed", location
+            elif key in ("type", "enum") and isinstance(before, list) and isinstance(after, list):
+                allowed, supplied = _set_values(before), _set_values(after)
+                if allowed != supplied and not (request and key == "enum" and allowed < supplied):
+                    return key + "_changed", location
+            elif key not in old or key not in new or digest(before) != digest(after):
+                return (key + "_changed" if key in ("type", "enum") else "constraint_changed"), location
+        return None
+
+    return visit(expected, actual, "/" + part)

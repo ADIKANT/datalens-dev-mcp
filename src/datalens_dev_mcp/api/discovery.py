@@ -5,13 +5,13 @@ import json
 import re
 import threading
 import time
-from collections import deque
+from collections import Counter, deque
 from pathlib import Path
 from typing import Any
 
 import httpx
 
-from datalens_dev_mcp.api.contracts import compare, dependencies, digest, normalize
+from datalens_dev_mcp.api.contracts import body_mismatch, compare, dependencies, digest, normalize
 from datalens_dev_mcp.api.errors import DataLensApiError
 from datalens_dev_mcp.api.schemas import OperationRegistry, resolve
 from datalens_dev_mcp.config import DataLensConfig
@@ -26,15 +26,90 @@ _ENTERPRISE_ASYNC_SQL = frozenset({
 })
 
 
-def unavailable(code: str, message: str, method: str = "") -> DataLensApiError:
+def unavailable(code: str, message: str, method: str = "", *, diagnostic: dict | None = None) -> DataLensApiError:
     return DataLensApiError(message, remote_code=code, method=method, stage="compatibility",
-                            dispatch_state="not_dispatched")
+                            dispatch_state="not_dispatched", compatibility=diagnostic)
 
 
 def _method_shape(op: dict, schemas: dict) -> str:
     # Version headers, tenant credentials and audit headers are reviewed separately.
     kinds = [op["request_schema"], op["response_schema"]]
     return digest([kinds, dependencies(kinds, schemas)])
+
+
+def _enterprise_bearer(requirements: Any, schemes: dict) -> bool:
+    """Exactly one HTTP Bearer requirement, with no alternate or additional credentials."""
+    if not isinstance(requirements, list) or len(requirements) != 1:
+        return False
+    rule = requirements[0]
+    if not isinstance(rule, dict) or len(rule) != 1:
+        return False
+    name, scopes = next(iter(rule.items()))
+    scheme = schemes.get(name)
+    return (scopes == [] and isinstance(scheme, dict)
+            and scheme.keys() <= {"type", "scheme", "description", "bearerFormat"}
+            and scheme.get("type") == "http" and str(scheme.get("scheme")).lower() == "bearer")
+
+
+def _envelope_mismatch(prior: dict, found: dict, spec: dict, schemas: dict, *, enterprise: bool,
+                       candidate: bool, extension: bool) -> tuple[str, str] | None:
+    if found["endpoint"] != prior["endpoint"]:
+        return "endpoint_changed", "/endpoint"
+    if found["http_method"] != prior["http_method"]:
+        return "http_method_changed", "/http_method"
+    headers = found["parameters"]
+    versions = [p for p in headers if str(p.get("name", "")).lower() == "x-dl-api-version"]
+    if len(versions) != 1 or versions[0].get("in") != "header":
+        return "version_header_missing", "/parameters/x-dl-api-version"
+    version = found["api_version"]
+    schema = versions[0].get("schema") or {}
+    if set(schema) == {"$ref"}:
+        schema = resolve(schema, schemas)
+    allowed = {"const", "type", "enum", "default", "deprecated"}
+    if (not schema or schema.keys() - allowed or str(schema.get("const", version)) != version
+            or not isinstance(schema.get("enum", []), list)
+            or version not in {str(v) for v in schema.get("enum", [version])}
+            or schema.get("type", "string") not in ("string", "integer", "number")):
+        return "version_header_changed", "/parameters/x-dl-api-version/schema"
+    if any(p.get("required") and p is not versions[0] for p in headers):
+        return "unexpected_required_parameter", "/parameters"
+
+    # The SDK's Enterprise subset can inherit Cloud IAM/organization labels.
+    # Only the selected Enterprise v3 client actually sends this Bearer-only wire.
+    reviewed = enterprise and version == "3" and not candidate
+    bearer = (reviewed and prior["security"] in ([{"IAM token": []}, {"Organization ID": []}], [{"Access token": []}])
+              and _enterprise_bearer(found["security"], spec.get("components", {}).get("securitySchemes", {})))
+    if not bearer:
+        if not found["security"] and prior["security"]:
+            return "security_missing", "/security"
+        if sorted(map(digest, found["security"])) != sorted(map(digest, prior["security"])):
+            return "security_changed", "/security"
+        if (found.get("security_scheme_digest") is not None
+                and found["security_scheme_digest"] != prior.get("security_scheme_digest")):
+            return "security_scheme_changed", "/components/securitySchemes"
+
+    operation = spec["paths"][found["endpoint"]][found["http_method"].lower()]
+    if (found["authorization_scope"] != prior["authorization_scope"]
+            and not (reviewed and "x-mcp-scope" not in operation)):
+        return "scope_changed", "/x-mcp-scope"
+    if found["provider_mcp_disabled"] != prior["provider_mcp_disabled"]:
+        return "mcp_policy_changed", "/x-mcp-disabled"
+    if found["request_required"] and not prior["request_required"]:
+        return "request_body_required", "/request_required"
+    if found["experimental"] and not prior["experimental"]:
+        return "experimental_changed", "/x-experimental"
+    if extension and found["deprecated"] != prior["deprecated"]:
+        return "deprecated_changed", "/deprecated"
+    for key, formats in (("request_formats", [found["request_formats"]]),
+                         ("response_formats", found["response_formats"].values())):
+        if any(items and (len(items) != 1 or not re.fullmatch(
+                r'application/json(?:\s*;\s*charset\s*=\s*(?:"utf-8"|utf-8))?', items[0], re.IGNORECASE)) for items in formats):
+            return "media_type_changed", "/" + key
+    return None
+
+
+def _diagnostic(reason: str, path: str) -> dict[str, str]:
+    return {"reason": reason, "path": path}
 
 
 def _feature_keys(value: Any) -> set[str]:
@@ -84,6 +159,7 @@ class InstallationCapabilities:
         self.available: set[str] | None = None
         self.changed: set[str] = set()
         self.incompatible: set[str] = set()
+        self.diagnostics: dict[str, dict[str, str]] = {}
         self.new: set[str] = set()
         self.warnings: set[str] = set()
         if config.setting_sources.get("api_version") == "legacy_cloud_default":
@@ -126,7 +202,11 @@ class InstallationCapabilities:
             with Path(cfg.openapi_file).expanduser().open("rb") as stream:
                 raw = stream.read(MAX_SPEC_SIZE + 1)
         else:
-            with httpx.stream("GET", cfg.schema_endpoint(version), verify=cfg.tls_context(), follow_redirects=False,
+            try:
+                context = cfg.tls_context()
+            except ValueError as exc:
+                raise OSError("Swagger TLS configuration unavailable") from exc
+            with httpx.stream("GET", cfg.schema_endpoint(version), verify=context, follow_redirects=False,
                               timeout=min(10.0, cfg.request_timeout_sec)) as response:
                 response.raise_for_status()
                 self.observe(response.headers)
@@ -147,12 +227,13 @@ class InstallationCapabilities:
             self.available = None
             self.registry = self.packaged
             self.new, self.changed, self.incompatible = set(), set(), set()
+            self.diagnostics = {}
             self.source, self.status = "bundled", "unverified"
             self.newer_comparison = None
             self._compared_version = None
             self.revision = self.packaged.metadata["sha256"]
-            self.warnings.discard("swagger_unavailable")
-            self.warnings.discard("invalid_swagger")
+            self.warnings.difference_update({"swagger_unavailable", "invalid_swagger", "api_version_mismatch",
+                                             "incompatible_operations", "unreviewed_operations"})
             try:
                 self.apply(self._load())
                 self._check_newer()
@@ -189,6 +270,7 @@ class InstallationCapabilities:
         self.available = None
         self.registry = self.packaged
         self.changed, self.new, self.incompatible = set(), set(), set()
+        self.diagnostics = {}
         if active["api_version"] != cfg.api_version or cfg.api_version not in {"2", "3"}:
             self.status = "unsupported_version"
             self.warnings.add("api_version_mismatch")
@@ -200,6 +282,9 @@ class InstallationCapabilities:
         self.new = set(delta["added"])
         self.available = set(active["operations"]) | rejected
         self.incompatible = rejected
+        self.diagnostics = {name: _diagnostic("invalid_operation", "/paths") for name in rejected}
+        for name, path in active.get("invalid_refs", {}).items():
+            self.diagnostics[name] = _diagnostic("invalid_reference", path)
         self.revision = digest([sorted(rejected), {k: v["schema_digest"] for k, v in active["operations"].items()}])
         accepted = []
         for name, found in active["operations"].items():
@@ -222,44 +307,37 @@ class InstallationCapabilities:
                     modern = current.get(name)
                     if _method_shape(found, active["schemas"]) == _method_shape(modern, current.schemas):
                         same, prior = True, modern
-            headers = found["parameters"]
-            version_header = next((p for p in headers if str(p.get("name", "")).lower() == "x-dl-api-version"), {})
-            version_schema = version_header.get("schema") or {}
-            declared = version_schema.get("const", cfg.api_version)
-            versions = version_schema.get("enum", [cfg.api_version])
-            unexpected = any(p.get("required") and str(p.get("name", "")).lower() != "x-dl-api-version" for p in headers)
-            incompatible = (
-                found["endpoint"] != prior["endpoint"] or found["http_method"] != prior["http_method"]
-                or not version_header or version_header.get("in") != "header"
-                or str(declared) != cfg.api_version or cfg.api_version not in {str(v) for v in versions} or unexpected
-                or found["security"] != prior["security"]
-                or (found.get("security_scheme_digest") is not None
-                    and found["security_scheme_digest"] != prior.get("security_scheme_digest"))
-                or found["authorization_scope"] != prior["authorization_scope"] and (name not in self.new or extension)
-                or extension and (not same or found["deprecated"] != prior["deprecated"])
-                or found["provider_mcp_disabled"] != prior["provider_mcp_disabled"]
-                or found["request_required"] and not prior["request_required"]
-                or found["experimental"] and not prior["experimental"]
-                or found["request_formats"] not in ([], ["application/json"])
-                or any(formats not in ([], ["application/json"]) for formats in found["response_formats"].values())
-            )
-            if not same:
-                changes = delta["changed"].get(name, [])
-                # Optional properties can be carried through. Removed fields,
-                # changed response variants and new behavioral constraints need review.
-                if cfg.api_version != "3" or not changes or any(
-                    c["severity"] not in {"compatible", "text_review"} or
-                    ("response_schema" in c["path"] and c["path"].endswith(("/enum", "/type")))
-                    for c in changes if c["path"] != "/security_scheme_digest"
-                ):
-                    incompatible = True
-            if incompatible:
+            try:
+                issue = _envelope_mismatch(prior, found, spec, active["schemas"],
+                                           enterprise=cfg.installation == "enterprise", candidate=name in self.new,
+                                           extension=extension)
+            except (TypeError, ValueError, KeyError, AttributeError, RecursionError):
+                issue = ("invalid_operation", "/paths")
+            if not same and not issue:
+                issue = body_mismatch(prior, found, baseline.schemas, active["schemas"])
+                if cfg.api_version != "3" or extension:
+                    issue = issue or ("exact_contract_required", "/paths")
+            if issue:
                 self.incompatible.add(name)
+                self.diagnostics[name] = _diagnostic(*issue)
                 continue
             if extension:
                 prior = {**prior, "requires_installation_check": True, "has_reference_page": False,
                          "documentation": "https://datalens.ru/on-premises/docs/ru/operations/api-start.html"}
+            notes = []
+            if (found["security"] != prior["security"] or (found["security_scheme_digest"]
+                    and found["security_scheme_digest"] != prior.get("security_scheme_digest"))):
+                notes.append("enterprise_bearer" if len(found["security"]) == 1 else "security_order")
+            if found["authorization_scope"] != prior["authorization_scope"]:
+                notes.append("catalog_scope_retained")
+            if not same:
+                notes.append("compatible_body_change")
+            # Provider tags and missing MCP annotations never redefine a reviewed effect or scope.
             accepted.append({**prior, **found, "installation": cfg.installation, "source": self.source,
+                             **({"compatibility_notes": notes} if notes else {}),
+                             "group": prior["group"], "authorization_scope": prior["authorization_scope"],
+                             "experimental": prior["experimental"] or found["experimental"],
+                             "deprecated": prior["deprecated"] or found["deprecated"],
                              "installation_available": True})
         self.registry = OperationRegistry(accepted, schemas=active["schemas"], metadata={
             **self.packaged.metadata, "api_version": cfg.api_version, "installation_verified": True,
@@ -283,12 +361,33 @@ class InstallationCapabilities:
             return "unreviewed"
         return "available"
 
+    def diagnostic(self, method: str) -> dict[str, str] | None:
+        state = self.state(method)
+        if state == "unsupported_version":
+            return _diagnostic("api_version_mismatch", "/info/version")
+        if state == "schema_mismatch":
+            return dict(self.diagnostics.get(method, _diagnostic("invalid_swagger", "/")))
+        if state == "not_available_in_installation":
+            return _diagnostic("method_absent", "/paths")
+        return None
+
+    def comparison(self, method: str) -> dict:
+        if issue := self.diagnostic(method):
+            return {"compatibility": issue}
+        if self.state(method) == "available":
+            notes = self.registry.catalog()["operations"][method].get("compatibility_notes")
+            if notes:
+                return {"compatibility_notes": list(notes)}
+        return {}
+
     def require(self, method: str) -> dict:
         if self.automatic or self.config.openapi_file:
             self.refresh()
         state = self.state(method)
         if state not in {"available", "unverified"}:
-            raise unavailable(state, f"{method}: {state}. Check the active Swagger contract.", method)
+            issue = self.diagnostic(method)
+            detail = f"{issue['reason'].replace('_', ' ')} at {issue['path']}" if issue else "Check the active Swagger contract"
+            raise unavailable(state, f"{method}: {state}. {detail}.", method, diagnostic=issue)
         try:
             op = self.registry.get(method)
         except KeyError:
@@ -296,8 +395,9 @@ class InstallationCapabilities:
         if not op["implemented"]:
             raise unavailable("unverified", "No reviewed domain adapter for this contract", method)
         if state == "unverified" and (self.config.api_version != "3" or self.config.openapi_file
-                                      or self.config.schema_url or op.get("requires_installation_check")):
-            raise unavailable("unverified", f"{method} requires a matching installation Swagger export.", method)
+                                      or self.config.schema_url or op.get("requires_installation_check")
+                                      or (self.config.installation == "enterprise" and self.automatic)):
+            raise unavailable("unverified", f"{method} requires a verified installation Swagger or local export.", method)
         return op
 
     def supports_fields(self, method: str, keys: set[str]) -> None:
@@ -308,18 +408,27 @@ class InstallationCapabilities:
             raise unavailable("schema_mismatch", f"{method}: unsupported fields {', '.join(sorted(missing))}. "
                               "Only the provider default revision can be confirmed without these fields.", method)
 
+    def compatibility_summary(self) -> dict:
+        """Allowlist for the standalone check. No identity, credential access or installation strings."""
+        return {
+            "installation": self.config.installation, "api_version": self.config.api_version,
+            "schema_source": self.source, "schema_status": self.status,
+            "available_operations": None if self.available is None else len(self.registry.catalog()["operations"]),
+            "incompatible_operations": len(self.incompatible),
+            "incompatibility_reasons": dict(sorted(Counter(d["reason"] for d in self.diagnostics.values()).items())),
+        }
+
     def info(self) -> dict:
         rows = self.packaged.catalog()["operations"]
         return {
-            "installation": self.config.installation, "api_version": self.config.api_version,
+            **self.compatibility_summary(),
             "product_version": self.config.product_version, "authentication": self.config.authentication,
-            "active_installations": 1, "schema_source": self.source, "schema_status": self.status,
+            "active_installations": 1,
             "provider_scope": self.config.scope_id(),
             "schema_revision": self.revision, "registered_operations": len(rows),
             "implemented_operations": sum(r["implemented"] for r in rows.values()),
-            "available_operations": None if self.available is None else len(self.registry.catalog()["operations"]),
             "contract_tested_operations": sum(r["contract_tested"] for r in rows.values()),
-            "incompatible_operations": len(self.incompatible), "api_changed": bool(self.changed), "compatibility_warnings": sorted(self.warnings),
+            "api_changed": bool(self.changed), "compatibility_warnings": sorted(self.warnings),
             "stable_version": self.stable_version, "deprecated": self.deprecated,
             "newer_version_summary": self.newer_comparison,
         }
