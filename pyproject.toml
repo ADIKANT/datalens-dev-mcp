@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "datalens-dev-mcp"
-version = "1.8.9"
+version = "1.8.10"
 description = "Typed domain plugin for developing and maintaining Yandex DataLens objects through Codex and MCP clients."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -39,6 +39,8 @@ classifiers = [
 ]
 dependencies = [
   "datalens-sdk==3.3.1",
+  "pywin32>=308; sys_platform == 'win32'",
+  "tzdata>=2024.1; sys_platform == 'win32'",
   "PyJWT[crypto]>=2.9,<3",
   "sqlglot==30.40.0",
   "jsbeautifier==2.0.3",

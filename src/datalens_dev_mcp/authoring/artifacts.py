@@ -11,13 +11,15 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from datalens_dev_mcp.api.private import private_temp
+
 _SAFE_ARTIFACT_NAME = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 def write_private_json(path: Path, value: Any) -> None:
     """Publish a complete JSON artifact with private permissions, including replacements."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=".artifact-", dir=path.parent)
+    fd, temporary = private_temp(prefix=".artifact-", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             json.dump(value, stream, ensure_ascii=False, sort_keys=True, indent=2)

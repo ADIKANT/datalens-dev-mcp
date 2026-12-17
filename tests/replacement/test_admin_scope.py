@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from private_files import link, permissions
 from test_access_bindings import submit
 from test_embedding_security import KEY, provider
 from test_subscriptions import CREATE, FLAGS, delivery
@@ -49,7 +50,7 @@ def test_embedding_key_cannot_use_a_symlink_into_a_checkout(installation, tmp_pa
     private = folder / "private"
     private.mkdir(mode=0o700)
     alias = tmp_path / "alias"
-    alias.symlink_to(folder)
+    link(alias, folder)
     site = installation(secret_dir=str(alias / "private"))
     provider(site)
     assert not site.invoke("embed_preview", **KEY)["ok"]
@@ -60,6 +61,7 @@ def test_embedding_key_cannot_use_a_symlink_into_a_checkout(installation, tmp_pa
 def test_no_second_delivery_after_a_lost_ack(installation, tmp_path, method):
     vault = tmp_path / "secrets"
     vault.mkdir(mode=0o700)
+    permissions(vault, 0o700)
     site = installation(secret_dir=str(vault))
     if method == "createSubscription":
         delivery(site)

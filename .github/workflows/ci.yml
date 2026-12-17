@@ -52,6 +52,8 @@ jobs:
     name: Enterprise and operation locks (Windows)
     runs-on: windows-latest
     timeout-minutes: 12
+    env:
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -60,10 +62,31 @@ jobs:
           cache: pip
       - name: Install test dependencies
         run: python -m pip install -e ".[test]"
-      - name: Verify synthetic Enterprise calls, Unicode, process exclusion and crash recovery
+      - name: Check Enterprise contracts, Windows ACLs, recovery, time zones and local artifacts
         run: >-
           python -m pytest -q tests/replacement/test_enterprise_swagger.py
+          tests/replacement/test_v3_variants.py
           tests/replacement/test_windows_transport.py
+          tests/replacement/test_private_storage.py
+          tests/replacement/test_sdk_v3_transport.py::test_native_stdio_http_fault_receipts
+          tests/replacement/test_admin_scope.py
+          tests/replacement/test_backup_restore.py
+          tests/replacement/test_cookbook_pages.py
+          tests/replacement/test_data_evidence.py
+          tests/replacement/test_embedding_security.py
+          tests/replacement/test_l08_maintenance.py
+          tests/replacement/test_l09_public_package.py
+          tests/replacement/test_platform_clusters.py
+          tests/replacement/test_platform_storage.py
+          tests/replacement/test_public_instructions.py
+          tests/replacement/test_runtime_owner.py
+          tests/replacement/test_scope_and_version.py
+          tests/replacement/test_sql_guards.py
+          tests/replacement/test_subscriptions.py
+          tests/replacement/test_tool_contracts.py::test_build_stamp_binds_checkout_and_survives_source_archive
+          tests/replacement/test_validate_drafts.py
+          tests/replacement/test_wizard_local_metrics.py
+          tests/replacement/test_workbook_transfer.py
           tests/replacement/test_mutation_admission_contract.py::test_public_multiprocess_admission
           tests/replacement/test_mutation_admission_contract.py::test_process_crash_keeps_durable_claim
 

@@ -217,11 +217,11 @@ def validate_drafts(
     if destination is not None:
         import hashlib
         import os
-        import tempfile
         from datetime import datetime
         from pathlib import Path
 
         from datalens_dev_mcp import __version__
+        from datalens_dev_mcp.api.private import private_temp
         from datalens_dev_mcp.api.sdk_adapter import SDK_VERSION, prepare_dashboard_wire, prepare_wizard_wire
 
         if set(destination) != {"workbook_id"} or not isinstance(destination["workbook_id"], str) or not destination["workbook_id"]:
@@ -242,7 +242,7 @@ def validate_drafts(
                 item["errors"].append(_error("wire_preparation_failed", f"drafts/{item['index']}/{kind}", _compact_error(exc)))
                 continue
             directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-            descriptor, filename = tempfile.mkstemp(prefix=f"{kind}-wire-", suffix=".json", dir=directory)
+            descriptor, filename = private_temp(prefix=f"{kind}-wire-", suffix=".json", dir=directory)
             with os.fdopen(descriptor, "wb") as stream:
                 stream.write(wire)
             item["prepared_request"] = {

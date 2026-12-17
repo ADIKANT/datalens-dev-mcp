@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from private_files import assert_private
 
 from datalens_dev_mcp.api.errors import DataLensApiError
 from datalens_dev_mcp.maintenance import validate_html_content
@@ -118,7 +119,7 @@ def test_backup_checks_exact_target_and_private_files(tmp_path, branch, revision
     ], tmp_path)
     assert result["complete"] is True
     for path in tmp_path.glob("*.json"):
-        assert path.stat().st_mode & 0o777 == 0o600
+        assert_private(path)
     assert result["objects"][0]["requested_revision"] == revision
 
 

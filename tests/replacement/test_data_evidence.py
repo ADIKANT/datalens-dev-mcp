@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from private_files import assert_private
 
 from datalens_dev_mcp import server
 from datalens_dev_mcp.config import DataLensConfig
@@ -76,7 +77,7 @@ def test_chart_samples_keep_exact_artifact(fake, chart_type):
     out = server.call_tool("dl_chart_data", {"chart_id": "chart", "max_rows": 1})["structuredContent"]
     assert out["ok"], out
     assert out["truncated"] and out["results"][0]["rows"] == [[1]]
-    assert Path(out["artifact"]["artifact_path"]).stat().st_mode & 0o777 == 0o600
+    assert_private(Path(out["artifact"]["artifact_path"]))
 
 
 def test_editor_result_limits_and_invalid_arguments(fake):

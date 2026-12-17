@@ -18,6 +18,8 @@ def test_pages_match_the_published_manifest(tmp_path):
     manifest = json.loads((site / "manifest.json").read_text())
     tab = site / manifest["recipes"][0]["locales"]["ru"]["files"][0]["path"]
     original = tab.read_bytes()
+    tab.write_bytes(original.replace(b"\n", b"\r\n"))
+    check(site)
     tab.write_bytes(b" " * len(original))
     with pytest.raises(ValueError, match="checksum"):
         check(site)

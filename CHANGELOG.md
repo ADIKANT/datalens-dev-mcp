@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.10
+
+- Support Enterprise v3 installations that require a workbook and name, expose fewer connectors and controls, or omit newer optional settings. Validate the exact request against the active schema before sending it. Keep missing routes unavailable.
+- Handle sparse Enterprise entry searches and the revised Cloud v3 indicator and HTML page contracts.
+- On Windows, check private files by owner and ACL, reserve keys exclusively, reject reparse points and include IANA time zones. Check Cookbook text consistently across LF and CRLF checkouts.
+
 ## 1.8.9
 
 - Recognize Enterprise v3 HTTP Bearer declarations and retain reviewed access scopes when Swagger omits MCP annotations. Check request and response changes independently. Block an incompatible operation before dispatch and identify its first mismatch.

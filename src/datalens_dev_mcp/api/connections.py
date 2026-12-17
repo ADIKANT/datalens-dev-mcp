@@ -50,6 +50,8 @@ def connection_parameters(specification: dict[str, Any], name: str, registry: Op
         raise InputContractError("connection/type is not available in this installation")
     contract = resolve({"$ref": ref}, registry.schemas)
     properties = contract["properties"]
+    if kind == "ydb" and properties.get("ssl_enable", {}).get("default") == "off" and "ssl_enable" not in parameters:
+        raise InputContractError("connection/parameters/ssl_enable: choose TLS explicitly on this installation")
     reserved = {"type", "name", "key", "id", "dir_path", "collection_id", "workbook_id", "meta"}
     if "dir_path" in contract.get("required", []):
         reserved.discard("dir_path")

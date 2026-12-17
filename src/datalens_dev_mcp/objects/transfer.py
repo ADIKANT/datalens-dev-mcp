@@ -9,7 +9,7 @@ from pathlib import Path
 from datalens_dev_mcp.api.discovery import unavailable
 from datalens_dev_mcp.api.errors import DataLensApiError, DataLensSafetyError, InputContractError, safe_diagnostic_id
 from datalens_dev_mcp.api.evidence import json_bytes, private_result
-from datalens_dev_mcp.api.private import check_portable, private_json
+from datalens_dev_mcp.api.private import check_portable, create_private, private_json
 from datalens_dev_mcp.objects.inventory import (
     destination,
     external_links,
@@ -426,7 +426,7 @@ def _download(runtime, store, record, notices):
         artifact_sha256=file["sha256"],
     )
     path = Path(file["artifact_path"]).with_suffix(".manifest.json")
-    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+    with os.fdopen(create_private(path), "wb") as stream:
         stream.write(json_bytes(source))
     details.update(
         manifest_digest=fingerprint(source),

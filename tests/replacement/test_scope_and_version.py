@@ -4,6 +4,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
+from private_files import assert_private
 
 from datalens_dev_mcp.api.discovery import InstallationCapabilities
 from datalens_dev_mcp.authoring.artifacts import resolve_artifact
@@ -33,7 +34,7 @@ def test_compiled_draft_cannot_be_reused_across_selected_installations(monkeypat
         resolve_artifact(json.loads(path.read_text()))
     monkeypatch.setenv("DATALENS_ENV_FILE", str(cloud))
     assert resolve_artifact(ref)["wizard"]
-    assert path.stat().st_mode & 0o077 == 0
+    assert_private(path)
 
 
 def test_late_stable_header_checks_new_contract_once_without_switch(monkeypatch):

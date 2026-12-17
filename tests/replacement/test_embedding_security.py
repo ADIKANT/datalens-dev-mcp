@@ -7,6 +7,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from private_files import assert_private, permissions
 from test_access_bindings import rights, submit
 
 from datalens_dev_mcp.operation_store import OperationStore
@@ -86,6 +87,7 @@ EMBED = {
 def test_one_time_key_does_not_escape_and_signed_url_is_edition_scoped(installation, tmp_path, edition):
     vault = tmp_path / "private"
     vault.mkdir(mode=0o700)
+    permissions(vault, 0o700)
     site = installation(edition, secret_dir=str(vault))
     bindings, keys, private, _ = provider(site)
     key_preview = site.invoke("embed_preview", **KEY)
@@ -94,7 +96,7 @@ def test_one_time_key_does_not_escape_and_signed_url_is_edition_scoped(installat
     assert receipt["readback_verified"] and receipt["key_saved"], receipt
     assert len(list(vault.iterdir())) == 1
     file = next(vault.iterdir())
-    assert file.stat().st_mode & 0o777 == 0o600
+    assert_private(file)
     assert "PRIVATE KEY" in file.read_text()
     for value in [
         key_preview,
@@ -125,7 +127,7 @@ def test_one_time_key_does_not_escape_and_signed_url_is_edition_scoped(installat
     link = site.invoke("embed_url", **target, params={"region": ["one"]}, ttl_seconds=300)
     assert link["ok"] and "dl_embed_token=" not in json.dumps(link), link
     path = Path(link["artifact_path"])
-    assert path.stat().st_mode & 0o777 == 0o600
+    assert_private(path)
     base, token = path.read_text().split("#dl_embed_token=")
     assert base == ("https://datalens.ru" if edition == "yacloud" else site.config.base_url) + "/embeds/dash"
     claims = jwt.decode(token, private.public_key(), algorithms=["PS256"])
@@ -151,13 +153,13 @@ def test_one_time_key_does_not_escape_and_signed_url_is_edition_scoped(installat
 def test_refuse_missing_unsafe_or_foreign_key_storage_before_creation(installation, tmp_path):
     folder = tmp_path / "shared"
     folder.mkdir()
-    folder.chmod(0o755)
+    permissions(folder, 0o755)
     for value in ("", str(folder), str(folder / "absent")):
         site = installation(secret_dir=value)
         provider(site)
         assert not site.invoke("embed_preview", **KEY)["ok"]
         assert not any(m.startswith("create") for m, p in site.calls)
-    folder.chmod(0o700)
+    permissions(folder, 0o700)
     owner = installation(secret_dir=str(folder))
     provider(owner)
     receipt = submit(owner, owner.invoke("embed_preview", **KEY), "embed_apply")

@@ -7,12 +7,12 @@ import os
 import re
 import secrets
 import stat
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from datalens_dev_mcp.api.discovery import unavailable
 from datalens_dev_mcp.api.errors import DataLensSafetyError, InputContractError
-from datalens_dev_mcp.api.private import private_json
+from datalens_dev_mcp.api.private import create_private, private_json
 
 
 def directory(runtime) -> Path:
@@ -21,6 +21,14 @@ def directory(runtime) -> Path:
         root = Path(configured).expanduser()
         if not configured or not root.is_absolute() or root.is_symlink():
             raise ValueError
+        if os.name == "nt":
+            from datalens_dev_mcp.api.windows_private import directory_handles
+
+            with directory_handles(root, private=True):
+                root = root.resolve(strict=True)
+                if any((base / ".git").exists() for base in (root, *root.parents)):
+                    raise ValueError
+                return root
         root = root.resolve(strict=True)
         info = root.stat()
         if (
@@ -34,13 +42,14 @@ def directory(runtime) -> Path:
         return root
     except (ValueError, RuntimeError, OSError) as exc:
         raise DataLensSafetyError(
-            "Set DATALENS_SECRET_DIR to a private writable directory outside Git (owner only, 0700)"
+            "Set DATALENS_SECRET_DIR to a private writable directory outside Git (private Windows ACL or POSIX 0700)"
         ) from exc
 
 
 @contextmanager
 def reserve(runtime):
     """Reserve an exclusive file before dispatch, keep the descriptor open through fsync."""
+    handles = ExitStack()
     parent = None
     output = None
     stored = False
@@ -48,11 +57,18 @@ def reserve(runtime):
     name = "embedding-" + handle + ".json"
     try:
         try:
-            parent = os.open(directory(runtime), os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
-            meta = os.fstat(parent)
-            if meta.st_uid != os.getuid() or stat.S_IMODE(meta.st_mode) != 0o700:
-                raise DataLensSafetyError("Unsafe private directory")
-            output = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+            root = directory(runtime)
+            if os.name == "nt":
+                from datalens_dev_mcp.api.windows_private import directory_handles
+
+                handles.enter_context(directory_handles(root, private=True))
+                output = create_private(root / name)
+            else:
+                parent = os.open(root, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+                meta = os.fstat(parent)
+                if meta.st_uid != os.getuid() or stat.S_IMODE(meta.st_mode) != 0o700:
+                    raise DataLensSafetyError("Unsafe private directory")
+                output = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
         except OSError:
             raise DataLensSafetyError("Cannot reserve private storage for the one-time key") from None
 
@@ -75,7 +91,8 @@ def reserve(runtime):
                 stream.write(body)
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.fsync(parent)
+            if parent is not None:
+                os.fsync(parent)
             return handle
 
         yield store
@@ -84,11 +101,15 @@ def reserve(runtime):
             os.close(output)
             if not stored:
                 try:
-                    os.unlink(name, dir_fd=parent)
+                    if parent is None:
+                        (root / name).unlink()
+                    else:
+                        os.unlink(name, dir_fd=parent)
                 except OSError:
                     pass
         if parent is not None:
             os.close(parent)
+        handles.close()
 
 
 def load_key(runtime, handle, workbook_id):

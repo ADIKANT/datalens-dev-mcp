@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from private_files import assert_private
+
 from datalens_dev_mcp import server
 from datalens_dev_mcp.authoring.recipes import compile_recipe
 from datalens_dev_mcp.editor.validation import validate_editor_draft
@@ -390,7 +392,7 @@ def test_dashboard_wire_preparation_uses_actual_sdk_without_dispatch(tmp_path, m
     prepared = result["items"][0]["prepared_request"]
     artifact = Path(prepared["artifact_path"])
     wire = artifact.read_bytes()
-    assert artifact.stat().st_mode & 0o777 == 0o600
+    assert_private(artifact)
     assert hashlib.sha256(wire).hexdigest() == prepared["request_sha256"]
     group = json.loads(wire)["entry"]["data"]["tabs"][0]["items"][0]["data"]["group"]
     assert [m["source"]["defaultValue"] for m in group] == ["50", "10", "100"]
