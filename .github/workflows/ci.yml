@@ -48,9 +48,28 @@ jobs:
       - name: Run offline acceptance
         run: python -m pytest tests/replacement -q --verify-domain-coverage
 
+  windows-compatibility:
+    name: Enterprise and operation locks (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install test dependencies
+        run: python -m pip install -e ".[test]"
+      - name: Verify synthetic Enterprise calls, Unicode, process exclusion and crash recovery
+        run: >-
+          python -m pytest -q tests/replacement/test_enterprise_swagger.py
+          tests/replacement/test_windows_transport.py
+          tests/replacement/test_mutation_admission_contract.py::test_public_multiprocess_admission
+          tests/replacement/test_mutation_admission_contract.py::test_process_crash_keeps_durable_claim
+
   distribution:
     name: Build and inspect distribution
-    needs: offline-acceptance
+    needs: [offline-acceptance, windows-compatibility]
     runs-on: ubuntu-latest
     steps:
       - name: Check out source

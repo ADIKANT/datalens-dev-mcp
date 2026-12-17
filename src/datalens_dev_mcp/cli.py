@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
+from io import TextIOWrapper
 
 from datalens_dev_mcp import __version__
 from datalens_dev_mcp.api.discovery import InstallationCapabilities
@@ -41,6 +43,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "check-compatibility":
         return _check_compatibility(args.methods)
     if args.command in (None, "stdio"):
+        # MCP JSON-RPC uses UTF-8 even when redirected Windows pipes inherit a legacy code page.
+        for stream in (sys.stdin, sys.stdout):
+            if isinstance(stream, TextIOWrapper):
+                stream.reconfigure(encoding="utf-8")
         serve_stdio()
         return 0
     parser.print_help()
