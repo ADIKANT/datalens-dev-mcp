@@ -19,6 +19,24 @@ Use `DATALENS_INSTALLATION=enterprise`, the real API base including any proxy pr
 
 Check [Public API setup](https://datalens.ru/on-premises/docs/ru/operations/api-start.html), Swagger access and CA trust. Use a local Swagger export for a disconnected site. Installation contracts and licensing determine capability.
 
+### When the access probe stops before dispatch
+
+`dl_auth_check` calls `getWorkbooksList` with `pageSize=1`. A compatibility failure with `dispatch_state=not_dispatched` leaves account permissions untested. Refreshing a token cannot fix a schema mismatch.
+
+1. Run `dl_capabilities(method="getWorkbooksList", refresh=true)`. A verified document matches the selected API version. Check `operations[].availability` for the individual route.
+2. For `not_available_in_installation`, check whether the selected Swagger includes the route. For `schema_mismatch`, inspect `compatibility.reason` and `compatibility.path`. A `type_changed` result at `/request_schema/properties/pageSize/type` identifies the page size type. The summary in `status.incompatibility_reasons` counts the first blocker per method.
+3. Once the probe method is available, run `dl_auth_check`. After a healthy response, read the target workbook with `dl_object_get`. Check write rights separately.
+
+For a shareable comparison, run the following command in the MCP environment with its active profile.
+
+```text
+datalens-dev-mcp check-compatibility getWorkbooksList getWorkbook createWorkbook createDataset getEditorChart createEditorChart updateEditorChart getDashboard createDashboard updateDashboard
+```
+
+The command reads only Swagger or the configured `DATALENS_OPENAPI_FILE`. It never requests a token or calls the named operations. With no arguments it checks `getWorkbooksList`. Exit code 0 means the selected methods are compatible, 1 means unavailable or incompatible, and 2 means invalid configuration or an unknown catalog name.
+
+Under `compatibility_notes`, `enterprise_bearer` indicates a recognized installation Bearer scheme. With `catalog_scope_retained` the installation omitted `x-mcp-scope` and the catalog restrictions still apply. Share only the command output. Keep full Swagger, client logs, profile and key files local.
+
 ## Recovery
 
 Check the active profile, clock, key validity, account and assigned seat first. HTTP 401 indicates an authentication problem. For 403 check roles on the API, entry and source. A 404 can mean a hidden entry, incorrect scope or missing path. Compare Swagger separately. On a revision or lock conflict read the saved object again. Respect the read budget and any `retry_after_sec` for 429.

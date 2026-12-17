@@ -19,6 +19,24 @@
 
 Проверьте [настройку Public API](https://datalens.ru/on-premises/docs/ru/operations/api-start.html), доступ к Swagger или его локальному экспорту и доверенный CA. При отсутствии сети к публичным сервисам используйте локальный файл схемы. Спецификация и лицензия конкретной установки определяют доступные возможности.
 
+### Если проверка доступа остановилась до отправки
+
+`dl_auth_check` читает список воркбуков через `getWorkbooksList` с `pageSize=1`. При `stage=compatibility` и `dispatch_state=not_dispatched` сервер остановился до этого запроса. Права аккаунта остаются непроверенными. Обновление токена такую ошибку не исправит.
+
+1. Вызовите `dl_capabilities(method="getWorkbooksList", refresh=true)`. Статус `verified` означает, что сервер прочитал Swagger выбранной версии. Доступность каждого метода указана в `operations[].availability`.
+2. При `not_available_in_installation` проверьте версию API и наличие маршрута в Swagger. При `schema_mismatch` откройте `compatibility.reason` и `compatibility.path`. Например, `type_changed` по пути `/request_schema/properties/pageSize/type` означает, что изменился тип размера страницы. Счетчики `status.incompatibility_reasons` учитывают первую причину блокировки каждого метода.
+3. При `available` повторите `dl_auth_check`. После ответа `healthy` прочитайте целевой воркбук через `dl_object_get`. Проверяйте права на запись отдельно.
+
+Чтобы получить обезличенный отчет, запустите команду в том же окружении и с тем же профилем, что и MCP.
+
+```text
+datalens-dev-mcp check-compatibility getWorkbooksList getWorkbook createWorkbook createDataset getEditorChart createEditorChart updateEditorChart getDashboard createDashboard updateDashboard
+```
+
+Команда читает только Swagger или файл `DATALENS_OPENAPI_FILE`. Она не запрашивает токен и не вызывает перечисленные методы. Без аргументов команда проверяет `getWorkbooksList`. Код выхода 0 означает, что выбранные контракты совместимы, 1 указывает на недоступность или несовместимость, 2 означает ошибку настроек или имени метода.
+
+В `compatibility_notes` отметка `enterprise_bearer` означает, что сервер распознал схему Bearer самой установки. При `catalog_scope_retained` в Swagger отсутствует `x-mcp-scope`, поэтому сервер сохранил ограничения из каталога. Передавайте для разбора только этот отчет. Оставьте на машине исходный Swagger, журнал клиента, профиль и ключ.
+
 ## Что проверять при ошибке
 
 | Признак | Проверка |

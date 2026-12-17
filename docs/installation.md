@@ -16,6 +16,18 @@ For an existing installation retain the previous verified wheel and plugin revis
 
 Set `DATALENS_ENV_FILE` in the MCP process environment to the selected external profile. Cloud uses IAM and an organization. Enterprise uses a static access token or a service account key, even in an isolated network with local Swagger. For independent skills attribution set `DATALENS_PLUGIN_ROOT` to that plugin's absolute root or use the host's `CODEX_PLUGIN_ROOT`. Missing evidence leaves the observed skills version unknown.
 
+On Windows, stop the existing DataLens stdio process before replacing its executable. Use the Python interpreter beside that executable in the registered virtual environment. Verify the wheel against the release checksum and retain the previous wheel. For a compatible patch with unchanged dependencies, the following PowerShell example uses a local wheel and the existing profile.
+
+```powershell
+$wheel = Read-Host "Path to the verified wheel"
+& .\.venv\Scripts\python.exe -m pip install --no-index --no-deps --upgrade $wheel
+& .\.venv\Scripts\python.exe -m pip check
+& .\.venv\Scripts\datalens-dev-mcp.exe --version
+& .\.venv\Scripts\datalens-dev-mcp.exe check-compatibility getWorkbooksList getWorkbook
+```
+
+Keep the configured server command, arguments and `DATALENS_ENV_FILE`. See [Enterprise diagnostics](access_en.md#when-the-access-probe-stops-before-dispatch) for interpreting the report.
+
 Reconnect only DataLens MCP and check outside the checkout.
 
 ```bash

@@ -14,6 +14,12 @@ Use the exact dashboard subproject's current configuration and installed tool ca
 
 If the API endpoint or target organization remains unresolved after scoped configuration reads, ask for that missing value. Never fall back to cloud merely because another installation is unavailable. An upstream example does not certify this installation's endpoint, API version or capability.
 
+## Check a pre-dispatch compatibility failure
+
+When `dl_auth_check` returns `stage=compatibility` and `dispatch_state=not_dispatched`, the `getWorkbooksList` probe never reached the API. Keep the selected account, CA and version. Run `dl_capabilities(method="getWorkbooksList", refresh=true)` once and inspect the relevant methods in the same runtime. A verified Swagger document can contain incompatible operations. Use `compatibility.reason` and `compatibility.path` to identify the first difference, or report an absent route separately. A missing MCP scope annotation retains the reviewed Enterprise scope. It grants no rights.
+
+For a private installation, ask for the output of `datalens-dev-mcp check-compatibility getWorkbooksList getWorkbook` with the required catalog methods appended. This command reads only the schema. Keep raw logs, credentials and exports local. After a compatible result, repeat the probe and read the exact target before preparing changes. Never test a capability by creating a resource.
+
 ## Authentication recovery
 
 Confirm the edition first. On Enterprise the configured service account renews access locally through the installation's token exchange. Use `dl_auth_refresh` for an explicit renewal. Static tokens require replacement in the protected profile. Check system time, key rotation, account status and licensing where relevant. Enterprise never calls YC. See [one active installation](../../datalens-maintenance/references/boundaries.md#one-active-installation) for Swagger, CA and profile selection.
