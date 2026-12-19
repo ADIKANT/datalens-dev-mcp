@@ -238,10 +238,13 @@ def test_separator_advice_on_composed_editor_labels_excludes_fixed_values_and_co
 // Input \u00b7 value
 const label = name + ' \u00b7 ' + amount;
 const tooltip = `${day} &middot; ${label}`;
-const unit = amount + ' кВт\u00b7ч';"""
+const unit = amount + ' кВт\u00b7ч';
+const heading = parts.join(' \u00b7 ');
+const source = data.find(' \u00b7 ');"""
     assert [(w["code"], w["path"]) for w in source_advice(code, "tabs/prepare.js")] == [
         ("widget_copy_separator", "tabs/prepare.js/3"),
         ("widget_copy_separator", "tabs/prepare.js/4"),
+        ("widget_copy_separator", "tabs/prepare.js/6"),
     ]
     assert not source_advice(code, "tabs/sources.js")
 

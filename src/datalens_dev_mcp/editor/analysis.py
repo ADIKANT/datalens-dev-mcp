@@ -113,6 +113,13 @@ def _composed_label(fragment: Node) -> bool:
     expression = literal.parent
     if literal.type == "template_string" and any(c.type == "template_substitution" for c in literal.named_children):
         return True
+    if expression is not None and expression.type == "arguments" and len(_children(expression)) == 1:
+        method = expression.parent.child_by_field_name("function")
+        return (
+            method is not None
+            and method.type == "member_expression"
+            and method.child_by_field_name("property").text == b"join"
+        )
     return (
         expression is not None
         and expression.type == "binary_expression"
