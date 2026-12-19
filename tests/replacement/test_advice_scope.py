@@ -204,3 +204,60 @@ def test_changed_parameters_leave_existing_copy_alone():
     for tab in (first, second):
         tab["params"] = {"channel": ["A"]}
     assert not advice(obj, current=before)
+
+
+def test_status_separator_advice_checks_visible_copy_and_preserves_source_data():
+    items = [
+        {"kind": "title", "title": "Апрель \u00b7 май"},
+        {"kind": "text", "text": "[Период](https://example.org) &middot; Вручную"},
+        {"kind": "chart_group", "charts": [{"title": "Итог", "hint": "План &#183; факт"}]},
+    ]
+    draft = {"dashboard": {"tabs": [{"items": items}]}}
+    assert [w["path"] for w in advice(draft) if w["code"] == "widget_copy_separator"] == [
+        "dashboard/tabs/0/items/0/title",
+        "dashboard/tabs/0/items/1/text",
+        "dashboard/tabs/0/items/2/charts/0/hint",
+    ]
+    saved = {"data": {"tabs": [{"id": "tab", "items": [
+        {"id": "note", "type": "text", "data": {"text": "Срез \u00b7 вручную"}},
+        {"id": "heading", "type": "title", "data": {"text": "Расход, кВт\u00b7ч"}},
+    ]}]}}
+    proposed = deepcopy(saved)
+    proposed["data"]["tabs"][0]["items"].reverse()
+    assert not advice(proposed, current=saved)
+    proposed["data"]["tabs"][0]["items"][0]["data"]["text"] = "Май &#xB7; прогноз"
+    assert [(w["code"], w["path"]) for w in advice(proposed, current=saved)] == [
+        ("widget_copy_separator", "dashboard/data/tabs/0/items/0/data/text")
+    ]
+
+
+def test_separator_advice_on_composed_editor_labels_excludes_fixed_values_and_comments():
+    from datalens_dev_mcp.editor.analysis import source_advice
+
+    code = """const imported = ['A \u00b7 B', 'кВт\u00b7ч'];
+// Input \u00b7 value
+const label = name + ' \u00b7 ' + amount;
+const tooltip = `${day} &middot; ${label}`;
+const unit = amount + ' кВт\u00b7ч';
+const heading = parts.join(' \u00b7 ');
+const source = data.find(' \u00b7 ');"""
+    assert [(w["code"], w["path"]) for w in source_advice(code, "tabs/prepare.js")] == [
+        ("widget_copy_separator", "tabs/prepare.js/3"),
+        ("widget_copy_separator", "tabs/prepare.js/4"),
+        ("widget_copy_separator", "tabs/prepare.js/6"),
+    ]
+    assert not source_advice(code, "tabs/sources.js")
+
+
+def test_hint_edit_preserves_existing_title_separator():
+    item = _widget("original")
+    first = item["data"]["tabs"][0]
+    first.update(title="A \u00b7 B", hint="Per day", enableHint=True)
+    obj = {"data": {"tabs": [{"id": "page", "items": [item]}]}}
+    before = deepcopy(obj)
+    first.update(hint="Average for the period")
+    assert not advice(obj, current=before)
+    first.update(hint="Today &middot; yesterday")
+    assert [w["path"] for w in advice(obj, current=before)] == [
+        "dashboard/data/tabs/0/items/0/data/tabs/0/hint"
+    ]

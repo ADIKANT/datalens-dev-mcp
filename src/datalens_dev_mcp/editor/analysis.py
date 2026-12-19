@@ -5,6 +5,7 @@ import ast
 import json
 import re
 from bisect import bisect_right
+from html import unescape
 from typing import Any
 
 import tree_sitter_javascript
@@ -102,12 +103,88 @@ def _unsupported_link_attribute(nodes) -> int | None:
     return None
 
 
+def has_copy_separator(text: Any) -> bool:
+    """Match a spaced separator while retaining embedded units and identifiers."""
+    return isinstance(text, str) and bool(re.search(r"\s\u00b7\s", unescape(text)))
+
+
+def _composed_label(fragment: Node) -> bool:
+    literal = fragment.parent
+    expression = literal.parent
+    if literal.type == "template_string" and any(c.type == "template_substitution" for c in literal.named_children):
+        return True
+    if expression is not None and expression.type == "arguments" and len(_children(expression)) == 1:
+        method = expression.parent.child_by_field_name("function")
+        return (
+            method is not None
+            and method.type == "member_expression"
+            and method.child_by_field_name("property").text == b"join"
+        )
+    return (
+        expression is not None
+        and expression.type == "binary_expression"
+        and expression.child_by_field_name("operator").text == b"+"
+    )
+
+
+_SELECTOR_GUARDS = Query(LANGUAGE, """
+    (lexical_declaration "const" (variable_declarator name: (identifier) value: (binary_expression)) @local)
+    (if_statement
+        condition: (parenthesized_expression) @condition
+        consequence: [(throw_statement) (statement_block . (comment)* . (throw_statement))])
+""")
+
+
+def _length_cap(node: Node) -> bool:
+    # Ignore empty-list and uniqueness checks. These do not indicate pagination.
+    if node.type != "binary_expression" or node.child_by_field_name("operator").text not in (b">", b">="):
+        return False
+    left = node.child_by_field_name("left")
+    right = node.child_by_field_name("right")
+    return (
+        left.type == "member_expression"
+        and left.child_by_field_name("property").text == b"length"
+        and right.type == "number"
+        and bool(re.fullmatch(rb"(?:[2-9]|[1-9][0-9]+)", right.text))
+    )
+
+
+def _overflow_guards(root: Node):
+    """Match direct bounds and preceding local constants in the same lexical block."""
+    nodes = QueryCursor(_SELECTOR_GUARDS).captures(root)
+    caps = {
+        (decl.parent.parent.id, decl.child_by_field_name("name").text): decl.end_byte
+        for decl in nodes.get("local", ())
+        if _length_cap(decl.child_by_field_name("value"))
+    }
+    for guard in sorted(nodes.get("condition", ()), key=lambda node: node.start_byte):
+        # Do not classify mixed validation failures (e.g. unknown field OR damaged response).
+        pending = [guard]
+        while pending:
+            node = pending.pop()
+            if node.type == "parenthesized_expression" or (
+                node.type == "binary_expression" and node.child_by_field_name("operator").text == b"&&"
+            ):
+                pending.extend(_children(node))
+            elif _length_cap(node) or (
+                node.type == "identifier"
+                and caps.get((guard.parent.parent.id, node.text), guard.end_byte) < guard.start_byte
+            ):
+                yield guard
+                break
+
+
 def source_advice(source: str, path: str) -> list[dict[str, str]]:
     result = []
     def add(code: str, row: int, message: str) -> None:
         result.append({"code": code, "path": f"{path}/{row + 1}", "message": message})
 
     root = tree(source)
+    if path.endswith("/controls.js") and not root.has_error and "throw" in source:
+        for guard in _overflow_guards(root):
+            add("selector_overflow_throw", guard.start_point.row,
+                "Проверьте фильтр при превышении лимита вариантов. Ошибка остановит весь блок. "
+                "Оставьте доступными поиск, предыдущие поля и сброс выбора.")
     nodes = sorted(QueryCursor(_ADVICE).captures(root).get("node", ()), key=lambda n: n.start_byte)
     lines = [m.start() for m in re.finditer(b"\n", source.encode())]
     comments = [(bisect_right(lines, n.end_byte), n.text.decode()) for n in nodes if n.type == "comment"]
@@ -125,6 +202,14 @@ def source_advice(source: str, path: str) -> list[dict[str, str]]:
             break
     for node in nodes:
         row = bisect_right(lines, node.start_byte)
+        if (
+            node.type == "string_fragment"
+            and path.endswith("/prepare.js")
+            and has_copy_separator(node.text.decode())
+            and _composed_label(node)
+        ):
+            add("widget_copy_separator", row,
+                "Проверьте подпись после подстановки значений. Разделите фразы точкой или переносом строки.")
         if node.type == "call_expression":
             fn = node.child_by_field_name("function")
             if not fn:

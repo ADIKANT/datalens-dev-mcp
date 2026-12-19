@@ -24,7 +24,7 @@ module.exports = function renderSelector(options, config) {
     multiselect: selector.mode === 'multi',
     searchable: true,
     required: !selector.clear,
-    width: '100%'
+    width: '94%'
   };
   const controls = [control];
   if (selector.apply) {

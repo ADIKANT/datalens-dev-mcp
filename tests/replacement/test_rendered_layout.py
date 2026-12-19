@@ -42,6 +42,24 @@ def _labels(svg):
     return [text for text in svg.iter("text") if text.get("font-weight") == "600"]
 
 
+def test_line_labels_on_bars_use_the_theme_and_keep_series_colors():
+    bar = {"type": "bar", "name": "Actual", "values": [105, 106], "color": "#16775C"}
+    line = {"type": "line", "name": "Target", "values": [102, 104], "color": "#617490"}
+    svg = _svg([bar, line], 2, 480)
+    bars = [rect for rect in svg.iter("rect") if rect.get("fill") == bar["color"]]
+    labels = [t for t in _labels(svg) if t.text in {"102", "104"}]
+    assert len(labels) == len(bars) == 2
+    assert next(svg.iter("polyline")).get("stroke") == line["color"]
+    for tag, rect in zip(labels, bars, strict=True):
+        assert float(rect.get("x")) < float(tag.get("x")) < float(rect.get("x")) + float(rect.get("width"))
+        assert float(rect.get("y")) < float(tag.get("y")) < float(rect.get("y")) + float(rect.get("height"))
+        assert "--g-color-text-primary" in tag.get("fill")
+        assert "--g-color-base-background" in tag.get("stroke")
+        assert tag.get("paint-order") == "stroke"
+    plain = _labels(_svg([line], 2, 480))
+    assert plain and all(t.get("fill") == line["color"] and t.get("stroke") is None for t in plain)
+
+
 @pytest.mark.parametrize(
     "width,n,previous", [(376, 15, False), (590, 15, True), (912, 15, False), (376, 365, False), (880, 365, True)]
 )
