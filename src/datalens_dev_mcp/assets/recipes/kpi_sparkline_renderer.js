@@ -106,7 +106,10 @@ module.exports = function renderKpi(data, config) {
         const deltaSize = narrow ? 13 : dense ? 16 : compact ? 20 : 24;
         const badge = model.comparisonEnabled ?
           model.deltaText.length * deltaSize * 0.62 + (narrow ? 20 : 30) : 0;
-        const characters = model.value.length + (model.unit ? model.unit.length + 1 : 0);
+        // Пробелы между разрядами и десятичные разделители уже цифр.
+        const separators = (model.value.match(/[\s.,]/g) || []).length;
+        const characters = model.value.length - separators * 0.4 +
+          (model.unit ? model.unit.length + 1 : 0);
         const wrap = model.comparisonEnabled && badge + characters * 18 * 0.59 > innerWidth;
         const available = wrap ? innerWidth : innerWidth - badge;
         const valueSize = Math.max(18, Math.min(ideal, Math.floor(available / (characters *

@@ -77,7 +77,10 @@ def gallery(root: Path):
         return {"value": amount, "previous": previous, "points": points}
 
     register("kpi", "kpi_sparkline", kpi(), 160)
-    register("compact", "kpi_sparkline", kpi(1681.4, 1695.8), 136, {"labels": {"precision": 1}})
+    register(
+        "compact", "kpi_sparkline", kpi(1681.4, 1695.8), 136,
+        {"labels": {"precision": 1}, "geometry": {"spacing": 12}},
+    )
     register(
         "mixed",
         "period_series",
@@ -170,6 +173,9 @@ section {
 }
 #compact {
   width:210px
+}
+@media (max-width: 480px) {
+  #compact { width:186px }
 }
 :root {
   --g-color-base-background:white;
