@@ -35,3 +35,15 @@ function displayNumber(value, options, format, unit = '', digits) {
   const suffix = percent ? '%' : unit ? ' ' + unit : '';
   return sign + grouped + (decimals ? separator + decimals : '') + suffix;
 }
+
+// Единица уже задана в миллионах. Для крупных сумм округляем только видимую подпись.
+// Сохраняем точность малых сумм, пороговых сравнений, процентов и немонетарных величин.
+function compactAmount(value, options, format, unit, suffix, original) {
+  if (!options.labels?.compact_millions || !Number.isFinite(value) ||
+    format === 'fraction' || format === 'percent' || (value !== 0 && Math.abs(value) < 100)) {
+    return original;
+  }
+  const millions = /^(млн\s*(?:₽|руб\.?|рублей|RUB|USD|EUR|\$|€)|(?:USD|EUR|RUB)\s+million)$/i;
+  return millions.test(String(unit).trim()) ?
+    displayNumber(value, options, format, suffix, 0) : original;
+}

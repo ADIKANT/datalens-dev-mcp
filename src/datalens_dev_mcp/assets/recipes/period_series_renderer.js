@@ -95,6 +95,15 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           return displayNumber(value, presentation, format, unit);
         }
 
+        // В подсказке и на оси остается исходная точность. Единица может быть в заголовке.
+        function markText(value, item) {
+          const format = item.format || data.primaryFormat || 'integer';
+          const suffix = item.labelUnit !== undefined ? item.labelUnit : item.unit || '';
+          const unit = item.unit || suffix || presentation.labels.unit;
+          return compactAmount(value, presentation, format, unit, suffix,
+            numberText(value, format, suffix));
+        }
+
         // Заголовок внутри графика разрешен только при явном выборе такого размещения.
         function header() {
           if (!presentation.visible_title.visible || presentation.visible_title.owner !==
@@ -551,9 +560,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               }
               if (presentation.labels.visible && item.showPointLabels !== false &&
                 priority) {
-                const pointText = numberText(point.value, item.format || data
-                  .primaryFormat || 'integer', item.labelUnit !== undefined ? item
-                  .labelUnit : item.unit || '');
+                const pointText = markText(point.value, item);
                 lineLabels[point.index].push({
                   point,
                   text: pointText,
@@ -591,9 +598,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                 const y = Math.min(scaleY(start), scaleY(end));
                 marks += barAt(centerX - renderedBarWidth / 2, y, renderedBarWidth,
                   barHeight, itemColor);
-                const segmentText = numberText(value, item.format || data
-                  .primaryFormat || 'integer', item.labelUnit !== undefined ? item
-                  .labelUnit : '');
+                const segmentText = markText(value, item);
                 const font = renderedBarWidth < 22 ? 11 : 12;
                 if (presentation.labels.visible && item.showBarLabels !== false &&
                   value !== 0 && barHeight >= 17 &&
@@ -642,14 +647,36 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                   itemColor);
                 const barLabelY = value >= 0 ? Math.max(13, y - 7) : Math.min(
                   height - plot.bottom + 16, y + barHeight + 15);
-                const barLabelText = numberText(value, item.format || data
-                  .primaryFormat || 'integer', item.labelUnit !== undefined ? item
-                  .labelUnit : item.unit || '');
-                if (presentation.labels.visible && item.showBarLabels !== false &&
-                  value !== 0 && reserveLabel(x + barWidth / 2, barLabelY,
-                    barLabelText, 11)) {
-                  valueLabels += labelAt(x + barWidth / 2, barLabelY, barLabelText,
-                    theme.textSecondary, 11);
+                const barLabelText = markText(value, item);
+                if (!presentation.labels.visible || item.showBarLabels === false ||
+                  value === 0) {
+                  return;
+                }
+                const labelX = x + barWidth / 2;
+                if (reserveLabel(labelX, barLabelY, barLabelText, 11)) {
+                  valueLabels += labelAt(labelX, barLabelY, barLabelText, theme
+                    .textSecondary, 11);
+                } else if (lines.length) {
+                  // При пересечении с линией ищем место внутри столбца и над его краем.
+                  // Границы, отрезки и уже поставленные подписи проверяем при каждой попытке.
+                  const sign = Math.sign(value);
+                  const edge = sign > 0 ? y : y + barHeight;
+                  const fits = barLabelText.length * 6.6 + 3 <= barWidth - 2 * gap;
+                  for (const distance of [16, 22, 30, 40]) {
+                    const inner = edge + sign * distance + 4;
+                    if (fits && distance + 8 <= barHeight &&
+                      reserveLabel(labelX, inner, barLabelText, 11)) {
+                      valueLabels += labelAt(labelX, inner, barLabelText, labelInk(
+                        itemColor), 11);
+                      break;
+                    }
+                    const outer = edge - sign * distance + 4;
+                    if (reserveLabel(labelX, outer, barLabelText, 11)) {
+                      valueLabels += labelAt(labelX, outer, barLabelText, theme
+                        .textSecondary, 11);
+                      break;
+                    }
+                  }
                 }
               });
             }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.12
+
+- Move bar labels around overlapping line segments in mixed charts. Carry the KPI change color into its tooltip.
+- Add optional compact currency labels for values in millions. Keep configured tooltip precision, small values and close comparisons.
+- Align guidance for shared time controls, week numbering, source timestamps and grouped table cells.
+
 ## 1.8.11
 
 - Reserve space for the change badge and sparkline on narrow KPI cards. Keep line labels readable over bars in both themes. Leave room at the end of a selector row.

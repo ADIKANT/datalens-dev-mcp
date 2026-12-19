@@ -324,10 +324,19 @@ def inspect(page, rows, output, width, skin):
     readable = page.locator("#mixed").evaluate("""el => {
       const boxes = selector => [...el.querySelectorAll(selector)];
       const bars = boxes('rect[opacity="0.90"]').map(b => b.getBoundingClientRect());
-      const labels = boxes('text[font-weight="600"]').filter(t => {
+      const all = boxes('text[font-weight="600"]');
+      const actual = new Set(['105', '95', '118', '120', '110', '113']);
+      const targets = new Set(['102', '98', '117', '121', '108', '111']);
+      const shown = new Set(all.map(t => t.textContent));
+      if (all.length !== actual.size + targets.size ||
+          ![...actual, ...targets].every(v => shown.has(v))) return false;
+      const inside = all.filter(t => {
         const r = t.getBoundingClientRect();
         return bars.some(b => r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom);
       });
+      const moved = inside.filter(t => actual.has(t.textContent));
+      if (!moved.length || moved.some(t => getComputedStyle(t).fill !== 'rgb(255, 255, 255)')) return false;
+      const labels = inside.filter(t => targets.has(t.textContent));
       return labels.length > 0 && labels.every(t => {
         const style = getComputedStyle(t);
         return style.fill === getComputedStyle(t.ownerSVGElement).color &&
