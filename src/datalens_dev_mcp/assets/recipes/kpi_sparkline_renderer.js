@@ -39,8 +39,22 @@ module.exports = function renderKpi(data, config) {
     'Относительное изменение при нулевой базе не определено';
   const missing = en ? 'Missing comparison' : 'Нет базы сравнения';
 
-  // Карточка и подсказка получают одинаковые подписи для одних и тех же величин.
+  // Подсказка сохраняет точность меры. Для близких сумм не прячем различие.
   const [value, baseline] = comparisonValues(current, previous, config, format);
+  const close = valid && difference !== 0 && Math.abs(difference) < 1;
+  const main = close ? value : compactAmount(current, config, format, unit, '', value);
+  const prior = close ? baseline : compactAmount(previous, config, format, unit, '', baseline);
+
+  // Цвет изменения совпадает у карточки и подсказки и учитывает направление метрики.
+  const assessment = numeric(delta) ? Math.sign(delta) * direction : 0;
+  const role = assessment > 0 ? 'positive' : assessment < 0 ? 'negative' : 'neutral';
+  const color = config.color_plan?.signals?.[role];
+  const signal = /^#[0-9a-f]{6}$/i.test(color || '') ? color : null;
+  const changeInk = signal ?
+    'color-mix(in srgb, ' + signal + ' 46%, var(--g-color-text-primary,#111827))' :
+    assessment > 0 ? 'var(--g-color-text-positive,#0B8043)' :
+    assessment < 0 ? 'var(--g-color-text-danger,#B3261E)' :
+    'var(--g-color-text-secondary,#5F6368)';
 
   // На точках других дат сохраняем обычную точность показателя.
   function pointLabel(point) {
@@ -56,12 +70,16 @@ module.exports = function renderKpi(data, config) {
     return numeric(value) ? String(value) + suffix : '—';
   }
   const model = {
-    value,
-    previous: baseline,
+    value: main,
+    previous: prior,
+    tooltipValue: value,
+    tooltipPrevious: baseline,
+    signal,
+    changeInk,
     unit,
     comparisonEnabled: enabled,
     deltaText,
-    assessment: numeric(delta) ? Math.sign(delta) * direction : 0,
+    assessment,
     reason: !valid ? missing : !numeric(delta) ? noBase : '',
     rawValue: config.tooltip.raw_values ? diagnostic(current) : null,
     rawPrevious: config.tooltip.raw_values ? diagnostic(previous) : null,
@@ -147,21 +165,13 @@ module.exports = function renderKpi(data, config) {
         if (model.comparisonEnabled) {
           const positive = model.assessment > 0;
           const negative = model.assessment < 0;
-          // Сигнал следует смыслу изменения. Для расходов рост может быть неблагоприятным.
-          const role = positive ? 'positive' : negative ? 'negative' : 'neutral';
-          const color = presentation.color_plan?.signals?.[role];
-          const signal = /^#[0-9a-f]{6}$/i.test(color || '') ? color : null;
+          const signal = model.signal;
           const bg = signal ? 'color-mix(in srgb, ' + signal + ' 13%, transparent)' :
             positive ? 'var(--g-color-base-positive-light,#E6F4EA)' :
             negative ? 'var(--g-color-base-danger-light,#FDECEC)' :
             'var(--g-color-base-generic,#F3F4F6)';
-          // Смешиваем цвет с текстом активной темы для контраста на светлом и темном фоне.
-          const fg = signal ? 'color-mix(in srgb, ' + signal + ' 46%, ' + text + ')' :
-            positive ? 'var(--g-color-text-positive,#0B8043)' :
-            negative ? 'var(--g-color-text-danger,#B3261E)' :
-            'var(--g-color-text-secondary,#5F6368)';
           const style =
-            `font-size:${deltaSize}px;background:${bg};color:${fg};font-weight:700;` +
+            `font-size:${deltaSize}px;background:${bg};color:${model.changeInk};font-weight:700;` +
             `padding:4px ${narrow ? 5 : 8}px;border-radius:6px;overflow-wrap:anywhere`;
           const label = escape(model.reason || model.deltaText);
           html += `<div data-id="kpi-delta" aria-label="${label}" style="${style}">` +
@@ -308,14 +318,17 @@ module.exports = function renderKpi(data, config) {
             const period = value => value == null || value === '' ? '' :
               ' (' + escape(value) + ')';
             body = `<div><strong>${label}</strong>${period(prepared.current_period)} ` +
-              escape(model.value) + (Number.isFinite(prepared.value) ? unit : '') +
+              escape(model.tooltipValue) + (Number.isFinite(prepared.value) ? unit : '') +
               '</div>';
             if (model.comparisonEnabled) {
               body +=
                 `<div><strong>${previous}</strong>${period(prepared.previous_period)} ` +
-                escape(model.previous) + (Number.isFinite(prepared.previous) ? unit : '') +
+                escape(model.tooltipPrevious) + (Number.isFinite(prepared.previous) ? unit :
+                  '') +
                 '</div>' +
-                `<div><strong>${change}</strong> ${escape(model.deltaText)}</div>`;
+                `<div><strong>${change}</strong> ` +
+                `<span style="color:${model.changeInk};font-weight:600">` +
+                escape(model.deltaText) + '</span></div>';
               if (model.reason) body += '<div>' + escape(model.reason) + '</div>';
             }
             if (presentation.tooltip.raw_values) {
