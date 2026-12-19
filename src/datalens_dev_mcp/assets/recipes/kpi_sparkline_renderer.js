@@ -94,25 +94,27 @@ module.exports = function renderKpi(data, config) {
         const compact = width < 520 || height < 210;
         const dense = width < 360 || height < 170;
         const custom = Number(presentation.geometry.spacing);
-        const gap = dense ? 5 : 7;
-        const px = Number.isFinite(custom) && custom !== 8 ? Math.max(0, custom) : dense ?
-          12 : 14;
-        const py = Number.isFinite(custom) && custom !== 8 ? Math.max(0, custom) : dense ?
-          10 : 12;
+        const narrow = width < 240 && model.comparisonEnabled;
+        const gap = narrow ? 3 : dense ? 5 : 7;
+        const manual = Number.isFinite(custom) && custom !== 8;
+        const px = manual ? Math.max(0, custom) : narrow ? 8 : dense ? 12 : 14;
+        const py = manual ? Math.max(0, custom) : narrow ? 7 : dense ? 10 : 12;
         const innerWidth = Math.max(1, width - px * 2);
 
-        // Сначала переносим сравнение под длинное число, затем подбираем размер шрифта.
+        // Резервируем место справа для изменения. Перенос нужен только для длинных сумм.
         const ideal = dense ? 32 : compact ? 40 : 48;
+        const deltaSize = narrow ? 13 : dense ? 16 : compact ? 20 : 24;
+        const badge = model.comparisonEnabled ?
+          model.deltaText.length * deltaSize * 0.62 + (narrow ? 20 : 30) : 0;
         const characters = model.value.length + (model.unit ? model.unit.length + 1 : 0);
-        const valueSize = Math.max(18, Math.min(ideal, Math.floor(innerWidth / (characters *
+        const wrap = model.comparisonEnabled && badge + characters * 18 * 0.59 > innerWidth;
+        const available = wrap ? innerWidth : innerWidth - badge;
+        const valueSize = Math.max(18, Math.min(ideal, Math.floor(available / (characters *
           0.59))));
-        const previousSize = Math.min(valueSize, dense ? 20 : compact ? 24 : 28);
+        const previousSize = Math.min(valueSize, narrow ? 17 : dense ? 20 : compact ? 24 :
+          28);
         const labelSize = dense ? 11 : 12;
-        const deltaSize = dense ? 16 : compact ? 20 : 24;
         const titleSize = dense ? 18 : 20;
-        const estimate = characters * valueSize * 0.59 + model.deltaText.length *
-          deltaSize * 0.6;
-        const wrap = model.comparisonEnabled && estimate + 32 > innerWidth;
         const title = presentation.visible_title || {};
         const hint = presentation.hint || {};
         const showTitle = title.visible && title.owner === 'body';
@@ -133,7 +135,7 @@ module.exports = function renderKpi(data, config) {
             '</small>' : '';
         }
         const row = 'display:flex;justify-content:space-between;align-items:flex-start;' +
-          'flex-wrap:wrap;gap:4px 10px;min-width:0';
+          `flex-wrap:wrap;gap:4px ${narrow ? 6 : 10}px;min-width:0`;
         const main =
           `font-size:${valueSize}px;line-height:${valueSize + 2}px;font-weight:700;` +
           'letter-spacing:-0.03em;overflow-wrap:anywhere;cursor:help';
@@ -157,7 +159,7 @@ module.exports = function renderKpi(data, config) {
             'var(--g-color-text-secondary,#5F6368)';
           const style =
             `font-size:${deltaSize}px;background:${bg};color:${fg};font-weight:700;` +
-            'padding:4px 8px;border-radius:6px;overflow-wrap:anywhere';
+            `padding:4px ${narrow ? 5 : 8}px;border-radius:6px;overflow-wrap:anywhere`;
           const label = escape(model.reason || model.deltaText);
           html += `<div data-id="kpi-delta" aria-label="${label}" style="${style}">` +
             escape(model.deltaText) + '</div>';

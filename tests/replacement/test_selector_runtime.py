@@ -21,6 +21,7 @@ def test_static_selector_exports_documented_controls_and_string_defaults(tmp_pat
     output = subprocess.check_output(["node", "-e", js], text=True)
     controls = json.loads(output)["controls"]
     assert controls[0]["type"] == "select"
+    assert controls[0]["width"] == "94%"
     assert controls[0]["param"] == "region"
     assert controls[0]["content"] == [{"title": "Synthetic region", "value": "7"}]
     assert "updateParams" not in js
@@ -28,3 +29,30 @@ def test_static_selector_exports_documented_controls_and_string_defaults(tmp_pat
         ["node", "-e", draft["tabs"]["params.js"] + "console.log(JSON.stringify(module.exports));"], text=True
     )
     assert json.loads(params) == {"region": ["7"]}
+
+
+def test_excess_options_should_not_abort_the_entire_selector():
+    source = """const options = Editor.getLoadedData().options;
+const crowded = options.length > 25;
+if (crowded && !search) throw new Error('choose parent');
+module.exports = {controls: [{type: 'select', content: options}]};"""
+    draft = {"variant": "control_node", "validation_scope": "supplied_tabs", "tabs": {"controls.js": source}}
+    checked = validate_editor_draft(draft)
+    assert checked["ok"]
+    assert [(w["code"], w["path"]) for w in checked["warnings"]] == [
+        ("selector_overflow_throw", "tabs/controls.js/3")
+    ]
+    assert draft["tabs"]["controls.js"] == source
+    draft["tabs"]["controls.js"] = "if (items.length >= 50) { /* full */ throw new Error('limit'); }"
+    assert "selector_overflow_throw" in {w["code"] for w in validate_editor_draft(draft)["warnings"]}
+    for code in [
+        "// if (items.length > 100) throw new Error('not code');",
+        "if (errors.length > 0) throw new Error('source failed');",
+        "if (items.length > 25) { controls.push(search); }",
+        "if (schema.length !== 1 || failed) throw new Error('invalid schema');",
+        "const large = a.length > 2; if (!large) throw new Error('missing');",
+        "{ const large = a.length > 7; } { const large = failed; if (large) throw new Error('invalid'); }",
+        "if (!valid || entries.length >= 101) throw new Error('bad source');",
+    ]:
+        draft["tabs"]["controls.js"] = code
+        assert not validate_editor_draft(draft)["warnings"]

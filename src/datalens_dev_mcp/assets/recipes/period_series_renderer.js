@@ -447,10 +447,16 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           }
 
           // Одинаковая типографика у итогов, сегментов и отдельных точек.
-          function labelAt(x, y, text, color, size = 12) {
+          function labelAt(x, y, text, color, size = 12, outline = '') {
             const position = `x="${x.toFixed(1)}" y="${y.toFixed(1)}"`;
+            // Для линии над столбцами обводка отделяет цифры от любой заливки.
+            const edge = outline ?
+              ` stroke="${esc(outline)}" stroke-width="2.5"` +
+              ' stroke-linejoin="round" paint-order="stroke"' :
+              '';
             return `<text ${position} text-anchor="middle" font-family="Inter,Arial,sans-serif" ` +
-              `font-size="${size}" font-weight="600" fill="${esc(color)}">${esc(text)}</text>`;
+              `font-size="${size}" font-weight="600" fill="${esc(color)}"${edge}>` +
+              `${esc(text)}</text>`;
           }
 
           // Высота всегда положительна. Начало прямоугольника вычислено с учетом знака.
@@ -705,7 +711,11 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                 if (y < previousY + 1 || (distance > 0 && index < last &&
                     y >= unique[index + 1].point.y - 2 && !single)) continue;
                 if (reserveLabel(x, y, text)) {
-                  valueLabels += labelAt(x, y, text, color);
+                  const ink = bars.length && lines.length === 1 ? theme.text :
+                    color;
+                  const outline = bars.length && /^#[0-9a-f]{6}$/i.test(ink) ?
+                    labelInk(ink) : bars.length ? theme.background : '';
+                  valueLabels += labelAt(x, y, text, ink, 12, outline);
                   previousY = y;
                   budget--;
                   break;

@@ -6,7 +6,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from datalens_dev_mcp.editor.analysis import source_advice
+from datalens_dev_mcp.editor.analysis import has_copy_separator, source_advice
 
 
 def unique(rows: list[dict]) -> list[dict]:
@@ -119,7 +119,12 @@ def _copy_key(text: str) -> str:
     return " ".join(text.split()).casefold().rstrip(".!?…").rstrip()
 
 
-def _widget_copy(chart: Mapping, path: str, add, *, hint=None) -> None:
+def _separator(text: Any, path: str, add) -> None:
+    if has_copy_separator(text):
+        add("widget_copy_separator", path, "Разделите фразы точкой или перенесите вторую фразу на новую строку.")
+
+
+def _widget_copy(chart: Mapping, path: str, add, *, hint=None, prior=None) -> None:
     """Flag a few high-confidence copy issues, keeping user-provided labels intact."""
     title = chart.get("title")
     if isinstance(title, str) and re.search(r"\bна (?:конец|начало)\s*$", title, re.IGNORECASE):
@@ -132,6 +137,8 @@ def _widget_copy(chart: Mapping, path: str, add, *, hint=None) -> None:
             add("widget_hint_axes_only", path + "/hint",
                 "Объясните, как сравнить точки и какой вывод можно сделать. Подписи осей уже видны.")
     for key, text in (("title", title), ("hint", hint)):
+        if text != _mapping(prior).get(key) or (key == "hint" and _mapping(prior).get("enableHint") is False):
+            _separator(text, path + "/" + key, add)
         if isinstance(text, str) and re.search(r"[\u0401\u0451]", text):
             add("widget_copy_spelling", path + "/" + key, 'Пишите букву "е" без точек. Сохраните точные имена полей.')
 
@@ -172,6 +179,10 @@ def _native_widgets(data: Mapping, previous: Mapping, add) -> None:
                 if not isinstance(item, Mapping) or not isinstance(item.get("id"), str):
                     continue
                 prior = old_items.get(item["id"], {})
+                if item.get("type") in ("title", "text"):
+                    text = _mapping(item.get("data")).get("text")
+                    if text != _mapping(prior.get("data")).get("text"):
+                        _separator(text, f"{kind}/data/{section}/{i}/items/{j}/data/text", add)
                 if item.get("type") == "neuro_widget":
                     if inputs is None:
                         inputs, old_inputs = _chart_inputs(items), _chart_inputs(old_items.values())
@@ -194,7 +205,7 @@ def _native_widgets(data: Mapping, previous: Mapping, add) -> None:
                         continue
                     hint = chart.get("hint")
                     _widget_copy(chart, f"{kind}/data/{section}/{i}/items/{j}/data/tabs/{k}", add,
-                                 hint=hint if chart.get("enableHint") is not False else None)
+                                 hint=hint if chart.get("enableHint") is not False else None, prior=original)
                     if not isinstance(hint, str) or not hint.strip() or chart.get("enableHint") is False:
                         _missing_hint(f"{kind}/data/{section}/{i}/items/{j}/data/tabs/{k}", add)
 
@@ -207,7 +218,10 @@ def _draft_widgets(spec: Mapping, registry, add) -> None:
             if not isinstance(item, Mapping):
                 continue
             path = f"dashboard/tabs/{i}/items/{j}"
-            if item.get("kind") == "neuro_widget":
+            if item.get("kind") in ("title", "text"):
+                field = item["kind"]
+                _separator(item.get(field), f"{path}/{field}", add)
+            elif item.get("kind") == "neuro_widget":
                 _analysis_warning(path + "/sources", add)
             elif item.get("kind") == "selector_group":
                 members = _array(item.get("members"))

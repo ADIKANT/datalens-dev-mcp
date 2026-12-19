@@ -77,6 +77,20 @@ def gallery(root: Path):
         return {"value": amount, "previous": previous, "points": points}
 
     register("kpi", "kpi_sparkline", kpi(), 160)
+    register("compact", "kpi_sparkline", kpi(1681.4, 1695.8), 136, {"labels": {"precision": 1}})
+    register(
+        "mixed",
+        "period_series",
+        {
+            "categories": dates(6),
+            "grain": "day",
+            "series": [
+                {"type": "bar", "name": "Факт", "values": [105, 95, 118, 120, 110, 113], "color": "#16775C"},
+                {"type": "line", "name": "План", "values": [102, 98, 117, 121, 108, 111], "color": "#617490"},
+            ],
+        },
+        315,
+    )
     register(
         "small",
         "kpi_sparkline",
@@ -153,6 +167,9 @@ section {
   background:white;
   border-radius:8px;
   padding:10px
+}
+#compact {
+  width:210px
 }
 :root {
   --g-color-base-background:white;
@@ -286,6 +303,34 @@ def inspect(page, rows, output, width, skin):
     failures = [item for item in state if any(item[1:5])]
     if failures:
         raise RuntimeError(f"Unexpected overflow or intersecting labels: {failures}")
+    fits = page.locator("#compact").evaluate("""el => {
+      const rect = selector => el.querySelector(selector).getBoundingClientRect();
+      const value = rect('[data-id="kpi-value"]');
+      const delta = rect('[data-id="kpi-delta"]');
+      const prior = rect('[data-id="kpi-previous"]');
+      const plot = rect('svg');
+      return delta.left > value.right && delta.top < value.bottom &&
+        prior.top >= value.bottom && plot.height >= 18 && plot.top >= prior.bottom &&
+        plot.bottom <= el.getBoundingClientRect().bottom;
+    }""")
+    if not fits:
+        raise RuntimeError("Narrow KPI lost its side badge, prior value or sparkline")
+    readable = page.locator("#mixed").evaluate("""el => {
+      const boxes = selector => [...el.querySelectorAll(selector)];
+      const bars = boxes('rect[opacity="0.90"]').map(b => b.getBoundingClientRect());
+      const labels = boxes('text[font-weight="600"]').filter(t => {
+        const r = t.getBoundingClientRect();
+        return bars.some(b => r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom);
+      });
+      return labels.length > 0 && labels.every(t => {
+        const style = getComputedStyle(t);
+        return style.fill === getComputedStyle(t.ownerSVGElement).color &&
+          style.stroke === getComputedStyle(el).backgroundColor &&
+          style.fill !== style.stroke && style.paintOrder.startsWith('stroke');
+      });
+    }""")
+    if not readable:
+        raise RuntimeError("Missing or indistinguishable line labels on top of bars")
     if output:
         page.screenshot(path=output / f"{width}-{skin}.png", full_page=True)
     hovers = 0

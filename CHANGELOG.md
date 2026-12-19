@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.11
+
+- Reserve space for the change badge and sparkline on narrow KPI cards. Keep line labels readable over bars in both themes. Leave room at the end of a selector row.
+- Warn when a common option limit check in a JavaScript selector can stop the entire control group. Flag spaced middle dots in dashboard copy without modifying the text or source values.
+- Align the visual review for Wizard and Editor across installations. Check the reporting cutoff, comparison units, page width and the last visible table cell.
+
 ## 1.8.10
 
 - Support Enterprise v3 installations that require a workbook and name, expose fewer connectors and controls, or omit newer optional settings. Validate the exact request against the active schema before sending it. Keep missing routes unavailable.
