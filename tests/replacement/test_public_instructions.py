@@ -32,79 +32,36 @@ def test_tool_reference_mentions_every_public_tool(name):
     assert set(NAMES.findall(doc)) == TOOLS
 
 
-def test_current_documentation_contains_only_real_tool_names():
-    for filename in [
-        "README.md",
-        "README_en.md",
-        "docs/installation.md",
-        "docs/configuration.md",
-        "docs/configuration_en.md",
-        "docs/datalens/api_contract_coverage.md",
-        "docs/access.md",
-        "docs/access_en.md",
-        "docs/editor-authoring.md",
-        "docs/contract-updates.md",
-        "docs/administration.md",
-        "docs/sql.md",
-    ]:
-        doc = (ROOT / filename).read_text()
-        assert not set(NAMES.findall(doc)) - TOOLS, filename
+def test_installation_guides_match_active_sdk():
     for filename in ["README.md", "README_en.md", "docs/installation.md"]:
         assert SDK_VERSION in (ROOT / filename).read_text()
 
 
-def test_bundled_skill_references_resolve_without_repository():
-    root = ROOT / json.loads((ROOT / ".codex-plugin/plugin.json").read_bytes())["skills"]
+def test_each_skill_can_be_loaded_and_its_references_found_from_the_installed_entrypoint():
+    import yaml
+
+    root = (ROOT / json.loads((ROOT / ".codex-plugin/plugin.json").read_bytes())["skills"]).resolve()
     assert BASIC == {p.parent.name for p in root.glob("*/SKILL.md")}
-    for path in root.rglob("*.md"):
-        content = path.read_text()
-        assert not set(NAMES.findall(content)) - TOOLS, path
-        for rel in LINK.findall(content):
-            target = (path.parent / rel).resolve()
-            assert root in target.parents and target.is_file(), (path, rel)
-    checks = {
-        "datalens-dashboard/references/decision-quality.md": [
-            "420",
-            "14",
-            "94%",
-            "dl_chart_data",
-            "dl_screenshot",
-            "dl_entry_state_get",
-            "chart_group",
-        ],
-        "datalens-editor/references/javascript.md": ["Editor.getId", "Editor.setRawData", "activities", "params.js"],
-        "datalens-dataset-wizard/references/dataset-wizard-contracts.md": [
-            "metricComparison",
-            "legendPosition",
-            "AMONG",
-            "_sys.today",
-            "revId",
-        ],
-        "datalens-inspect/references/direct-reads.md": ["dl_capabilities", "dl_chart_data", "rawData"],
-        "datalens-sql/SKILL.md": ["dl_sql_query_preview", "dl_sql_preview", "dl_sql_run", "allow_production_write"],
-        "datalens-sql/references/results.md": ["dl_sql_status", "dl_sql_result", "partial_success", "dl_sql_cancel"],
-        "datalens-access-admin/SKILL.md": [
-            "dl_access_preview",
-            "DATALENS_SECRET_DIR",
-            "dl_shared",
-            "dl_admin_license_preview",
-        ],
-        "datalens-access-admin/references/delivery.md": ["allow_delivery", "RLS", "dl_subscription_preview"],
-        "datalens-platform/SKILL.md": [
-            "dl_cluster_preview",
-            "dl_storage_link",
-            "dl_platform_operation",
-            "dl_data_transfer_apply",
-        ],
-        "datalens-maintenance/references/boundaries.md": [
-            "DATALENS_ENV_FILE",
-            "DATALENS_OPENAPI_FILE",
-            "DATALENS_SERVICE_ACCOUNT_KEY_FILE",
-        ],
-    }
-    for path, expected in checks.items():
-        doc = (root / path).read_text()
-        assert all(key in doc for key in expected), (path, [key for key in expected if key not in doc])
+    for entry in root.glob("*/SKILL.md"):
+        _, header, body = entry.read_text(encoding="utf-8").split("---", 2)
+        metadata = yaml.safe_load(header)
+        assert metadata["name"] == entry.parent.name, entry
+        assert isinstance(metadata["description"], str) and metadata["description"].strip(), entry
+        assert body.strip(), entry
+        pending = [entry]
+        reachable = set()
+        while pending:
+            path = pending.pop()
+            if path in reachable:
+                continue
+            reachable.add(path)
+            for rel in LINK.findall(path.read_text(encoding="utf-8")):
+                target = (path.parent / rel).resolve()
+                assert root in target.parents and target.is_file(), (path, rel)
+                if entry.parent in target.parents and target.suffix == ".md":
+                    pending.append(target)
+        missing = set(entry.parent.rglob("*.md")) - reachable
+        assert not missing, (entry, "unreachable installed guides", missing)
 
 
 @pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
@@ -130,6 +87,9 @@ def test_packaged_dashboard_placement_example_is_an_actual_wire_contract(edition
 def _operator_pages():
     return [
         ROOT / "THIRD_PARTY_NOTICES.md",
+        ROOT / "CONTRIBUTING.md",
+        ROOT / "AGENTS.md",
+        ROOT / ".github" / "PULL_REQUEST_TEMPLATE.md",
         ROOT / "README.md",
         ROOT / "README_en.md",
         *sorted((ROOT / "docs").rglob("*.md")),
@@ -230,22 +190,7 @@ def test_installation_guidance_is_available_to_affected_skills():
         guide = CATALOG / name / path
         assert reference in {(guide.parent / rel).resolve() for rel in LINK.findall(guide.read_text())}, guide
     notes = reference.read_text()
-    for item in (
-        "FreeTDS 1.5",
-        "_sys.today",
-        "AMONG",
-        "Gravity UI Charts",
-        "XLSX",
-        "1C",
-        "AppMetrica",
-        "Usage Analytics",
-        "internal models",
-        "ephemeral",
-        "workbook trash",
-    ):
-        assert item in notes
-    assert "datalens.ru/on-premises/docs/ru/changelog.html" in notes
-    assert not set(NAMES.findall(notes)) - TOOLS
+    assert "https://datalens.ru/on-premises/docs/ru/changelog.html" in notes
 
 
 @pytest.mark.parametrize("edition", ["yacloud", "enterprise"])

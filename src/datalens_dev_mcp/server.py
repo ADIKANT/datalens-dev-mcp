@@ -1148,7 +1148,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_authoring_defaults",
-        "description": "Omit family for editor_templates. Choose a family to get runnable recipe_contract.templates (bindings.template and data roles) with fixed renderers. Use explicit.color_plan for a shared brand, style, measures, dimensions and signals. Pin values.color_plan across related charts. For a registered recipe, recipe_contract exposes the compiler's bindings_schema, supported source routes, technology and distinct create/static/compiled-update inputs.",
+        "description": "Omit family for editor_templates. For an Editor family read structuredContent.recipe_contract.templates for bindings.template and data roles. The text lists names only. Use explicit.color_plan for a shared brand, style, measures, dimensions and signals. Pin values.color_plan across related charts. For a registered recipe, recipe_contract exposes the compiler's bindings_schema, supported source routes, technology and distinct create/static/compiled-update inputs.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1404,6 +1404,17 @@ def _text_result(name: str, result: dict[str, Any]) -> dict[str, Any]:
         "data" in result or "url" in result
     ):
         return {k: v for k, v in result.items() if k not in {"data", "url"}} | {"payload_location": "structuredContent"}
+    if name == "dl_authoring_defaults" and result.get("ok") and result.get("recipe_contract", {}).get("templates"):
+        # Clients receive the full JSON schema and examples through structuredContent.
+        family = result["family"]
+        contract = result["recipe_contract"]
+        return {
+            "ok": True, "family": family, "profile_version": result["profile_version"],
+            "applied_sources": result["applied_sources"], "conflicts": result["conflicts"],
+            "warnings": result.get("warnings", []),
+            "editor_templates": {family: list(contract["templates"])},
+            "payload_location": "structuredContent",
+        }
     if name == "dl_operation_get" and "results" in result:
         return compact_operation(result)
     if not result.get("ok", True):

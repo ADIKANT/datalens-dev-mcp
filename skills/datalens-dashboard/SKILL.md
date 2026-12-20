@@ -5,6 +5,10 @@ description: Use when composing, updating, or visually verifying DataLens report
 
 # DataLens Dashboard
 
+Decide what should change on screen and which independent value or reference will confirm it. Use [checks by change](references/decision-quality.md#checks-by-change) for affected views. Report expected and observed behavior and any gap. An ordinary dashboard task requires no server test suite.
+
+## Choose the view
+
 Apply the [dashboard defaults](references/decision-quality.md#widget-copy-and-calendars) without asking the user to repeat them. Keep titles stable, show source timestamps separately and use a shared time step for compatible trends. Include comparable periods on overview cards when supported by the data. For new Editor charts use [packaged templates](../datalens-editor/references/templates.md) and pass their placement into dashboard items. Preserve the current technology on edits. Use Wizard for standard new charts unless the request or a documented feature gap calls for Editor.
 
 For a new dashboard or a color change, first allocate one [shared color plan](references/decision-quality.md#shared-color-plan) across the relevant widgets and tabs. Use `dl_authoring_defaults` with `explicit.color_plan`. Keep brand accents, signal colors, measures and separate category dictionaries distinct. Recheck the complete view with and without filters. Follow [reading order and compact figures](references/decision-quality.md#reading-order-and-compact-figures).
@@ -13,11 +17,15 @@ For new or edited titles, hints, filters and data status, apply [widget copy and
 
 For new elements, use the effective authoring profile: current explicit requirements override project and user choices; references supply structure/technology below the common visual policy. `visible_title` is canonical (`title` remains an input alias). Keep object name, visible title, hint and geometry separate. Preserve current tabs, widgets, relations and manual layout outside the requested change.
 
+## Read and apply the smallest change
+
 If the dashboard is known, confirm its current identity, parent and affected bindings through addressed reads; a supplied workbook URL does not add a full inventory step. Establish the workbook card and complete inventory when the target or requested group must be discovered, or completeness/absence must be proved. Reuse sufficient current evidence. Route dependencies by actual subtype/renderer; keep unknown types explicit. Project examples and browser tabs supply context, never a replacement target.
 
 For a single metadata field, follow the [narrow change sequence](references/authorized-scope.md#narrow-change-sequence); no graph traversal or Browser tour is needed. For existing tab items, globalItems, grouped control children, layout or connections, use `dl_object_update` with `dashboard_patch` and the fresh `expected_revision`; send only changes addressed by native IDs. Read [composition](references/composition.md) for this shape and only the affected bindings. For new composition, validate the complete draft batch with `dl_editor_validate(drafts=...)`; carry a compiled recipe's `visual_contract` into item `presentation`. Use a meaningful hint when it helps explain the metric; missing hint text does not block placement or require invented prose. Use native `selector_group` for grouped Dataset/parameter controls. Retain raw snapshots for exact imports or documented adapter gaps.
 
 For an explicit insight request or a change to a linked chart, check [insight sources and targeted checks](references/composition.md#insight-sources-and-targeted-checks). Confirm the allowed analysis inputs and keep the existing model policy. Review `insight_data_use` before saving.
+
+## Verify the result
 
 Follow [authorized scope and delivery](references/authorized-scope.md) for mutations, continuation and completion across projects. For a visual or semantic choice, load the relevant part of [visualization decisions](references/decision-quality.md). For visible changes, check the affected rendered state with Browser read-only after API and applicable data checks; a correct readback alone does not prove correct layout. An API error or review-size rejection does not authorize switching dashboard edits to Browser, shell or an opaque payload. If the request is too large, use the supported compact delta through the same reviewed tool route. If that route is unavailable or fails, report the exact contract or access limitation; keep Browser read-only unless the user explicitly requests UI editing.
 

@@ -1,6 +1,7 @@
 """Public regressions at the provider, edition and method boundaries."""
 import io
 import json
+from importlib.resources import files
 from urllib import request
 
 import pytest
@@ -51,9 +52,17 @@ def test_documented_contracts(method):
 def test_edition_catalogs():
     cloud = OperationRegistry.load("yacloud")
     enterprise = OperationRegistry.load("enterprise")
-    assert len(cloud.list()) == 179
-    assert len(enterprise.list()) == 128
-    assert len({op["method"] for op in cloud.list() + enterprise.list()}) == 186
+    index = json.loads(files("datalens_dev_mcp.schemas").joinpath("supported-operations.json").read_bytes())
+    assert index["operation_count"] == len(index["operations"])
+    assert index["distinct_method_count"] == len({op["method"] for op in index["operations"]})
+    for edition, registry in (("yacloud", cloud), ("enterprise", enterprise)):
+        published = [op for op in index["operations"] if op["installation"] == edition]
+        routes = {op["method"]: (op["endpoint"], op["tool"], op["readonly"]) for op in registry.list()}
+        assert len(routes) == len(published) == registry.metadata["path_count"]
+        assert routes == {op["method"]: (op["endpoint"], op["tool"], op["readonly"]) for op in published}
+        assert routes["getDashboard"] == ("/rpc/getDashboard", "dl_object_get", True)
+        assert routes["updateDashboard"] == ("/rpc/updateDashboard", "dl_object_update", False)
+        assert routes["getChartData"] == ("/rpc/getChartData", "dl_chart_data", True)
     with pytest.raises(KeyError):
         cloud.get("exchangeServiceAccountToken")
     assert enterprise.get("exchangeServiceAccountToken")["effect"] == "authentication"

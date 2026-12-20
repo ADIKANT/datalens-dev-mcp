@@ -377,6 +377,31 @@ def inspect(page, rows, output, width, skin):
     }""")
     if not readable:
         raise RuntimeError("Missing or indistinguishable line labels on top of bars")
+    for key in ("pie", "donut", "treemap"):
+        legend = page.locator(f"#{key}").evaluate("""el => {
+          const frame = el.firstElementChild.getBoundingClientRect();
+          const rows = [...el.querySelectorAll('div[data-id]')];
+          return rows.length > 0 && rows.every(row => {
+            const r = row.getBoundingClientRect();
+            const cells = [...row.children];
+            return r.left >= frame.left + 11.5 && r.right <= frame.right - 11.5 &&
+              cells.every((c,i) => getComputedStyle(c).fontSize === '12px' &&
+                c.scrollWidth <= c.clientWidth + 1 &&
+                (!i || c.getBoundingClientRect().left >= cells[i-1].getBoundingClientRect().right));
+          });
+        }""")
+        if not legend:
+            raise RuntimeError(f"Unreadable legend or missing side padding in {key} at {width}px")
+    stages = page.locator("#funnel [data-id]").evaluate_all("""rows => rows.map((row, i) => {
+      const badge = row.querySelector('b');
+      const label = badge?.nextElementSibling;
+      return badge?.textContent === String(i + 1) && label?.innerText.trim().length > 0 &&
+        badge.getBoundingClientRect().right < label.getBoundingClientRect().left &&
+        label.scrollWidth <= label.clientWidth + 1 &&
+        label.getBoundingClientRect().right <= row.children[1].getBoundingClientRect().left;
+    })""")
+    if not stages or not all(stages):
+        raise RuntimeError(f"Missing or overlapping funnel stage at {width}px")
     if output:
         page.screenshot(path=output / f"{width}-{skin}.png", full_page=True)
     hovers = 0
@@ -409,6 +434,30 @@ def inspect(page, rows, output, width, skin):
                 raise RuntimeError(f"Missing tooltip at {target.get_attribute('data-id')} in {key}")
             if key == "annual" and "Факт минус план" not in tip["text"]:
                 raise RuntimeError("Signed plan comparison missing in annual chart")
+            if key == "bullet-actual-target":
+                # Use the same theme and CSS cascade as the chart. The sample has
+                # a shortfall with growth, then a surplus with negative growth.
+                signals = section.evaluate("""(el, html) => {
+                  const pop = document.createElement('div');
+                  pop.style.cssText = 'position:absolute;visibility:hidden';
+                  pop.innerHTML = html;
+                  el.append(pop);
+                  const values = [...pop.querySelectorAll('strong')].slice(1);
+                  const probe = document.createElement('span');
+                  pop.append(probe);
+                  const match = (i, sign, role) => {
+                    probe.style.color = 'var(--g-color-text-' + role + ')';
+                    return values[i]?.textContent.startsWith(sign) &&
+                      getComputedStyle(values[i]).color === getComputedStyle(probe).color;
+                  };
+                  const ok = el.querySelector('[data-id]').getAttribute('data-id') ===
+                    window.lastTooltip.id ? match(2,'−','danger') && match(4,'+','positive') :
+                    match(2,'+','positive') && match(4,'−','danger');
+                  pop.remove();
+                  return ok;
+                }""", tip["text"])
+                if not signals:
+                    raise RuntimeError(f"Wrong comparison sign or visible color in {skin} at {tip['id']}")
             ids.add(tip["id"])
             hovers += 1
         if len(ids) != 2:

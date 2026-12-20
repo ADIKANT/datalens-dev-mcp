@@ -39,7 +39,7 @@ The release suite runs `python -m pytest tests/replacement -q --verify-domain-co
 
 Compare distinct local references in `oneOf` and `anyOf` by identity. Inserting a new alternative should leave existing variants accessible. Confirm the discriminator mapping and retain explicit exclusions. Review any replacement, duplicate, removed reference, header change or changed constraint before extending support.
 
-Run the synthetic wire matrix. This writes only method names and verified contract digests to the selected evidence directory.
+Run the synthetic wire matrix in a fresh, empty evidence directory. It writes only method names and verified contract digests when every edition and version matches the expected methods and schema digests. A partial run leaves prior files untouched. Never treat previous files as evidence for a later run.
 
 ```bash
 export DATALENS_CONTRACT_EVIDENCE_DIR="$PRIVATE_DIR/evidence"

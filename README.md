@@ -56,6 +56,6 @@ python3 -m venv .venv
 
 [Покрытие и ограничения](docs/datalens/api_contract_coverage.md) · [Обновление контрактов](docs/contract-updates.md) · [Проверки выпуска](docs/testing/stable-releases.md)
 
-Для разработки установите `python -m pip install -e '.[test,dev]'` и выполните `python -m pytest tests/replacement -q`.
+Для разработки установите `python -m pip install -e '.[test,dev]'` и выберите [проверки по смыслу изменения](docs/testing/behavior-checks.md). Для итоговой проверки выполните `python -m pytest tests/replacement -q --verify-domain-coverage`.
 
 Код распространяется по [Apache-2.0](LICENSE). Дополнительные условия указаны в [NOTICE](NOTICE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) и [LICENSES](LICENSES).

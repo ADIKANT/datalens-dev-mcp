@@ -13,14 +13,18 @@ from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError
 from datalens_dev_mcp.api.schemas import OperationRegistry, example, resolve
 from datalens_dev_mcp.config import DataLensConfig
 
-EDITIONS = {"yacloud": 179, "enterprise": 128, "yacloud-v2": 95, "enterprise-v2": 88}
+EDITIONS = ("yacloud", "enterprise", "yacloud-v2", "enterprise-v2")
 
 
 def catalog(edition):
     return OperationRegistry.load(edition.split("-")[0], "2" if edition.endswith("-v2") else "3")
 
 
-CASES = [(edition, op["method"]) for edition in EDITIONS for op in catalog(edition).list()]
+CONTRACTS = {
+    edition: {op["method"]: op["schema_digest"] for op in catalog(edition).list()}
+    for edition in EDITIONS
+}
+CASES = [(edition, method) for edition, methods in CONTRACTS.items() for method in methods]
 
 
 @pytest.fixture(scope="module")
@@ -28,15 +32,39 @@ def tools():
     return {t["name"] for t in server.list_tools()}
 
 
+def _write_evidence(target, results):
+    # A renamed method or a stale schema can leave every count unchanged.
+    if results != CONTRACTS:
+        return
+    for edition, mappings in results.items():
+        (target / f"{edition}.json").write_text(json.dumps(mappings, sort_keys=True), encoding="utf-8")
+
+
 @pytest.fixture(scope="module")
-def verified():
+def verified(request):
     results = {edition: {} for edition in EDITIONS}
     yield results
-    # A partial/failed run must not promote an unverified contract.
     target = os.environ.get("DATALENS_CONTRACT_EVIDENCE_DIR")
-    if target and all(len(results[key]) == count for key, count in EDITIONS.items()):
-        for edition, mappings in results.items():
-            (Path(target) / f"{edition}.json").write_text(json.dumps(mappings, sort_keys=True), encoding="utf-8")
+    if target and not request.session.testsfailed:
+        _write_evidence(Path(target), results)
+
+
+def test_contract_evidence_requires_the_exact_methods_and_schemas(tmp_path):
+    records = {edition: methods.copy() for edition, methods in CONTRACTS.items()}
+    cloud = records["yacloud"]
+    expected = cloud.pop("getDashboard")
+    _write_evidence(tmp_path, records)
+    assert not list(tmp_path.iterdir()), "partial run"
+    cloud["renamedMethod"] = expected
+    _write_evidence(tmp_path, records)
+    assert not list(tmp_path.iterdir()), "different method, same count"
+    del cloud["renamedMethod"]
+    cloud["getDashboard"] = "stale"
+    _write_evidence(tmp_path, records)
+    assert not list(tmp_path.iterdir()), "same method, different schema"
+    cloud["getDashboard"] = expected
+    _write_evidence(tmp_path, records)
+    assert {p.stem: json.loads(p.read_bytes()) for p in tmp_path.glob("*.json")} == CONTRACTS
 
 
 def variants(schema, registry):

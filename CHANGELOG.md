@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.1
+
+- Validate the initial time step across a shared selector and its chart consumers. Report the conflicting binding before a write.
+- Format reusable Editor renderers once per process. Rebuild the data and verify each draft against its effective contract. For Editor template discovery read the full schema and examples from `structuredContent.recipe_contract`. The text summary lists template names.
+- Run the installed shared-selector example through the public tools. Test numeric results, signed hover colors, funnel stages and legend geometry. Isolate offline checks from operator profiles.
+- Document how to choose checks by risk and measure a synthetic Editor task. Run the local Chrome gallery in CI.
+
 ## 1.9.0
 
 - Package 46 named Editor templates covering the JavaScript cookbook, period cards, source status, Pareto, shared time steps and summary tables. Discover them through `dl_authoring_defaults` and select one with `bindings.template` in `dl_compile_recipe`.

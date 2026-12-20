@@ -4,6 +4,7 @@ import json
 import re
 from collections.abc import Mapping
 from copy import deepcopy
+from functools import lru_cache
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,19 @@ from datalens_dev_mcp.authoring.template_bindings import (
     template_layouts,
     template_params,
 )
+
+
+@lru_cache(maxsize=32)
+def _packaged_js(name: str) -> str:
+    """Only registry-owned, complete JS statements. Never retain bindings or project source."""
+    from datalens_dev_mcp.assets.recipes import renderer_source
+    from datalens_dev_mcp.editor.formatting import format_editor_source
+
+    if name == "raw_data.js":
+        source = files("datalens_dev_mcp.assets.recipes").joinpath(name).read_text(encoding="utf-8")
+    else:
+        source = renderer_source(name)
+    return format_editor_source(source)
 
 
 def _registry() -> dict[str, Any]:
@@ -350,9 +364,7 @@ def compile_recipe(
     renderer_name = recipe.get("renderer")
     renderer_text = ""
     if renderer_name:
-        from datalens_dev_mcp.assets.recipes import renderer_source
-
-        renderer_text = renderer_source(str(renderer_name))
+        renderer_text = _packaged_js(str(renderer_name))
         variant = draft["object_type"]
         draft["variant"] = variant
         renderer_contract = contract
@@ -361,11 +373,15 @@ def compile_recipe(
             renderer_contract["hint"]["enabled"] = (
                 bool(contract["hint"].get("enabled")) and contract["hint"].get("owner") == "body"
             )
-        from datalens_dev_mcp.editor.formatting import format_editor_payload, format_editor_source
+        from datalens_dev_mcp.editor.formatting import format_editor_payload
 
-        draft["tabs"] = _editor_tabs(str(variant), renderer_text, renderer_contract, bindings, recipe_id=recipe_id)
+        draft["tabs"] = _binding_tabs(str(variant), renderer_contract, bindings, recipe_id=recipe_id)
         draft = format_editor_payload(draft, str(variant))
-        renderer_text = format_editor_source(renderer_text)
+        # The renderer ends in a semicolon, the exporter in a function declaration.
+        # Only the following complete statements contain per-chart data or JavaScript.
+        main = "controls.js" if variant == "control_node" else "prepare.js"
+        prefix = [renderer_text] if main == "controls.js" else [renderer_text, _packaged_js("raw_data.js")]
+        draft["tabs"][main] = "\n".join([*prefix, draft["tabs"][main]])
         draft["name"] = contract["object_name"]["value"] or str(
             (bindings.get("parameter") or {}).get("name") or recipe_id
         )
@@ -702,9 +718,8 @@ def _object_type_for(recipe: Mapping[str, Any], technology: str) -> str:
     return str(recipe["object_type"])
 
 
-def _editor_tabs(
+def _binding_tabs(
     variant: str,
-    renderer: str,
     contract: Mapping[str, Any],
     bindings: Mapping[str, Any],
     *,
@@ -757,8 +772,7 @@ def _editor_tabs(
         tabs["meta.json"] = "{}"
         tabs["params.js"] = "// Начальное значение селектора до выбора на дашборде.\nmodule.exports = " + json.dumps({name: defaults}, ensure_ascii=False, sort_keys=True) + ";\n"
         tabs["controls.js"] = (
-            renderer
-            + "\nmodule.exports = module.exports("
+            "module.exports = module.exports("
             + json.dumps(normalized, ensure_ascii=False, sort_keys=True)
             + ", "
             + json.dumps(contract, ensure_ascii=False, sort_keys=True)
@@ -829,12 +843,11 @@ def _editor_tabs(
             )
         if recipe_id == "selector_group":
             tabs["controls.js"] = (
-                renderer + "\nconst data = " + prepared + ";\nmodule.exports = module.exports(data, "
+                "const data = " + prepared + ";\nmodule.exports = module.exports(data, "
                 + json.dumps(bindings["controls"], ensure_ascii=False, sort_keys=True) + ", "
                 + json.dumps(contract, ensure_ascii=False, sort_keys=True) + ");\n"
             )
             return tabs
-        exporter = assets.joinpath("raw_data.js").read_text(encoding="utf-8")
         metric = bindings.get("metric")
         layout = {key: bindings[key] for key in ("view", "x_label", "y_label", "size_label") if key in bindings}
         if isinstance(metric, Mapping):
@@ -844,8 +857,7 @@ def _editor_tabs(
             "category_chart", "part_to_whole", "distribution", "sankey"
         } else ""
         tabs["prepare.js"] = (
-            renderer + "\n" + exporter
-            + "\n// Одну и ту же выборку используем для проверки данных и для визуализации.\n"
+            "// Одну и ту же выборку используем для проверки данных и для визуализации.\n"
             + "const chartData = " + prepared + ";\n"
             + "const presentation = " + json.dumps(contract, ensure_ascii=False, sort_keys=True) + ";\n"
             + "publishChartData(chartData, presentation, " + json.dumps(recipe_id) + ");\n"

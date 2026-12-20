@@ -274,6 +274,11 @@ def validate_drafts(
     }
 
 
+def _static_defaults(draft: Mapping[str, Any]) -> dict | None:
+    tabs = draft.get("tabs")
+    return exported_parameters(tabs.get("params.js")) if isinstance(tabs, Mapping) else None
+
+
 def _validate_selector_consumers(resolved: list[dict[str, Any] | None], items: list[dict[str, Any]]) -> None:
     by_ref = {
         str(draft["client_ref"]): draft
@@ -289,6 +294,11 @@ def _validate_selector_consumers(resolved: list[dict[str, Any] | None], items: l
             continue
         param_name = selector.get("param_name")
         consumers = selector.get("consumers") or []
+        step_defaults = None
+        control = draft.get("bindings")
+        if (draft.get("recipe_id") == "selector" and isinstance(control, Mapping)
+                and control.get("template") == "time-step-selector"):
+            step_defaults = _static_defaults(draft)
         names = [param_name]
         if draft.get("recipe_id") == "selector_group":
             names = [field[k] for field in (draft.get("bindings") or {}).get("controls", [])
@@ -307,9 +317,9 @@ def _validate_selector_consumers(resolved: list[dict[str, Any] | None], items: l
             bindings = by_ref[consumer_ref].get("bindings") or {}
             source = bindings.get("source") if isinstance(bindings, Mapping) else None
             params = source.get("params") if isinstance(source, Mapping) else None
+            literal = None
             if by_ref[consumer_ref].get("recipe_id"):
-                tab = (by_ref[consumer_ref].get("tabs") or {}).get("params.js", "")
-                literal = exported_parameters(tab)
+                literal = _static_defaults(by_ref[consumer_ref])
                 if literal is not None:
                     params = literal
                 else:
@@ -325,6 +335,15 @@ def _validate_selector_consumers(resolved: list[dict[str, Any] | None], items: l
                         f"consumer {consumer_ref} does not declare selector parameter {', '.join(missing or names)}",
                     )
                 )
+            elif (
+                step_defaults is not None and param_name in step_defaults
+                and by_ref[consumer_ref].get("recipe_id") == "period_series"
+                and literal is not None and literal[param_name] != step_defaults[param_name]
+            ):
+                items[index]["errors"].append(_error(
+                    "selector_default_mismatch", path,
+                    f"Match date.default_step on {consumer_ref} to the selector default for {param_name}.",
+                ))
 
 
 def _validate_client_refs(resolved: list[dict[str, Any] | None], items: list[dict[str, Any]]) -> None:
@@ -429,17 +448,22 @@ def _validate_supported_draft(draft: Mapping[str, Any], object_type: str, *, ins
                     errors.append(_error("recipe_payload_drift", "object_type", "compiled recipe object type changed"))
                 if editor_draft.get("variant") != expected.get("variant"):
                     errors.append(_error("recipe_payload_drift", "variant", "compiled recipe variant changed"))
-                supplied = format_editor_payload(dict(draft), object_type)
-                for tab in sorted(set(supplied.get("tabs", {})) - set(expected.get("tabs", {}))):
+                supplied = format_editor_payload(dict(draft), object_type, current=expected)
+                tabs = supplied.get("tabs")
+                if not isinstance(tabs, Mapping):
+                    raise TypeError("A compiled Editor recipe needs a tabs object")
+                for tab in sorted(set(tabs) - set(expected.get("tabs", {}))):
                     errors.append(_error("recipe_payload_drift", f"tabs/{tab}", "unexpected tab in a compiled recipe"))
                 for tab, source in expected.get("tabs", {}).items():
-                    submitted = supplied.get("tabs", {}).get(tab)
-                    if tab == "params.js" and exported_parameters(source) is not None:
-                        matches = exported_parameters(submitted) == exported_parameters(source)
+                    submitted = tabs.get(tab)
+                    if submitted == source:
+                        continue
+                    if tab == "params.js" and (defaults := exported_parameters(source)) is not None:
+                        matches = exported_parameters(submitted) == defaults
                     elif tab.endswith(".js") and isinstance(submitted, str):
                         matches = same_source(submitted, source)
                     else:
-                        matches = submitted == source
+                        matches = False
                     if not matches:
                         errors.append(_error("recipe_payload_drift", f"tabs/{tab}",
                                              "compiled recipe source differs from its effective contract; recompile or author an explicit custom draft"))
