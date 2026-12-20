@@ -84,7 +84,8 @@ module.exports = function renderKpi(data, config) {
     rawValue: config.tooltip.raw_values ? diagnostic(current) : null,
     rawPrevious: config.tooltip.raw_values ? diagnostic(previous) : null,
     points: (data?.points || []).map(point => pointLabel(point?.value ?? point)),
-    label: config.comparison?.label || (en ? 'Previous period' : 'Предыдущий период')
+    label: (data?.calendar && data.previous_period) || config.comparison?.label || (en ?
+      'Previous period' : 'Предыдущий период')
   };
 
   return {
@@ -127,10 +128,13 @@ module.exports = function renderKpi(data, config) {
         // Пробелы между разрядами и десятичные разделители уже цифр.
         const separators = (model.value.match(/[\s.,]/g) || []).length;
         const characters = model.value.length - separators * 0.4 +
-          (model.unit ? model.unit.length + 1 : 0);
-        const wrap = model.comparisonEnabled && badge + characters * 18 * 0.59 > innerWidth;
+          (model.unit ? model.unit.length * 0.78 + 0.45 : 0);
+        const minimum = narrow && model.unit ? 16 : 18;
+        const wrap = model.comparisonEnabled && badge + characters * minimum * 0.59 >
+          innerWidth;
         const available = wrap ? innerWidth : innerWidth - badge;
-        const valueSize = Math.max(18, Math.min(ideal, Math.floor(available / (characters *
+        const valueSize = Math.max(minimum, Math.min(ideal, Math.floor(available / (
+          characters *
           0.59))));
         const previousSize = Math.min(valueSize, narrow ? 17 : dense ? 20 : compact ? 24 :
           28);
@@ -148,6 +152,11 @@ module.exports = function renderKpi(data, config) {
             (showTitle ? `<div style="${style}">${escape(title.text)}</div>` : '') +
             (showHint ? '<span data-id="kpi-hint" style="cursor:help">?</span>' : '') +
             '</div>';
+        }
+
+        if (prepared.calendar && prepared.current_period) {
+          html += '<div style="font-size:11px;color:' + muted + '">' +
+            escape(prepared.current_period) + '</div>';
         }
 
         // Пропуск не получает единицу измерения. Процент уже включен в текст значения.
@@ -199,7 +208,8 @@ module.exports = function renderKpi(data, config) {
         const finite = (previousVisible ? values.concat(prior) : values).filter(Number
           .isFinite);
         if (finite.length) {
-          const header = showTitle || showHint ? titleSize + gap : 0;
+          const header = (showTitle || showHint ? titleSize + gap : 0) +
+            (prepared.calendar ? 15 + gap : 0);
           const comparison = model.comparisonEnabled ? previousSize + labelSize + gap * 2 :
             0;
           const extra = wrap ? deltaSize + 12 : 0;

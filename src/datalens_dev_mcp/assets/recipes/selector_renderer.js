@@ -22,7 +22,7 @@ module.exports = function renderSelector(options, config) {
       value: option.value
     })),
     multiselect: selector.mode === 'multi',
-    searchable: true,
+    searchable: selector.searchable !== false,
     required: !selector.clear,
     width: '94%'
   };

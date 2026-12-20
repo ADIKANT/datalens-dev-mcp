@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.0
+
+- Package 46 named Editor templates covering the JavaScript cookbook, period cards, source status, Pareto, shared time steps and summary tables. Discover them through `dl_authoring_defaults` and select one with `bindings.template` in `dl_compile_recipe`.
+- Generate data bindings from saved Dataset fields or use a source adapter. Validate data roles and detect visual code in data transforms and drift in compiled tabs.
+- Share time controls across compatible series. Show signed plan differences, comparable calendar ranges, ISO weeks and separate source timestamps. Round large currency labels by default and keep detail on hover.
+- Exercise packaged examples in isolated JavaScript and expand the offline browser gallery to check label placement, actual hover targets, both themes and narrow layouts.
+
 ## 1.8.12
 
 - Move bar labels around overlapping line segments in mixed charts. Carry the KPI change color into its tooltip.

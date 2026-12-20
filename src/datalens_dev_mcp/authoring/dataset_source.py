@@ -491,7 +491,7 @@ def weekly_dataset_source(bindings: Mapping[str, Any]) -> dict[str, Any]:
 const isoDate = date => date.toISOString().slice(0, 10);
 const isoWeek = value => {
   const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) throw new Error('weekly dates must be parseable dates');
+  if (value == null || !Number.isFinite(date.getTime())) throw new Error('weekly dates must be parseable dates');
   const monday = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
   const weekday = monday.getUTCDay() || 7;
   monday.setUTCDate(monday.getUTCDate() - weekday + 1);
@@ -514,6 +514,10 @@ for (const row of sourceRows) {
   const raw = row[names[2]];
   const metric = raw == null || (typeof raw === 'string' && raw.trim() === '') ? null : Number(raw);
   if (metric !== null && !Number.isFinite(metric)) throw new Error('weekly metric must be numeric');
+  const day = isoDate(new Date(row[names[1]]));
+  const existing = weekByKey.get(week.key);
+  week.observed_from = existing && existing.observed_from < day ? existing.observed_from : day;
+  week.observed_to = existing && existing.observed_to > day ? existing.observed_to : day;
   weekByKey.set(week.key, week);
   if (!valueByGroup.has(group)) valueByGroup.set(group, new Map());
   const values = valueByGroup.get(group);
@@ -603,3 +607,34 @@ def compile_direct_source(binding: Mapping[str, Any]) -> dict[str, Any]:
         "params": normalized_params,
         "source_kind": kind,
     }
+
+
+def row_dataset_source(bindings: Mapping[str, Any]) -> dict[str, Any]:
+    """Project saved field titles onto the template roles, without editing Prepare."""
+    fields = _field_index(bindings)
+    # JSON artifact storage sorts object keys. Query and mapping order must be
+    # identical before and after materialization. Display order belongs to columns.
+    roles = dict(sorted(bindings["row_fields"].items()))
+    guids = list(dict.fromkeys(roles.values()))
+    if any(key not in fields for key in guids):
+        raise ValueError("row_fields requires known Dataset field GUIDs")
+    titles = [fields[key]["title"] for key in guids]
+    if any(not isinstance(name, str) or not name for name in titles) or len(set(titles)) != len(titles):
+        raise ValueError("row_fields requires distinct nonempty field titles")
+    query = _dataset_query(bindings, guids, titles, coverage_probe=True)
+    source = {key: query[key] for key in ("meta", "sources_js", "params", "source_plan")}
+    mapping = [(key, fields[guid]["title"]) for key, guid in roles.items()]
+    source["prepare_js"] = query["prepare_prelude"] + (
+        "// Названия берем из сохраненного датасета. Роли остаются одинаковыми для разных источников.\n"
+        "const Dataset = require('libs/dataset/v2');\n"
+        "const rows = Dataset.getDatasetRows({datasetName:'source'});\n"
+        "const mapping = " + json.dumps(mapping, ensure_ascii=False) + ";\n"
+        "if (!Array.isArray(rows)) throw new Error('Dataset rows missing');\n"
+        "if (rows.length > " + str(min(bindings.get("source_limit", 1000), 99999)) + ") "
+        "throw new Error('Incomplete Dataset rows. Narrow the filters or aggregate at source');\n"
+        "module.exports = {rows: rows.map(row => Object.fromEntries(mapping.map(([role, title]) => {\n"
+        "  if (!Object.prototype.hasOwnProperty.call(row, title)) throw new Error('Missing column: ' + title);\n"
+        "  return [role, row[title]];\n"
+        "})))};\n"
+    )
+    return source

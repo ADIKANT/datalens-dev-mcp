@@ -84,9 +84,9 @@ module.exports = function renderWeeklyTotals(data, config) {
           const key = role === 'key';
           const edge = role === 'total';
           const width = key ? first : edge ? last : period;
-          const sticky = key && options.width > first + 56 ?
+          const sticky = key && options.width > first + period ?
             'position:sticky;left:0;z-index:2;' :
-            edge && options.width >= first + last + 56 ?
+            edge && options.width >= first + last + period + 10 ?
             'position:sticky;right:0;z-index:2;' : '';
           const alignment = heading || key ? 'flex-start' : 'flex-end';
           const weight = heading || key || edge ? 700 : 400;
@@ -112,10 +112,22 @@ module.exports = function renderWeeklyTotals(data, config) {
             (sticky ? `position:sticky;${sticky}:0;z-index:4;` : '');
           return `<div style="${style}">${cells.join('')}</div>`;
         }
+        // @include isoWeek
+        // Утвержденный производственный календарь имеет приоритет перед ISO.
+        function weekHeading(week) {
+          if (week.label && week.label !== week.key) return week.label;
+          const number = isoWeek(week.date_from, en) || week.label || week.key;
+          const bounds = [week.observed_from || week.date_from, week.observed_to || week
+            .date_to
+          ];
+          const days = [...new Set(bounds.filter(Boolean))].map(day =>
+            String(day).slice(8, 10) + '.' + String(day).slice(5, 7));
+          return [number, days.join('–')].filter(Boolean).join(' ');
+        }
         const group = table.first_column_label || (en ? 'Group' : 'Группа');
         const head = rowHtml([
           cell(group, 'key', header, '', true),
-          ...weeks.map(week => cell(week.label, 'period', header, '', true)),
+          ...weeks.map(week => cell(weekHeading(week), 'period', header, '', true)),
           cell(totalLabel, 'total', total, '', true)
         ], 'top');
         const body = rows.map((row, i) => {
@@ -164,8 +176,15 @@ module.exports = function renderWeeklyTotals(data, config) {
           let content = '<strong>' + escape(row.label) + '</strong>';
           if (match[1] === 'cell') {
             const week = prepared.weeks[Number(match[3])];
-            const range = [week.date_from, week.date_to].filter(Boolean).join(' — ');
-            content += '<div>' + escape(range || week.label) + '</div>';
+            // @include isoWeek
+            const range = [week.observed_from || week.date_from, week.observed_to || week
+              .date_to
+            ];
+            const label = week.label || isoWeek(week.date_from, presentation.locale ===
+              'en');
+            const days = [...new Set(range.filter(Boolean))].join('–');
+            content += '<div>' + escape([label, days].filter(Boolean).join(', ')) +
+              '</div>';
           }
           if (match[1] !== 'row-label') {
             const value = match[1] === 'cell' ? row.values[Number(match[3])] : row.total;

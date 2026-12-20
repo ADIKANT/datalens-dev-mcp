@@ -12,18 +12,37 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
   // Цвет определяется ключом справочника или меры до отбора и сортировки.
   const colors = presentation.color_plan || {};
   const dimension = colors.series_dimension;
-  const shades = dimension ? colors.dimensions[dimension] : colors.measures;
-  const visible = (prepared.series || []).map(item => {
-    const id = dimension ? item.name : (item.guid || item.name);
-    const shade = shades && Object.prototype.hasOwnProperty.call(shades, id) ? shades[id] :
-      null;
+  // @include seriesColors
+  const incoming = prepared.series || [];
+  // Для меры используем постоянный идентификатор, для разреза ключ справочника.
+  const identity = item => dimension ? item.name : (item.guid || item.name);
+  const color = seriesColors(colors, incoming.map(identity));
+  const assigned = dimension ? colors.dimensions?.[dimension] : colors.measures;
+  // Например, план в комбинированном графике и в строке с отметкой использует один цвет.
+  function seriesColor(item) {
+    const explicit = item.color || assigned?.[identity(item)];
+    if (explicit) return explicit;
+    if (item.role === 'target') return '#983777';
+    if (item.role === 'actual') return '#117963';
+    return color(identity(item));
+  }
+  const visible = incoming.map(item => {
     const comparisonEnabled = comparisonRequested && item.comparisonEnabled !== false &&
       (presentation.comparison.enabled === true || observed(item.comparisonValues));
     const values = prepared.hasCurrentData === false ? item.values.map(() => null) : item
       .values;
+    const unit = item.unit ?? (['from_field', 'count'].includes(presentation.labels.unit) ?
+      '' : presentation.labels.unit);
+    const digits = presentation.labels.precision;
     return {
       ...item,
-      color: item.color || shade || undefined,
+      unit,
+      labelUnit: item.labelUnit ?? (item.unit == null ? '' : item.unit),
+      format: item.format || prepared.primaryFormat ||
+        (unit === '%' ? 'percent' : Number.isInteger(digits) ? 'decimal' + digits :
+          'integer'),
+      color: seriesColor(item),
+      explicitInk: Boolean(item.color),
       values,
       comparisonEnabled
     };
@@ -153,7 +172,18 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           const showLegend = presentation.legend.mode !== 'hidden' &&
             (series.length > 1 || series.some(item => item.comparisonEnabled && item
               .comparisonLegendName));
-          const width = Math.max(60, viewportWidth - 12);
+          const availableWidth = Math.max(60, viewportWidth - 24);
+          // Для смешанного ряда резервируем место для суммы каждого столбца.
+          const mixed = !data.stacked && series.some(item => item.type === 'line') &&
+            series.some(item => item.type === 'bar' && item.showBarLabels !== false);
+          const minLabel = mixed && presentation.labels.visible ?
+            series.filter(item => item.type === 'bar').reduce((gap, item) => {
+              const count = item.values.reduce((max, n) => n == null ? max :
+                Math.max(max, markText(n, item).length), 0);
+              return gap + Math.max(32, count * 7 + 9);
+            }, 0) : 0;
+          const width = Math.max(availableWidth, minLabel ? categories.length * minLabel +
+            100 : 0);
           let legendRows = 1;
           let legendRowWidth = 0;
           const names = series.flatMap(item => {
@@ -165,11 +195,11 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           });
           if (showLegend) names.forEach(name => {
             const itemWidth = String(name || '').length * 7.3 + 35;
-            if (legendRowWidth && legendRowWidth + itemWidth > width) {
+            if (legendRowWidth && legendRowWidth + itemWidth > availableWidth) {
               legendRows++;
               legendRowWidth = 0;
             }
-            legendRowWidth += Math.min(itemWidth, width);
+            legendRowWidth += Math.min(itemWidth, availableWidth);
           });
           const headerHeight = presentation.visible_title.visible && presentation
             .visible_title.owner === 'body' ? 30 : 0;
@@ -510,7 +540,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           }
 
           // Сравнимый период показан пунктиром независимо от цвета текущей серии.
-          function lineSegment(segment, color, previous = false) {
+          function lineSegment(segment, color, previous = false, target = false) {
             if (segment.length === 1) return marker(segment[0], color, previous ? 0.5 : 1);
             for (let i = 1; i < segment.length; i++) {
               blockStroke(segment[i - 1], segment[i], 2.6);
@@ -519,7 +549,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               ' ');
             const stroke = previous ?
               'opacity="0.50" stroke-width="2.2" stroke-dasharray="6 5"' :
-              'stroke-width="2.4"';
+              target ? 'stroke-width="2.4" stroke-dasharray="4 5"' : 'stroke-width="2.4"';
             return `<polyline fill="none" stroke="${esc(color)}" ${stroke} ` +
               `stroke-linecap="round" stroke-linejoin="round" points="${points}" />`;
           }
@@ -539,7 +569,17 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             const singletons = new Set();
             segments.forEach(segment => {
               if (segment.length === 1) singletons.add(segment[0].index);
-              lineMarks += lineSegment(segment, itemColor);
+              if (item.area && segment.length > 1) {
+                const base = Math.min(plot.top + plotHeight, Math.max(plot.top,
+                  scaleY(0, scale)));
+                const coords = segment.map(p => p.x + ',' + p.y).join(' ');
+                const bounds = segment[0].x + ',' + base + ' ' + coords + ' ' +
+                  segment[segment.length - 1].x + ',' + base;
+                marks += '<polygon fill="' + esc(itemColor) +
+                  '" opacity="0.16" points="' + bounds + '"/>';
+              }
+              lineMarks += lineSegment(segment, itemColor, false, item.role ===
+                'target');
             });
             const points = segments.flat();
             const pointLabelIndices = valueLabelIndexSet(item.values || []);
@@ -564,7 +604,9 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                 lineLabels[point.index].push({
                   point,
                   text: pointText,
-                  color: itemColor,
+                  color: item.explicitInk || bars.length ? itemColor :
+                    'color-mix(in srgb, ' + itemColor + ' 45%, ' + theme.text +
+                    ')',
                   offset: labelOffset,
                   priority
                 });
@@ -624,15 +666,15 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                 const labelY = stackedTotal > 0 ? Math.max(13, scaleY(
                     stackedTotal) - 7) :
                   Math.min(height - plot.bottom + 16, scaleY(stackedTotal) + 15);
-                const text = numberText(stackedTotal, data.primaryFormat ||
-                  'integer', '');
+                const text = markText(stackedTotal, bars[0]);
                 if (reserveLabel(centerX, labelY, text)) {
                   valueLabels += labelAt(centerX, labelY, text, theme
                     .textSecondary);
                 }
               });
             } else {
-              const barWidth = Math.min(36, spacing * 0.8 / Math.max(1, bars.length));
+              const barWidth = Math.min(mixed ? 72 : 36, spacing * 0.8 / Math.max(1,
+                bars.length));
               const gap = Math.min(1.5, barWidth * 0.08);
               bars.forEach((item, barIndex) => {
                 const itemColor = themedColor(item.color);
@@ -649,7 +691,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                   height - plot.bottom + 16, y + barHeight + 15);
                 const barLabelText = markText(value, item);
                 if (!presentation.labels.visible || item.showBarLabels === false ||
-                  value === 0) {
+                  (value === 0 && !mixed)) {
                   return;
                 }
                 const labelX = x + barWidth / 2;
@@ -659,10 +701,10 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                 } else if (lines.length) {
                   // При пересечении с линией ищем место внутри столбца и над его краем.
                   // Границы, отрезки и уже поставленные подписи проверяем при каждой попытке.
-                  const sign = Math.sign(value);
+                  const sign = value < 0 ? -1 : 1;
                   const edge = sign > 0 ? y : y + barHeight;
                   const fits = barLabelText.length * 6.6 + 3 <= barWidth - 2 * gap;
-                  for (const distance of [16, 22, 30, 40]) {
+                  for (let distance = 16; distance < height; distance += 5) {
                     const inner = edge + sign * distance + 4;
                     if (fits && distance + 8 <= barHeight &&
                       reserveLabel(labelX, inner, barLabelText, 11)) {
@@ -733,6 +775,12 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                 x += (index - 1) * stride;
                 attempts.unshift(point.y < 36 ? 17 + index * 4 : -15 + index * 4);
               }
+              // На крутом отрезке свободное место может оказаться дальше высоты строки.
+              if (spacing >= stride && unique.length <= 3) {
+                for (let dy = 30; dy <= Math.min(72, plotHeight / 2); dy += 5) {
+                  attempts.push(...(low ? [dy, -dy] : [-dy, dy]));
+                }
+              }
               for (const distance of attempts) {
                 const y = point.y + distance;
                 if (y < previousY + 1 || (distance > 0 && index < last &&
@@ -770,6 +818,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             return axisText(width - plot.right + 9, scaleY(value, secondaryScale),
               'start', rightLabels[i]);
           }).join('') : '';
+          // @include isoWeek
           const grain = String(data.grain || '');
           const xLabelIndices = {};
           const candidates = showCategoryLabels ? categories.map((category, index) => {
@@ -781,6 +830,8 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                 mm = rawLabel.slice(5, 7),
                 dd = rawLabel.slice(8, 10);
               if (grain === 'year') label = rawLabel.slice(0, 4);
+              else if (grain === 'week') label = isoWeek(rawLabel, presentation
+                .locale === 'en');
               else if (grain === 'quarter') label =
                 `Q${Math.ceil(Number(mm) / 3)} ${rawLabel.slice(0, 4)}`;
               else label = grain === 'month' ? `${mm}.${yy}` : `${dd}.${mm}.${yy}`;
@@ -838,16 +889,18 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           }).join('')}
         `;
           // В легенде показываем только названия фактически доступных рядов.
-          function legendKey(name, color, previous = false) {
-            const swatch = previous ? 'border-top:2px dashed' : 'border-top:3px solid';
+          function legendKey(name, color, dashed = false, bar = false) {
+            const line = dashed ? 'border-top:2px dashed' : 'border-top:3px solid';
+            const swatch = bar ? 'height:10px;border-radius:2px;background:' : line;
             const style = 'display:flex;align-items:center;gap:7px;max-width:100%;' +
-              'font-size:14px;line-height:18px;color:' + theme.textSecondary;
+              'font-size:12px;line-height:18px;color:' + theme.textSecondary;
             return `<div style="${style}">` +
               `<span style="flex:0 0 14px;${swatch} ${esc(themedColor(color))}"></span>` +
               `<span style="overflow-wrap:anywhere">${esc(name)}</span></div>`;
           }
           const legend = series.map(item => {
-            const primary = legendKey(item.name, item.color);
+            const primary = legendKey(item.name, item.color, item.role === 'target',
+              item.type === 'bar');
             const comparison = item.comparisonEnabled && item.comparisonLegendName ?
               legendKey(item.comparisonLegendName, item.comparisonColor || item.color,
                 true) : '';
@@ -870,13 +923,14 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             'background:var(--g-color-base-warning-light,#FFF4E5);' +
             'color:var(--g-color-text-warning,#9A6700);font-weight:700';
           const canvas =
-            'display:block;width:100%;height:100%;min-width:0;overflow:hidden;' +
+            'display:block;width:100%;height:100%;min-width:' + width +
+            'px;overflow:hidden;' +
             'background:' + theme.background;
           return `
           ${header()}
           ${data.banner ? `<div style="${bannerStyle}">${esc(data.banner)}</div>` : ''}
           ${showLegend ? `<div style="${legendStyle}">${legend}</div>` : ''}
-          <div style="width:100%;flex:1 1 auto;min-height:0;overflow:hidden;">
+          <div style="width:100%;flex:1 1 auto;min-height:0;overflow-x:auto;overflow-y:hidden;">
             <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" style="${canvas}">
               ${grid}
               ${rightAxis}
@@ -897,7 +951,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
         const body = status ? `<div role="status">${status}</div>` : renderCombo();
         const style =
           'box-sizing:border-box;width:100%;height:100%;min-width:0;min-height:0;' +
-          'padding:4px 6px;font-family:Inter,Arial,sans-serif;display:flex;' +
+          'padding:4px 12px;font-family:Inter,Arial,sans-serif;display:flex;' +
           'flex-direction:column;gap:6px;overflow:hidden;' +
           `background:${theme.background};color:${theme.text}`;
         return Editor.generateHtml(`<div style="${style}">${body}</div>`);
@@ -940,6 +994,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             return raw.slice(8, 10) + '.' + month + '.' + year.slice(2);
           }
 
+          // @include isoWeek
           // Диапазон из одной даты сводим к одной метке.
           function range(value) {
             const [start, end] = String(value || '').split(' — ');
@@ -963,12 +1018,16 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               'Период');
             if (!tooltip.period_label && data.grain === 'quarter' && !pair &&
               /^Q[1-4] [0-9]{4}$/.test(dates)) return escapeHtml(dates);
+            if (!tooltip.period_label && data.grain === 'week' && isoWeek(start, en)) {
+              return escapeHtml(grain + ' ' + isoWeek(start, en) + ', ' + dates);
+            }
             return escapeHtml(grain + ' ' + dates);
           }
 
           // Цвет зависит от смысла изменения. При неизвестном направлении оставляем нейтральный.
-          function change(current, previous, item) {
-            if (current === null || previous === null || !options.relative_delta) return '';
+          function change(current, previous, item, plan = false) {
+            if (current === null || previous === null || !options.values) return '';
+            if (!options.relative_delta && !options.absolute_delta) return '';
             const delta = current - previous;
             const direction = item.direction || presentation.comparison.direction;
             const sign = {
@@ -979,8 +1038,21 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             const color = effect > 0 ? 'var(--g-color-text-positive,#0B8043)' :
               effect < 0 ? 'var(--g-color-text-danger,#B3261E)' : muted;
             const relative = previous === 0 ? null : delta * 100 / Math.abs(previous);
-            const text = displayChange(relative, presentation);
-            const label = en ? 'Change' : 'Изменение';
+            const values = [];
+            if (options.relative_delta) values.push(displayChange(relative, presentation));
+            if (options.absolute_delta) {
+              const points = ['fraction', 'percent'].includes(item.format) || item.unit ===
+                '%';
+              const value = item.format === 'fraction' ? 100 * delta : delta;
+              const unit = points ? (en ? 'pp' : 'п.п.') : item.unit;
+              const format = points ? 'decimal1' : item.format;
+              const amount = displayChange(value, presentation, format, unit);
+              values.push(amount.replace(/^-/, '−'));
+            }
+            if (plan) values.reverse();
+            const text = values.join(', ');
+            const label = plan ? (en ? 'Actual minus plan' : 'Факт минус план') :
+              (en ? 'Change' : 'Изменение');
             return `<div style="margin-top:3px;font-size:11px;color:${color}">` +
               `${label} ${escapeHtml(text)}</div>`;
           }
@@ -1004,7 +1076,8 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             const current = observation(item.values[index]);
             const compare = item.comparisonEnabled && options.values;
             const previous = compare ? observation(item.comparisonValues?.[index]) : null;
-            const skipZero = tooltip.hide_zero_multi && data.series.length > 1;
+            const skipZero = !item.role && tooltip.hide_zero_multi && data.series.length >
+              1;
             if (tooltip.hide_null && current === null && previous === null) return '';
             if (skipZero && current === 0 && (previous === 0 || previous === null))
               return '';
@@ -1037,6 +1110,14 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               .comparisonEnabled);
             body = range(current) + (compare && previous ? ' / ' + range(previous) : '') +
               data.series.map(item => metricRow(item, index)).join('');
+            const actual = data.series.filter(item => item.role === 'actual');
+            const plan = data.series.filter(item => item.role === 'target');
+            if (actual.length === 1 && plan.length === 1 && actual[0].unit === plan[0]
+              .unit) {
+              const value = observation(actual[0].values[index]);
+              const goal = observation(plan[0].values[index]);
+              body += change(value, goal, actual[0], true);
+            }
           }
           if (!body) return null;
           const style =

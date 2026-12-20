@@ -57,6 +57,21 @@ module.exports = function renderHeatmap(data, presentation) {
           format);
         const observed = values.flat().map(number).filter(value => value !== null);
         const max = Math.max(0, ...observed.map(Math.abs)) || 1;
+        const unit = ['from_field', 'count', '%'].includes(presentation.labels.unit) ?
+          '' : presentation.labels.unit;
+        const measure = presentation.visible_title?.text || (en ? 'Value' : 'Значение');
+        // Для отрицательных значений интенсивность отражает модуль, а знак остается в ячейке.
+        const note = Math.min(...observed) < 0 ?
+          (en ? 'Color intensity shows magnitude' :
+            'Насыщенность цвета показывает модуль') :
+          (en ? 'Stronger color means higher' : 'Чем насыщеннее цвет, тем выше значение');
+        const bounds = [...new Set([Math.min(...observed), Math.max(...observed)])];
+        const range = bounds.map(text).join('–') + (unit ? ' ' + unit : '');
+        const caption = observed.length ? measure + ', ' + range : missing;
+        const scale =
+          '<div style="font-size:12px;padding:5px 12px 7px;overflow-wrap:anywhere">' +
+          '<strong>' + esc(caption) + '</strong>' +
+          (observed.length && bounds.length > 1 ? '. ' + esc(note) : '') + '</div>';
         const size = 11;
         const characters = Math.max(1, ...labels.map(x => String(x).length),
           ...observed.map(x => text(x).length));
@@ -84,12 +99,17 @@ module.exports = function renderHeatmap(data, presentation) {
             const value = number(values[row][source]);
             const alpha = value === null ? 0 : 0.12 + 0.58 * Math.sqrt(Math.abs(value) /
               max);
-            const title = esc(label + ', ' + labels[column] + '\n' + text(value));
+            const prefix = presentation.visible_title?.text ? measure + ' ' : '';
+            const title = esc(label + ', ' + labels[column] + '\n' + prefix + text(
+                value) +
+              (value != null && unit ? ' ' + unit : ''));
             const style = 'border-radius:4px;text-align:center;white-space:nowrap;' +
               `height:calc((100% - 22px)/${rows.length});background:rgba(${rgb},${alpha});` +
               'color:' + ink;
-            const body = presentation.labels.visible && value !== null ? esc(text(
-              value)) : '';
+            const shown = compactAmount(value, presentation, format, unit, '', text(
+              value));
+            const body = presentation.labels.visible && value !== null ? esc(shown) :
+              '';
             const key = `heat-${row}-${column}`;
             return `<td data-id="${key}" title="${title}" style="${style}">${body}</td>`;
           });
@@ -99,11 +119,14 @@ module.exports = function renderHeatmap(data, presentation) {
           `font:11px Inter,Arial,sans-serif;overflow:auto;isolation:isolate;color:${ink};` +
           `height:100%;box-sizing:border-box;background:${base}`;
         const table =
-          `width:100%;min-width:${width}px;height:100%;border-spacing:3px;table-layout:fixed`;
-        return Editor.generateHtml(`<div style="${outer}"><table style="${table}">` +
+          `width:100%;min-width:${width}px;height:100%;` +
+          'border-spacing:3px;table-layout:fixed';
+        return Editor.generateHtml(
+          `<div style="${outer};display:flex;flex-direction:column">${scale}` +
+          `<div style="min-height:0;flex:auto;overflow:auto"><table style="${table}">` +
           `<thead><tr><th style="${corner};width:${rowWidth}px"></th>` +
           `${header.join('')}</tr></thead>` +
-          `<tbody>${rows.map(renderRow).join('')}</tbody></table></div>`);
+          `<tbody>${rows.map(renderRow).join('')}</tbody></table></div></div>`);
       }
     }),
     tooltip: {
@@ -114,7 +137,8 @@ module.exports = function renderHeatmap(data, presentation) {
           if (!title) return null;
           const safe = String(title).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(
             />/g, '&gt;');
-          const style = 'padding:8px;color:var(--g-color-text-primary,#111827);' +
+          const style =
+            'white-space:pre-line;padding:8px;color:var(--g-color-text-primary,#111827);' +
             'background:var(--g-color-base-float,#FFFFFF)';
           return Editor.generateHtml(`<div style="${style}">${safe}</div>`);
         }

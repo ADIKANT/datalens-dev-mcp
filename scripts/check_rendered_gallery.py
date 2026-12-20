@@ -10,6 +10,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from datalens_dev_mcp.authoring.recipes import compile_recipe, list_recipes
+from datalens_dev_mcp.authoring.template_bindings import editor_examples
 
 
 def gallery(root: Path):
@@ -144,6 +145,20 @@ def gallery(root: Path):
         },
         348,
     )
+    for family, examples in editor_examples().items():
+        if family not in {"category_chart", "part_to_whole", "distribution", "sankey", "source_status"}:
+            continue
+        for slug, sample in examples.items():
+            config = compile_recipe(family, **sample, project_root=root, user_config_path=root / "absent.json")
+            rows[slug] = [config["draft"]["tabs"]["prepare.js"], 302]
+    crossings = [{"date": f"2026-{i+1:02d}-01", "value": 1010.4 + i * 10,
+                  "target": 1011.6 + i * 10 - i % 2 * 4} for i in range(12)]
+    year = compile_recipe("period_series", {
+        "template": "combo-time-series",
+        "metric": {"label": "Выручка", "unit": "млн ₽", "direction": "higher_is_better"},
+        "prepared_data": {"rows": crossings},
+    }, project_root=root, user_config_path=root / "absent.json")
+    rows["annual"] = [year["draft"]["tabs"]["prepare.js"], 325]
     return rows
 
 
@@ -299,6 +314,22 @@ s => {
 """
 
 
+# The center of a bounding box may lie outside a sector, a narrow link or a ring.
+# Exercise an actual painted, reachable part of the mark with a real pointer.
+HIT_POINT = """
+el => {
+  el.scrollIntoView({block: 'center', inline: 'center'});
+  const rect = el.getBoundingClientRect();
+  const samples = [.5, .25, .75, .125, .875, .04, .96];
+  for (const u of samples) for (const v of samples) {
+    const x = Math.floor(rect.left + rect.width * u);
+    const y = Math.floor(rect.top + rect.height * v);
+    if (document.elementFromPoint(x, y) === el) return [x, y];
+  }
+}
+"""
+
+
 def inspect(page, rows, output, width, skin):
     errors = []
     page.on("pageerror", lambda exc: errors.append(str(exc)[:135]))
@@ -352,16 +383,32 @@ def inspect(page, rows, output, width, skin):
     for key in rows:
         section = page.locator("#" + key)
         section.scroll_into_view_if_needed()
+        if key == "source-status":
+            status = section.inner_text()
+            if "07:15 UTC" not in status or "Нет времени обновления" not in status:
+                raise RuntimeError("Unverified time or lost time zone in source list")
+            continue
+        if key == "annual":
+            labels = section.locator('text[font-weight="600"]').all_text_contents()
+            if not all(f"{1010 + i*10:,}".replace(",", " ") in labels for i in range(12)):
+                raise RuntimeError("Missing actual after label placement near plan")
         targets = section.locator("[data-id]")
         if targets.count() == 0:
             raise RuntimeError(f"Missing points in {key}")
         ids = set()
         for target in (targets.first, targets.last):
+            page.mouse.move(1, 1)
+            point = target.evaluate(HIT_POINT)
+            if point is None:
+                raise RuntimeError(f"Unreachable mark {target.get_attribute('data-id')} in {key}")
             page.evaluate("window.lastTooltip=null")
-            target.hover(timeout=2500, force=True)
+            page.mouse.move(*point)
             tip = page.evaluate("window.lastTooltip")
-            if not tip or tip["key"] != key or not tip.get("text") or "undefined" in tip["text"]:
+            if (not tip or tip["key"] != key or tip["id"] != target.get_attribute("data-id")
+                    or not tip.get("text") or "undefined" in tip["text"]):
                 raise RuntimeError(f"Missing tooltip at {target.get_attribute('data-id')} in {key}")
+            if key == "annual" and "Факт минус план" not in tip["text"]:
+                raise RuntimeError("Signed plan comparison missing in annual chart")
             ids.add(tip["id"])
             hovers += 1
         if len(ids) != 2:

@@ -289,7 +289,11 @@ def _validate_selector_consumers(resolved: list[dict[str, Any] | None], items: l
             continue
         param_name = selector.get("param_name")
         consumers = selector.get("consumers") or []
-        if not isinstance(param_name, str) or not param_name or not isinstance(consumers, list):
+        names = [param_name]
+        if draft.get("recipe_id") == "selector_group":
+            names = [field[k] for field in (draft.get("bindings") or {}).get("controls", [])
+                     if isinstance(field, Mapping) for k in ("name", "param_to") if k in field]
+        if not names or not all(isinstance(k, str) and k for k in names) or not isinstance(consumers, list):
             continue
         for consumer_index, consumer in enumerate(consumers):
             consumer_ref = consumer.get("client_ref") if isinstance(consumer, Mapping) else consumer
@@ -312,12 +316,13 @@ def _validate_selector_consumers(resolved: list[dict[str, Any] | None], items: l
                     items[index]["warnings"].append(_error(
                         "js_dynamic_params_unverified", path,
                         "Динамический экспорт параметров требует проверки на данных потребителя."))
-            if consumer_parameter != param_name or not isinstance(params, Mapping) or param_name not in params:
+            missing = [k for k in names if not isinstance(params, Mapping) or k not in params]
+            if consumer_parameter != param_name or missing:
                 items[index]["errors"].append(
                     _error(
                         "selector_consumer_parameter_unbound",
                         path,
-                        f"consumer {consumer_ref} does not declare selector parameter {param_name}",
+                        f"consumer {consumer_ref} does not declare selector parameter {', '.join(missing or names)}",
                     )
                 )
 
@@ -420,7 +425,13 @@ def _validate_supported_draft(draft: Mapping[str, Any], object_type: str, *, ins
                 expected = compile_recipe(draft["recipe_id"], draft.get("bindings") or {},
                                           presentation={**(draft.get("visual_contract") or {}),
                                                         "technology": draft.get("technology")})["draft"]
+                if object_type != "editor_chart" and object_type != expected.get("object_type"):
+                    errors.append(_error("recipe_payload_drift", "object_type", "compiled recipe object type changed"))
+                if editor_draft.get("variant") != expected.get("variant"):
+                    errors.append(_error("recipe_payload_drift", "variant", "compiled recipe variant changed"))
                 supplied = format_editor_payload(dict(draft), object_type)
+                for tab in sorted(set(supplied.get("tabs", {})) - set(expected.get("tabs", {}))):
+                    errors.append(_error("recipe_payload_drift", f"tabs/{tab}", "unexpected tab in a compiled recipe"))
                 for tab, source in expected.get("tabs", {}).items():
                     submitted = supplied.get("tabs", {}).get(tab)
                     if tab == "params.js" and exported_parameters(source) is not None:

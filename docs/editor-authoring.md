@@ -2,6 +2,10 @@
 
 Start in the exact dashboard project. Keep any existing technology and style outside the requested change. Review the [visual standard](../skills/datalens-dashboard/references/decision-quality.md), [JavaScript and SQL guide](../skills/datalens-editor/references/javascript.md) and [analytical checks](../skills/datalens-dataset-wizard/references/dataset-wizard-contracts.md). These ship with the plugin. No external archive or personal profile is required.
 
+## Reuse the installed JavaScript catalog
+
+For new Editor charts, start with the [named templates and data shapes](../skills/datalens-editor/references/templates.md). Call `dl_authoring_defaults()` to discover `editor_templates` and then select the family. Read `recipe_contract.templates` for executable synthetic examples and `template_layouts` for structural choices. Use the template name and real data bindings in `dl_compile_recipe`. The compiler selects the layout without injecting sample data. The same package provides chart rendering, tooltip and raw export. Reuse the private draft reference. Keep narrow edits to an existing chart on their current technology.
+
 ## Select the authoring contract
 
 1. Read the target's type, revision, parent, links, filters and affected fields. Inspect `dl_capabilities` by connector, visualization or Editor variant when necessary. A reference can supply structure, never another object's identifiers.
@@ -19,7 +23,14 @@ Start in the exact dashboard project. Keep any existing technology and style out
 | `weekly_totals_table` | Calendar order, boundaries across years, sticky edges and missing weeks |
 | `native_detail_table` | GUIDs, useful columns, labels, pagination and export |
 | `selector` | Left title, clearing and independent parameter consumers |
-| `heatmap` | Full hour domain, real zero and absent observations |
+| `heatmap` | Full hour domain, real zero, absent observations, units and intensity scale |
+| `category_chart` | Ordered steps, measure direction, plan differences, additive waterfall and share denominators |
+| `part_to_whole` | Full denominator, distinct keys, external labels and inset legend |
+| `distribution` | Equal bins, ordered quantiles, coordinates and size units |
+| `sankey` | Directed acyclic flow, visible amounts and no double counting |
+| `source_status` | Distinct cutoff, verified load or revision, timestamp and zone per source |
+| `editor_table` | Adjacent dimension groups, numeric order, status labels and complete raw rows |
+| `selector_group` | Paired range endpoints, dynamic labels and matching consumer parameters |
 | `period_series` | First and last dates, nearby lines, gaps, signed stacks, previous-only series, close comparisons and interval tooltips |
 
 These rules apply to both editions. Local compilation does not grant access. When Enterprise has different tab or visualization contracts, verify the installed shape first. Do not drop an option or replace a chart type just to pass validation.
