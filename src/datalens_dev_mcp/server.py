@@ -709,7 +709,8 @@ def dl_compile_recipe(
         "recipe_id": result["recipe_id"],
         "summary": {
             key: summary[key]
-            for key in ("technology", "object_type", "renderer_reused", "source_plan", "network_calls", "datalens_writes")
+            for key in ("technology", "object_type", "template", "renderer_reused", "source_plan", "network_calls", "datalens_writes")
+            if key in summary
         },
         "warnings": result.get("warnings", []),
         "profile": {key: result["defaults"][key] for key in ("profile_version", "applied_sources", "conflicts")},
@@ -1147,7 +1148,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_authoring_defaults",
-        "description": "Resolve effective presentation for one family. Use explicit.color_plan for a shared brand, style, measures, dimensions and signals. Pin values.color_plan across related charts. For a registered recipe, recipe_contract exposes the compiler's bindings_schema, supported source routes, technology and distinct create/static/compiled-update inputs.",
+        "description": "Omit family for editor_templates. Choose a family to get runnable recipe_contract.templates (bindings.template and data roles) with fixed renderers. Use explicit.color_plan for a shared brand, style, measures, dimensions and signals. Pin values.color_plan across related charts. For a registered recipe, recipe_contract exposes the compiler's bindings_schema, supported source routes, technology and distinct create/static/compiled-update inputs.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1162,12 +1163,12 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_compile_recipe",
-        "description": "Compile a typed recipe to a compact local artifact reference; never access or write DataLens. First read dl_authoring_defaults(family=recipe_id).recipe_contract for bindings_schema, source routes and distinct create/static/compiled-update inputs.",
+        "description": "For new Editor charts use the packaged template and change data bindings only, unless the user requests a visual change. Compile to a compact local artifact reference; never access or write DataLens. First read dl_authoring_defaults(family=recipe_id).recipe_contract for bindings_schema, source routes and distinct create/static/compiled-update inputs.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "recipe_id": {"type": "string", "minLength": 1},
-                "bindings": {"type": "object", "description": "Selected recipe_contract.bindings_schema from dl_authoring_defaults(family=recipe_id); source uses meta, sources_js, prepare_js and optional params."},
+                "bindings": {"type": "object", "description": "Set template from recipe_contract.templates. Supply saved Dataset fields with role mappings in row_fields or one explicit data route. source uses meta, sources_js, optional params and data-only prepare_js."},
                 "presentation": {"type": ["object", "null"]},
                 "output_dir": {"type": ["string", "null"]},
                 "project_root": {"type": ["string", "null"]},

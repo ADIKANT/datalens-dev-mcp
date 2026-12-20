@@ -37,6 +37,7 @@ def get_authoring_defaults(
     # Family structure and reference technology are useful; reference styling is
     # not an override of the current installation's presentation policy.
     from datalens_dev_mcp.authoring.recipes import list_recipes, recipe_contract
+    from datalens_dev_mcp.authoring.template_bindings import editor_examples
 
     recipe = list_recipes().get(family, {})
     values = normalize_presentation(recipe.get("visual_contract", {}))
@@ -53,7 +54,7 @@ def get_authoring_defaults(
         if "technology" in reference:
             technology_source = "reference"
     policy = deepcopy(GENERIC_DEFAULTS)
-    if family == "selector":
+    if family in {"selector", "selector_group"}:
         policy["labels"]["visible"] = False
         policy["hint"]["enabled"] = False
     values = _merge_report(values, normalize_presentation(policy), "policy", conflicts)
@@ -72,7 +73,7 @@ def get_authoring_defaults(
         sources.append("explicit")
         if "technology" in configured:
             technology_source = "explicit"
-    if family == "selector":
+    if family in {"selector", "selector_group"}:
         if explicit and (explicit.get("labels") or {}).get("visible"):
             raise ValueError("presentation/labels: selector has no metric labels")
         values["labels"]["visible"] = False
@@ -82,6 +83,8 @@ def get_authoring_defaults(
             unsupported = set(keys).intersection(values.get(section, {}))
             if family == "kpi_sparkline" and section == "labels":
                 unsupported -= {"percent_precision", "small_percent", "compact_millions"}
+            if (recipe.get("row_shapes") or family == "heatmap") and section == "labels" and recipe["technology"] == "advanced_chart":
+                unsupported.discard("compact_millions")
             if unsupported:
                 raise ValueError(f"presentation/{section}/{min(unsupported)}: supported by period_series; "
                                  "preserve other chart technologies and use their explicit custom path")
@@ -92,6 +95,8 @@ def get_authoring_defaults(
         "ok": True,
         **({"warnings": warnings} if warnings else {}),
         "family": family,
+        **({"editor_templates": {name: list(examples) for name, examples in editor_examples().items()}}
+           if not family else {}),
         **({"recipe_contract": recipe_contract(family, values=values)} if recipe else {}),
         "values": values,
         "profile_version": 2,
@@ -210,8 +215,8 @@ def _validate_presentation(value: Mapping[str, Any]) -> None:
             fields.update(recipe.get("visual_contract", {}).get(section, {}))
         fields.update({"table": {"totals_additive", "page_size", "size", "freeze_columns"},
                        "kpi": {"accent"}, "object_name": {"value"},
-                       "selector": {"title_placement", "show_title", "empty_selection", "options"},
-                       "comparison": {"field_guid", "label", "current_period", "previous_period", "cutoff", "periods_overlap"}}.get(section, set()))
+                       "selector": {"searchable", "title_placement", "show_title", "empty_selection", "options"},
+                       "comparison": {"direction", "field_guid", "label", "current_period", "previous_period", "cutoff", "periods_overlap"}}.get(section, set()))
         shapes[section] = fields
     for key, allowed in shapes.items():
         if key not in value:
@@ -224,7 +229,7 @@ def _validate_presentation(value: Mapping[str, Any]) -> None:
                        ("axes_gridlines", "x_grid"), ("axes_gridlines", "y_grid"), ("dashboard", "hide_dash_title"),
                        ("tooltip", "hide_null"), ("tooltip", "hide_zero_multi"), ("legend", "hide_empty_series"),
                        ("kpi", "sparkline"), ("tooltip", "raw_values"), ("geometry", "preserve_manual"),
-                       ("selector", "apply"), ("selector", "reset"), ("selector", "show_title")):
+                       ("selector", "apply"), ("selector", "reset"), ("selector", "searchable"), ("selector", "show_title")):
         if field in value.get(key, {}) and type(value[key][field]) is not bool:
             raise ValueError(f"presentation/{key}/{field}: expected a boolean")
     for key, field in (("axes_gridlines", "x_labels"), ("axes_gridlines", "y_labels"),
@@ -236,6 +241,9 @@ def _validate_presentation(value: Mapping[str, Any]) -> None:
         raise ValueError("presentation/labels/percent_precision: expected integer from 0 to 6")
     if value.get("selector", {}).get("title_placement", "left") not in ("left", "top"):
         raise ValueError("presentation/selector/title_placement: expected left or top")
+    direction = value.get("comparison", {}).get("direction", "neutral")
+    if direction not in ("higher_is_better", "lower_is_better", "neutral"):
+        raise ValueError("presentation/comparison/direction: invalid metric direction")
     enabled = value.get("comparison", {}).get("enabled")
     if enabled is not None and type(enabled) is not bool:
         raise ValueError("presentation/comparison/enabled: expected boolean or null")

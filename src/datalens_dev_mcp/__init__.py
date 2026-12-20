@@ -1,4 +1,4 @@
 """Public DataLens domain plugin and stdio MCP backend."""
 
 __all__ = ["__version__"]
-__version__ = "1.8.12"
+__version__ = "1.9.0"

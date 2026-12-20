@@ -55,7 +55,7 @@ function publishChartData(data, config, recipe) {
     const weeks = data.weeks || [];
     const order = weeks.map((week, i) => i);
     order.sort((a, b) => Date.parse(weeks[a].date_from) - Date.parse(weeks[b].date_from));
-    rows.push([measure, ...order.map(i => weeks[i].label)]);
+    rows.push([measure, ...order.map(i => weeks[i].label || weeks[i].key || weeks[i].date_from)]);
     for (const row of data.rows || []) {
       rows.push([row.label, ...order.map(i => row.values?.[i] ?? null)]);
     }
@@ -69,6 +69,23 @@ function publishChartData(data, config, recipe) {
       ];
       rows.push([row.label, ...cells]);
     }
+  } else if (recipe === 'editor_table') {
+    const columns = config.table.columns;
+    rows.push(columns.map(column => column.label));
+    for (const row of data.rows || []) rows.push(columns.map(column => row[column.key] ?? null));
+  } else if (Array.isArray(data.rows)) {
+    // Каждая строка остается самостоятельной, даже если соседние подписи объединены.
+    const columns = recipe === 'source_status' ? ['source', 'through', 'updated_at',
+      'kind', 'zone'
+    ] : recipe === 'sankey' ? ['source', 'target', 'value'] : [
+      'label', 'series', 'value', 'target', 'previous', 'from', 'to', 'low', 'q1', 'median',
+      'q3', 'high', 'x', 'y', 'size'
+    ];
+    const keys = columns.filter(key => data.rows.some(row => Object.prototype.hasOwnProperty.call(
+      row, key)));
+    if (!keys.length) return;
+    rows.push(keys);
+    for (const row of data.rows) rows.push(keys.map(key => row[key] ?? null));
   }
   if (rows.length > 1) Editor.setRawData(rows);
 }

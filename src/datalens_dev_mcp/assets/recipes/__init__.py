@@ -9,8 +9,16 @@ def renderer_source(name: str) -> str:
     if not (name.endswith("_renderer.js") and name[:-3].isidentifier()):
         raise ValueError("Expected a packaged renderer name")
     root = files(__name__)
-    template = root.joinpath(name).read_text(encoding="utf-8")
+    return expand_fragments(root.joinpath(name).read_text(encoding="utf-8"))
+
+
+def expand_fragments(template: str) -> str:
+    root = files(__name__)
     fragments = {
+        "// @include seriesColors": "series_colors.js",
+        "// @include rowModel": "row_model.js",
+        "// @include rowView": "row_view.js",
+        "// @include isoWeek": "iso_week.js",
         "// @include displayNumber": "number_format.js",
         "// @include comparisonFormat": "comparison_format.js",
         "// @include dataMessages": "data_status.js",

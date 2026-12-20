@@ -177,6 +177,8 @@ def test_weekly_recipe_compiles_dataset_rows_to_iso_week_totals(tmp_path) -> Non
                 "label": "2026-W36",
                 "date_from": "2026-08-31",
                 "date_to": "2026-09-06",
+                "observed_from": "2026-09-01",
+                "observed_to": "2026-09-03",
             }
         ],
         "rows": [

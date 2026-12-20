@@ -5,6 +5,8 @@ description: Use when composing, updating, or visually verifying DataLens report
 
 # DataLens Dashboard
 
+Apply the [dashboard defaults](references/decision-quality.md#widget-copy-and-calendars) without asking the user to repeat them. Keep titles stable, show source timestamps separately and use a shared time step for compatible trends. Include comparable periods on overview cards when supported by the data. For new Editor charts use [packaged templates](../datalens-editor/references/templates.md) and pass their placement into dashboard items. Preserve the current technology on edits. Use Wizard for standard new charts unless the request or a documented feature gap calls for Editor.
+
 For a new dashboard or a color change, first allocate one [shared color plan](references/decision-quality.md#shared-color-plan) across the relevant widgets and tabs. Use `dl_authoring_defaults` with `explicit.color_plan`. Keep brand accents, signal colors, measures and separate category dictionaries distinct. Recheck the complete view with and without filters. Follow [reading order and compact figures](references/decision-quality.md#reading-order-and-compact-figures).
 
 For new or edited titles, hints, filters and data status, apply [widget copy and calendars](references/decision-quality.md#widget-copy-and-calendars). Check the question each view answers, its denominator, and the next action. Keep the existing project language.

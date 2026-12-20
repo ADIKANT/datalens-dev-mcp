@@ -3,6 +3,104 @@
 module.exports = function prepareTime(data, date, recipe) {
   if (!data || typeof data !== 'object') return data;
   const kpi = recipe === 'kpi_sparkline';
+  // Обычный датасет возвращает строки. Каждой паре даты и серии соответствует одно значение.
+  if (!kpi && Array.isArray(data.rows)) {
+    const labels = new Set();
+    const series = new Map();
+
+    // Различаем пропуск и измеренный ноль.
+    function number(value) {
+      if (value == null || String(value).trim() === '') return null;
+      if (typeof value === 'boolean' || !Number.isFinite(Number(value))) {
+        throw new Error('Expected a numeric observation');
+      }
+      return Number(value);
+    }
+    for (const row of data.rows) {
+      if (row.date == null || !('value' in row)) throw new Error('Expected date and value');
+      const name = String(row.series ?? date.series_label ?? '');
+      const label = String(row.date);
+      labels.add(label);
+      if (!series.has(name)) series.set(name, new Map());
+      const bucket = series.get(name);
+      if (bucket.has(label)) throw new Error('Expected one observation per date and series');
+      bucket.set(label, row);
+    }
+    const categories = Array.from(labels);
+    const paired = data.rows.some(row => 'target' in row);
+    if (paired && (date.series_type !== 'combo' || series.size !== 1)) {
+      throw new Error('Expected one actual series and one paired target');
+    }
+    if (categories.length * series.size > 100000) throw new Error('Too many series points');
+    data = {
+      state: data.state,
+      categories,
+      series: Array.from(series, ([name, items]) => {
+        const spec = date.series?.[name] || {};
+        const rows = categories.map(label => items.get(label));
+        const previous = rows.some(row => row && 'previous' in row);
+        return {
+          name,
+          type: spec.type || (paired ? 'bar' : 'line'),
+          role: paired ? 'actual' : spec.role,
+          area: spec.area === true,
+          values: rows.map(row => number(row?.value)),
+          ...(previous ? {
+            comparisonValues: rows.map(row => number(row?.previous))
+          } : {})
+        };
+      })
+    };
+    if (paired) {
+      const first = series.values().next().value;
+      data.series.push({
+        name: date.target_label || (date.locale === 'en' ? 'Plan' : 'План'),
+        type: 'line',
+        role: 'target',
+        values: categories.map(label => number(first.get(label)?.target))
+      });
+    }
+  }
+  // Форма ряда принадлежит шаблону. Источник выбирает меры и их роли.
+  if (!kpi && date.series_type && data.series?.length) {
+    const combo = date.series_type === 'combo';
+    // Источник задает данные и смысл показателя. Отображение задают шаблон и профиль.
+    function fields(record, keys) {
+      if (!date.template) return record;
+      const copy = {};
+      for (const key of keys) {
+        if (Object.prototype.hasOwnProperty.call(record, key)) copy[key] = record[key];
+      }
+      return copy;
+    }
+    let bars = 0;
+    const items = data.series.map(item => {
+      const bar = combo ? item.role === 'actual' || (!item.role && item.type === 'bar') :
+        date.series_type === 'bar';
+      if (bar) bars++;
+      return {
+        ...fields(item, ['name', 'guid', 'role', 'values', 'comparisonValues', 'direction',
+          'comparisonLegendName', 'unit', 'labelUnit', 'format'
+        ]),
+        type: bar ? 'bar' : 'line',
+        area: date.series_type === 'area'
+      };
+    });
+    if (date.aggregation === 'sum' && items.some(item =>
+        item.unit === '%' || ['fraction', 'percent'].includes(item.format))) {
+      throw new Error('Do not add rates or shares. Compute the total at the source');
+    }
+    if (combo && (!bars || bars === items.length)) {
+      throw new Error('Combo chart requires bar and line series. Map actual and target roles');
+    }
+    data = {
+      ...fields(data, ['categories', 'comparisonCategories', 'currentRanges',
+        'comparisonRanges',
+        'state', 'grain', 'primaryFormat', 'hasCurrentData'
+      ]),
+      series: items
+    };
+  }
   const labels = kpi ? (data.points || []).map(point => point.date) : (data.categories || []);
   const mode = date.mode || 'auto';
   if (!['auto', 'calendar', 'temporal', 'ordinal'].includes(mode)) {
@@ -10,9 +108,19 @@ module.exports = function prepareTime(data, date, recipe) {
   }
   const grains = ['day', 'week', 'month', 'quarter', 'year'];
   let granularity = date.granularity || (grains.includes(data.grain) ? data.grain : null);
+  // Общий параметр меняет только серии, которым разрешена календарная агрегация.
+  const shared = !kpi && Boolean(date.step_parameter);
+  if (shared) {
+    const selected = Editor.getParams?.()?.[date.step_parameter];
+    granularity = (Array.isArray(selected) ? selected[0] : selected) || date.default_step ||
+      'auto';
+    if (!['auto', 'day', 'week', 'month'].includes(granularity)) throw new Error(
+      'Invalid time step');
+  }
   if (granularity && granularity !== 'auto' && !grains.includes(granularity)) {
     throw new Error('date.granularity must be auto, day, week, month, quarter or year');
   }
+  if (mode === 'ordinal' && date.cumulative) throw new Error('Cumulative series needs dates');
   if (mode === 'ordinal' || !labels.length) return {
     ...data,
     time_mode: 'ordinal'
@@ -30,7 +138,7 @@ module.exports = function prepareTime(data, date, recipe) {
   }
   const timestamps = labels.map(timestampOf);
   if (timestamps.some(value => !Number.isFinite(value))) {
-    if (mode !== 'auto' || date.granularity) {
+    if (mode !== 'auto' || date.granularity || shared || date.cumulative) {
       throw new Error('calendar dates must be ISO dates or timestamps');
     }
     return {
@@ -53,8 +161,10 @@ module.exports = function prepareTime(data, date, recipe) {
   }
 
   // В автоматическом режиме границы недель идут по понедельникам, месяцев по первому дню.
+  const regroup = auto || shared;
+
   function bucketStart(time) {
-    if (!auto) return time;
+    if (!regroup) return time;
     const d = new Date(time);
     d.setUTCHours(0, 0, 0, 0);
     if (granularity === 'week') d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
@@ -85,7 +195,7 @@ module.exports = function prepareTime(data, date, recipe) {
     d.setUTCMonth(d.getUTCMonth() + step);
     return d.getTime();
   }
-  const calendar = granularity && (mode !== 'temporal' || auto);
+  const calendar = granularity && (mode !== 'temporal' || regroup);
   if (calendar) {
     const start = grid[0],
       end = grid[grid.length - 1];
@@ -107,6 +217,7 @@ module.exports = function prepareTime(data, date, recipe) {
       if (!hits.length) return null;
       if (hits.length === 1) return values[hits[0]];
       const numbers = hits.map(i => values[i]).filter(value => value != null);
+      if (date.cumulative && numbers.length < hits.length) return null;
       if (!numbers.length) return null;
       if (!numbers.every(Number.isFinite)) throw new Error('Expected numeric observations');
       if (aggregation === 'sum') return numbers.reduce((total, value) => total + value, 0);
@@ -126,7 +237,7 @@ module.exports = function prepareTime(data, date, recipe) {
     } : {})
   };
   const dates = grid.map(time => {
-    if (!auto && groups.has(time)) return labels[groups.get(time)[0]];
+    if (!regroup && groups.has(time)) return labels[groups.get(time)[0]];
     return new Date(time).toISOString().slice(0, 10);
   });
   if (kpi) {
@@ -158,13 +269,24 @@ module.exports = function prepareTime(data, date, recipe) {
       return start === end ? start : [start, end].filter(Boolean).join(' — ');
     });
   }
+  // Для накопительного графика пропуск не равен нулю, последующий итог неизвестен.
+  function seriesValues(series, aggregation) {
+    const values = aligned(series, aggregation);
+    if (!date.cumulative) return values;
+    let total = 0;
+    return values.map(value => {
+      if (!Number.isFinite(value) || total === null) return total = null;
+      total += value;
+      return total;
+    });
+  }
   const series = (data.series || []).map(item => {
-    const values = aligned(item.values, item.aggregation);
+    const values = seriesValues(item.values, item.aggregation);
     if (!item.comparisonValues) return {
       ...item,
       values
     };
-    const comparisonValues = aligned(item.comparisonValues, item.aggregation);
+    const comparisonValues = seriesValues(item.comparisonValues, item.aggregation);
     return {
       ...item,
       values,
@@ -178,7 +300,7 @@ module.exports = function prepareTime(data, date, recipe) {
     categories: dates,
     series
   };
-  if (auto) result.currentRanges = ranges(labels);
+  if (regroup) result.currentRanges = ranges(labels);
   for (const key of ['comparisonCategories', 'currentRanges', 'comparisonRanges']) {
     if (Array.isArray(data[key])) result[key] = ranges(data[key]);
   }

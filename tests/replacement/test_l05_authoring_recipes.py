@@ -23,6 +23,13 @@ REQUIRED_RECIPES = {
     "native_detail_table",
     "selector",
     "heatmap",
+    "category_chart",
+    "part_to_whole",
+    "distribution",
+    "sankey",
+    "source_status",
+    "editor_table",
+    "selector_group",
 }
 
 
