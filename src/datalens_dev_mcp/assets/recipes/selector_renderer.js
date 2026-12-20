@@ -24,7 +24,10 @@ module.exports = function renderSelector(options, config) {
     multiselect: selector.mode === 'multi',
     searchable: selector.searchable !== false,
     required: !selector.clear,
-    width: '94%'
+    // Кнопки получают свою ширину от DataLens. Остаток распределяет сам контейнер.
+    ...(!selector.apply && !selector.reset ? {
+      width: '99%'
+    } : {})
   };
   const controls = [control];
   if (selector.apply) {

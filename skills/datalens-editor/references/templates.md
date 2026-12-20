@@ -9,6 +9,12 @@ Use these defaults after selecting Editor for a new chart. A small edit to an ex
 3. Pass the returned `draft_reference` unchanged to `dl_editor_validate(drafts=[...])`. Validate a selector and its actual consumer drafts together. Use the same references for authorized creation. For an authorized redesign, combine the artifact path with exact identity and fresh revision in `dl_object_update`. Preserve the dashboard widget title and hint owners.
 4. Verify the saved data and code, then check the actual rendered layout, controls, empty selections, signed changes, tooltips, export and scroll limits. Check the published revision separately when publication is in scope. A synthetic example only tests local behavior.
 
+## Check the rendered result
+
+- In a time chart, keep the first legend key on the same line immediately after any local mode switch. Let individual keys wrap as needed. A change from a time series to a ranking deserves its own widget.
+- The first and last sparkline samples span the content width even in short cards. Check both end points, including the last tooltip, and keep genuine gaps.
+- Pass a precise `hint` on each derived table column. In a custom comparison matrix use `columns[].hint` for leaf headers. A weekly header uses its observed dates or a supplied `weeks[].hint`. Check the tooltip after sorting. Give ratios a denominator and name the period for both values.
+
 ## Data slots
 
 Prefer a saved Dataset. Bind its exact `dataset_id`, saved `fields` with GUIDs and titles, and `row_fields` mapping output roles to those GUIDs. This generates Meta, Params, Sources and Prepare. Selectors use the same verified fields. Set `source_limit` to a bounded result size. The extra-row probe detects truncation. Never render a partial sum as a full total.

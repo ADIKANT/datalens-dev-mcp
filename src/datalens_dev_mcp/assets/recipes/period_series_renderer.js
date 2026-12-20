@@ -918,7 +918,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               `data-id="combo-bucket-${index}" />`;
           }).join('');
 
-          const legendStyle = 'display:flex;flex-wrap:wrap;gap:6px 18px;flex:none';
+          // @include seriesToolbar
           const bannerStyle = 'padding:7px 9px;border-radius:10px;font-size:12px;' +
             'background:var(--g-color-base-warning-light,#FFF4E5);' +
             'color:var(--g-color-text-warning,#9A6700);font-weight:700';
@@ -929,7 +929,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           return `
           ${header()}
           ${data.banner ? `<div style="${bannerStyle}">${esc(data.banner)}</div>` : ''}
-          ${showLegend ? `<div style="${legendStyle}">${legend}</div>` : ''}
+          ${showLegend ? seriesToolbar('', legend, '') : ''}
           <div style="width:100%;flex:1 1 auto;min-height:0;overflow-x:auto;overflow-y:hidden;">
             <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" style="${canvas}">
               ${grid}

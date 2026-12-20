@@ -9,6 +9,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+from datalens_dev_mcp.assets.recipes import expand_fragments
 from datalens_dev_mcp.authoring.recipes import compile_recipe, list_recipes
 from datalens_dev_mcp.authoring.template_bindings import editor_examples
 
@@ -107,6 +108,7 @@ def gallery(root: Path):
     register("daily", "period_series", series(365, True), 360)
     matrix = ["noChange", "hwChange", "swChange", "blChange", "missing", "manual_not_applicable", "config_error"]
     columns = [{"key": str(i), "headers": ["Релиз " + str(i // 5 + 1), "Компонент", str(i + 1)]} for i in range(12)]
+    columns[0]["hint"] = "Версия компонента на дату выпуска"
     register(
         "matrix",
         "comparison_matrix",
@@ -330,11 +332,36 @@ el => {
 """
 
 
+def check_toolbar(page):
+    """Exercise the same header fragment with and without room for all the keys."""
+    fragment = expand_fragments("// @include seriesToolbar")
+    for width in (612, 302):
+        fits = page.evaluate("""width => {
+            """ + fragment + """
+            const wrapper = document.createElement('div');
+            wrapper.style.cssText = 'width:' + width + 'px;font:12px Arial';
+            const controls = '<button>По дням</button><button>С начала месяца</button>';
+            const keys = ['Декабрь', 'Ноябрь', 'Год назад'].map(s => '<span>● ' + s + '</span>');
+            wrapper.innerHTML = seriesToolbar(controls, keys.join(''), 'млн ₽');
+            document.body.append(wrapper);
+            const row = wrapper.firstElementChild;
+            const [modes, a, b, c, unit] = [...row.children].map(el => el.getBoundingClientRect());
+            const aligned = [a,b,c,unit].every(r => Math.abs(r.top + r.height/2 - modes.top - modes.height/2) < 1);
+            const safe = row.scrollWidth <= row.clientWidth && modes.right < a.left &&
+              (width > 500 ? aligned && c.right < unit.left : c.top >= a.bottom);
+            wrapper.remove();
+            return safe;
+        }""", width)
+        if not fits:
+            raise RuntimeError(f"Clipped keys or detached legend at {width}px")
+
+
 def inspect(page, rows, output, width, skin):
     errors = []
     page.on("pageerror", lambda exc: errors.append(str(exc)[:135]))
     page.route("**/*", lambda route: route.abort())
     page.set_content(f'<!doctype html><html><style>{CSS}</style><body class="{skin}"><main></main></body></html>')
+    check_toolbar(page)
     page.evaluate(RENDER, rows)
     state = page.evaluate(CHECK)
     failures = [item for item in state if any(item[1:5])]
@@ -352,6 +379,20 @@ def inspect(page, rows, output, width, skin):
     }""")
     if not fits:
         raise RuntimeError("Narrow KPI lost its side badge, prior value or sparkline")
+    # A tall viewBox squeezed into the remaining height can center the line inside a full-width SVG.
+    # Measure the rendered endpoints, including the real SVG transform and a gap in the data.
+    for key in ("compact", "kpi", "small"):
+        edges = page.locator("#" + key).evaluate("""el => {
+          const points = [...el.querySelectorAll('circle[data-id^="sparkline-point-"]')];
+          const middle = point => {
+            const box = point.getBoundingClientRect();
+            return box.x + box.width / 2;
+          };
+          const row = el.querySelector('[data-id="kpi-value"]').parentElement.getBoundingClientRect();
+          return [middle(points[0]) - row.left, row.right - middle(points.at(-1))];
+        }""")
+        if any(distance < 0 or distance > 4 for distance in edges):
+            raise RuntimeError(f"Sparkline misses KPI content edges in {key} at {width}px: {edges}")
     readable = page.locator("#mixed").evaluate("""el => {
       const boxes = selector => [...el.querySelectorAll(selector)];
       const bars = boxes('rect[opacity="0.90"]').map(b => b.getBoundingClientRect());
@@ -404,6 +445,7 @@ def inspect(page, rows, output, width, skin):
         raise RuntimeError(f"Missing or overlapping funnel stage at {width}px")
     if output:
         page.screenshot(path=output / f"{width}-{skin}.png", full_page=True)
+    columns_hint = "Версия компонента на дату выпуска"
     hovers = 0
     for key in rows:
         section = page.locator("#" + key)
@@ -421,6 +463,8 @@ def inspect(page, rows, output, width, skin):
         if targets.count() == 0:
             raise RuntimeError(f"Missing points in {key}")
         ids = set()
+        if key == "matrix" and targets.first.get_attribute("data-id") != "matrix-head-2-0":
+            raise RuntimeError("Grouped column header lost its hover target")
         for target in (targets.first, targets.last):
             page.mouse.move(1, 1)
             point = target.evaluate(HIT_POINT)
@@ -432,6 +476,8 @@ def inspect(page, rows, output, width, skin):
             if (not tip or tip["key"] != key or tip["id"] != target.get_attribute("data-id")
                     or not tip.get("text") or "undefined" in tip["text"]):
                 raise RuntimeError(f"Missing tooltip at {target.get_attribute('data-id')} in {key}")
+            if key == "matrix" and tip["id"].startswith("matrix-head-") and columns_hint not in tip["text"]:
+                raise RuntimeError("Grouped column tooltip is missing its definition")
             if key == "annual" and "Факт минус план" not in tip["text"]:
                 raise RuntimeError("Signed plan comparison missing in annual chart")
             if key == "bullet-actual-target":

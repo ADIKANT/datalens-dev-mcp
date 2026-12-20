@@ -102,7 +102,8 @@ module.exports = function renderWeeklyTotals(data, config) {
           const text = escape(value);
           const keyAttr = id ? ` data-id="${id}"` : '';
           const info = `title="${text}" aria-label="${text}"`;
-          return `<div${keyAttr} ${info} style="${style}">${text}</div>`;
+          const hover = heading && id ? ';cursor:help' : '';
+          return `<div${keyAttr} ${info} style="${style}${hover}">${text}</div>`;
         }
 
         // Весь ряд, включая закрепленные края, имеет общую высоту и ширину.
@@ -127,8 +128,9 @@ module.exports = function renderWeeklyTotals(data, config) {
         const group = table.first_column_label || (en ? 'Group' : 'Группа');
         const head = rowHtml([
           cell(group, 'key', header, '', true),
-          ...weeks.map(week => cell(weekHeading(week), 'period', header, '', true)),
-          cell(totalLabel, 'total', total, '', true)
+          ...weeks.map((week, j) => cell(weekHeading(week), 'period', header,
+            'weekly-head-' + j, true)),
+          cell(totalLabel, 'total', total, 'weekly-head-total', true)
         ], 'top');
         const body = rows.map((row, i) => {
           const fill = i % 2 ? alternate : surface;
@@ -162,13 +164,40 @@ module.exports = function renderWeeklyTotals(data, config) {
     }),
     tooltip: {
       renderer: Editor.wrapFn({
-        args: [prepared, config],
-        fn: function(event, prepared, presentation) {
+        args: [prepared, config, rows.some(row => row.total !== undefined)],
+        fn: function(event, prepared, presentation, sourceTotals) {
           // @include displayNumber
           // Экранируем текст из источника до вставки в разметку.
           const escape = value => String(value ?? '').replace(/&/g, '&amp;')
             .replace(/</g, '&lt;').replace(/>/g, '&gt;');
           const id = event.target?.getAttribute('data-id') || '';
+          const head = id.match(/^weekly-head-(total|\d+)$/);
+          if (head) {
+            const en = presentation.locale === 'en';
+            const week = prepared.weeks[Number(head[1])];
+            const unit = presentation.labels.unit;
+            let details;
+            if (head[1] === 'total') {
+              const provided = presentation.table.totals_additive === false || sourceTotals;
+              details = provided ? (en ?
+                  'Total for the selected weeks. Source totals take precedence.' :
+                  'Итог за выбранные недели. Если источник передает итог, показано его значение.'
+                ) :
+                (en ? 'Sum of the available weekly values.' :
+                  'Сумма значений за недели с данными.');
+            } else if (week) {
+              const dates = [week.observed_from || week.date_from, week.observed_to || week
+                .date_to
+              ];
+              const range = [...new Set(dates.filter(Boolean))].join(' – ');
+              const label = week.hint || week.label || week.key || (en ? 'Week' : 'Неделя');
+              details = [label, range].filter(Boolean).join(' · ');
+            } else return '';
+            const suffix = unit && !['from_field', 'count'].includes(unit) ? ' · ' + unit :
+              '';
+            return Editor.generateHtml('<div style="padding:10px;max-width:320px">' +
+              escape(details + suffix) + '</div>');
+          }
           const match = id.match(/^weekly-(row-label|row-total|cell)-(\d+)(?:-(\d+))?$/);
           if (!match) return '';
           const row = prepared.rows[Number(match[2])];

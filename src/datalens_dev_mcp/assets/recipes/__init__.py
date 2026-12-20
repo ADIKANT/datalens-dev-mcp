@@ -15,6 +15,7 @@ def renderer_source(name: str) -> str:
 def expand_fragments(template: str) -> str:
     root = files(__name__)
     fragments = {
+        "// @include seriesToolbar": "series_toolbar.js",
         "// @include seriesColors": "series_colors.js",
         "// @include rowModel": "row_model.js",
         "// @include rowView": "row_view.js",

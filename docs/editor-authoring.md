@@ -41,7 +41,7 @@ Review [widget copy and calendars](../skills/datalens-dashboard/references/decis
 
 For offline template work, run the [synthetic Chromium gallery](testing/golden_runtime_gallery.md). It checks the assembled JavaScript, scrolling and hover callbacks.
 
-Use [typed placement and updates](../skills/datalens-dashboard/references/composition.md#native-placement-in-api-v3). For selector groups reserve up to 94% in each logical row. Use two grid units per row. Assign a width to individual members with `width_percent` and a logical `row` starting at 1. Put alternate views inside one `chart_group`. Preserve manual geometry and update native item and inner tab IDs in place.
+Use [typed placement and updates](../skills/datalens-dashboard/references/composition.md#native-placement-in-api-v3). Use automatic selector widths to reserve room for Apply and Reset. Use two grid units per row. Assign a width to individual members with `width_percent` and a logical `row` starting at 1. Use a single `chart_group` for alternate views of one question. Preserve manual geometry and update native item and inner tab IDs in place.
 
 Use [insights](../skills/datalens-dashboard/references/composition.md#insight-sources-and-targeted-checks) only for explicitly requested analysis of permitted data. Review `insight_data_use` before saving. Changing a linked chart or its parameters can affect the model inputs. Keep existing access and model policies.
 

@@ -924,7 +924,7 @@
         "README.md"
       ],
       "status": "IMPLEMENTED",
-      "implemented_behavior": "ordered selector group with exact 94 percent rows and clear-all semantics",
+      "implemented_behavior": "ordered selector group with native field sizing and clear-all semantics",
       "required_inputs": [
         "controls",
         "rows",

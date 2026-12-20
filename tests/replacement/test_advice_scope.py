@@ -112,7 +112,7 @@ def test_report_creation_uses_same_hint_policy(installation, monkeypatch):
 
 def test_automatic_selector_width_counts_toward_row_budget():
     members = [
-        {"item_id": "date", "param_name": "period", "element": "input", "title": "Period", "width_percent": 94},
+        {"item_id": "date", "param_name": "period", "element": "input", "title": "Period", "width_percent": 99},
         {"item_id": "name", "param_name": "group", "element": "input", "title": "Group"},
     ]
     draft = {
@@ -131,7 +131,7 @@ def test_automatic_selector_width_counts_toward_row_budget():
     checked = validate_drafts([draft])
     assert checked["ok"], checked
     notices = [w for w in checked["warnings"] if w["code"] == "selector_row_overflow"]
-    assert len(notices) == 1 and "95%" in notices[0]["message"]
+    assert len(notices) == 1 and "100%" in notices[0]["message"]
     members[1]["row"] = 2
     assert not any(w["code"] == "selector_row_overflow" for w in validate_drafts([draft])["warnings"])
 
