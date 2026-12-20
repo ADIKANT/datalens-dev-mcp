@@ -189,6 +189,19 @@ def test_weekly_missing_and_zero_totals_are_distinct_after_chronological_sort():
     assert "2024-12-30" in out["tooltip"] and "—" in out["tooltip"]
 
 
+def test_svg_advice_identifies_the_shape_and_distinguishes_text_from_attributes():
+    from datalens_dev_mcp.editor.analysis import source_advice
+
+    source = """const mark = `<polyline stroke="${ink}" ` +
+  ' vector-effect="non-scaling-stroke" points="1,2 3,4"/>';
+module.exports = Editor.generateHtml(mark);"""
+    warnings = source_advice(source, "tabs/prepare.js")
+    assert [(v["code"], v["path"]) for v in warnings] == [("js_svg_attribute", "tabs/prepare.js/2")]
+    assert not source_advice(source.replace(" vector-effect=", " data-vector-effect="), "tabs/prepare.js")
+    assert not source_advice(source.replace("<polyline", "<span>").replace("/>", "</span>"), "tabs/prepare.js")
+    assert not source_advice(source.replace("Editor.generateHtml(mark)", "mark"), "tabs/prepare.js")
+
+
 def test_self_contained_javascript_assets_stay_readable_and_stable():
     from importlib.resources import files
 

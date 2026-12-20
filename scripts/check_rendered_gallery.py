@@ -363,6 +363,9 @@ def inspect(page, rows, output, width, skin):
     page.set_content(f'<!doctype html><html><style>{CSS}</style><body class="{skin}"><main></main></body></html>')
     check_toolbar(page)
     page.evaluate(RENDER, rows)
+    # Chromium paints this SVG attribute, but Editor rejects the entire chart before display.
+    if page.locator("svg[vector-effect], svg [vector-effect]").count():
+        raise RuntimeError("The rendered SVG uses vector-effect, which is unsupported in Editor")
     state = page.evaluate(CHECK)
     failures = [item for item in state if any(item[1:5])]
     if failures:

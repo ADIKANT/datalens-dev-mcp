@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.3
+
+- Use a Cloud-compatible SVG stroke for full-width sparklines. Report unsupported `vector-effect` attributes in custom Editor markup and check the rendered SVG in the browser gallery.
+
 ## 1.9.2
 
 - Size native selector rows for the grid width and the actual Apply and Reset buttons. Keep explicit widths and flag overflow.
