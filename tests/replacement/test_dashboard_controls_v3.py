@@ -28,6 +28,40 @@ def compiled(draft, edition):
     return entry["data"]["tabs"][0]["items"][0]["data"]
 
 
+def test_selector_row_reserves_measured_button_space_and_preserves_manual_widths():
+    # Native controls leave 502 px in a half-width group at the desktop grid minimum.
+    # Buttons take 84.3 and 95.1 px including their own spacing, even with short labels.
+    draft = example({"element": "input", "hint": "Pick a group"}, {"element": "input"})
+    group = draft["dashboard"]["tabs"][0]["items"][0]
+
+    def widths():
+        data = compiled(draft, "yacloud")
+        return [float(child["width"]) for child in data["group"]]
+
+    for columns, inner in [(18, 502), (36, 1032)]:
+        group["at"][2] = columns
+        for apply, reset in [(False, False), (False, True), (True, False), (True, True)]:
+            group.update(apply_button=apply, reset_button=reset, update_on_change=not apply)
+            used = inner * sum(widths()) / 100 + 84.3 * reset + 95.1 * apply
+            assert inner * 0.96 < used < inner
+            assert not any(w["code"] == "selector_row_overflow" for w in validate_drafts([draft])["warnings"])
+    group["at"][2] = 18
+    group["members"][0]["width_percent"] = 35
+    assert widths()[0] == 35
+    group["members"][1]["width_percent"] = 50
+    assert widths() == [35, 50]
+    warnings = [v for v in validate_drafts([draft])["warnings"] if v["code"] == "selector_row_overflow"]
+    assert len(warnings) == 1 and "85%" in warnings[0]["message"]
+
+    # When two buttons barely fit alone, leave space for another row instead of a 1% control.
+    group["at"][2] = 8
+    group["members"] = group["members"][:1]
+    group["members"][0].pop("width_percent")
+    assert widths() == [99]
+    entry = json.loads(prepare_dashboard_wire(draft, {"workbook_id": "synthetic"}, installation="yacloud"))["entry"]
+    assert entry["data"]["tabs"][0]["layout"][0]["h"] == 4
+
+
 @pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
 @pytest.mark.parametrize("state", [True, False, "true", "false"])
 def test_switch_uses_native_string_and_placement(edition, state):

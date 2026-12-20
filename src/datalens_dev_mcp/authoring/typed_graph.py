@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import replace
+from math import ceil
 from typing import Any
 
 from datalens_sdk import DashboardChartTab, DashboardTab, Dataset
@@ -426,8 +427,22 @@ def _add_chart_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple[in
                         size=_tuple(item.get("size"), length=2, name="item.size", optional=True))
 
 
-def selector_layout(members: list) -> tuple[list, dict[str, str], int]:
-    """Use logical rows for sizing only. DataLens wraps the native percent widths."""
+def selector_buttons(item: Mapping, policy: Mapping) -> dict[str, bool]:
+    """Resolve settings once for both native placement and the row-width advisory."""
+    return {f"{name}_button": item.get(f"{name}_button", policy.get(name, False))
+            for name in ("apply", "reset")}
+
+
+def selector_layout(
+    members: list, columns: int, *, apply_button: bool, reset_button: bool
+) -> tuple[list, dict[str, str], dict[int, int], int]:
+    """Allocate percent widths, reserving native pixel-sized actions on the last row."""
+    if type(columns) is not int or not 1 <= columns <= 36:
+        raise ValueError("selector group width must be between 1 and 36 columns")
+    # The desktop grid has 1,060 px including its last gutter, with 8 px of gutter
+    # and 20 px of group padding. Russian actions including gaps measure 95.1/84.3 px.
+    inner = max(1, 1060 * columns // 36 - 28)
+    actions = (96 if apply_button else 0) + (85 if reset_button else 0)
     rows: dict[int, list] = {}
     for member in members:
         if not isinstance(member, Mapping) or not isinstance(member.get("item_id"), str):
@@ -439,19 +454,35 @@ def selector_layout(members: list) -> tuple[list, dict[str, str], int]:
         if width is not None and (type(width) not in {int, float} or not 0 < width <= 100):
             raise ValueError("width_percent must be greater than 0 and at most 100")
         rows.setdefault(row, []).append(member)
-    order, widths = [], {}
+    order, widths, budgets = [], {}, {}
+    row_count = len(rows)
+    last = max(rows, default=1)
     for row in sorted(rows):
         group = rows[row]
         order.extend(group)
-        remaining = 94 - sum(member.get("width_percent", 0) for member in group)
+        # Leave one percentage point for subpixel rounding. Hints live inside the field.
+        budgets[row] = max(0, 99 - (ceil(100 * actions / inner) if row == last else 0))
+        manual = sum(member.get("width_percent", 0) for member in group)
         automatic = [member for member in group if "width_percent" not in member]
-        weights = [max(10, min(54, len(str(m.get("title", ""))) + max(
-            (len(str(v)) for v in (m.get("options") or [m.get("default_value", "")])), default=0)))
-            for m in automatic]
+        if row == last and actions and automatic and (
+            (budgets[row] - manual) * inner < 100 * 96 * len(automatic)
+        ):
+            # Keep at least a button's width per automatic field. Native actions can wrap.
+            budgets[row] = 99
+            row_count += 2 if apply_button and reset_button and actions > inner else 1
+        remaining = budgets[row] - manual
+        weights = []
+        for m in automatic:
+            options = m.get("options") or [m.get("default_value", "")]
+            longest = max((len(str(v.get("title", "")) if isinstance(v, Mapping) else str(v))
+                           for v in options), default=0)
+            title = len(str(m.get("title", ""))) if m.get("show_title", True) else 0
+            weights.append(max(14, min(48, title + (3 if m.get("hint") else 0) + longest + 6)))
         remaining = max(remaining, len(automatic))
+        total_weight = sum(weights)
         for m, weight in zip(automatic, weights):
             available = remaining - len(weights)
-            value = 1 + int(available * weight / sum(weights))
+            value = 1 + int(available * weight / total_weight)
             widths[m["item_id"]] = str(value)
         if automatic:
             # Give the longest value any integer rounding remainder.
@@ -461,7 +492,7 @@ def selector_layout(members: list) -> tuple[list, dict[str, str], int]:
         for member in group:
             if "width_percent" in member:
                 widths[member["item_id"]] = f"{member['width_percent']:g}"
-    return order, widths, len(rows)
+    return order, widths, budgets, row_count
 
 
 def _add_selector_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple[int, ...],
@@ -477,7 +508,8 @@ def _add_selector_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple
     if not isinstance(group, str) or not group or not isinstance(members, list) or not members:
         raise ValueError("selector_group requires item_id and nonempty members")
     policy = presentation["selector"]
-    members, widths, row_count = selector_layout(members)
+    buttons = selector_buttons(item, policy)
+    members, widths, _, row_count = selector_layout(members, at[2], **buttons)
     at = (*at[:3], max(at[3], 2 * row_count))
     member_keys = {"item_id", "title", "dataset_id", "field", "param_name", "element", "default_value",
                    "multiselect", "is_range", "options", "operation", "required", "show_title",
@@ -534,10 +566,9 @@ def _add_selector_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple
         kwargs.setdefault("title_placement", policy["title_placement"])
         kwargs.setdefault("show_title", policy["show_title"])
         tab.add_selector(**kwargs, group=group)
-    options = {key: item[key] for key in ("apply_button", "reset_button", "update_on_change", "show_group_name",
-                                         "show_on_tabs", "auto_height") if key in item}
-    options.setdefault("apply_button", policy.get("apply", False))
-    options.setdefault("reset_button", policy.get("reset", False))
+    options = {key: item[key] for key in ("update_on_change", "show_group_name", "show_on_tabs", "auto_height")
+               if key in item}
+    options.update(buttons)
     if isinstance(options.get("show_on_tabs"), list):
         options["show_on_tabs"] = tuple(options["show_on_tabs"])
     tab.add_group_selector(group=group, item_id=group, at=at,

@@ -2,6 +2,12 @@
 
 Apply this to new code and the requested part of an existing chart. Read the actual subtype, allowed tabs and revision first. Verify `activities` with `dl_capabilities(editor_variant=...)` for Table, Gravity UI Charts, JS selectors and any other advertised variant. Keep all existing tabs, custom keys and links, including tabs unknown to a recipe. Only send the changed source tabs for an update. Re-read their exact bytes after saving. A metadata change or a publish must leave JavaScript alone.
 
+## Layout checks for custom Editor charts
+
+Keep the packaged renderer for a supported view. When adapting an existing custom widget, place the controls, individual legend keys and unit in the same wrapping flex row. The period template uses `seriesToolbar(controls, keys, unit)` inside its render function. Escape dynamic text before composing markup. Let each key wrap independently. Give the plot the remaining height. Test widths where the controls and the first key just fit. Keep each mode's question, dimension and unit consistent with the widget title.
+
+Allow a short sparkline to scale horizontally to its content width. Use a non-scaling stroke and keep hit regions aligned. Verify plotted endpoints against the value row. For a wide table keep the header and row label visible on scroll, expose column definitions through hover, and test both sorting and hover on the same header. Keep date, source and unit evidence in sync with the selected period.
+
 ## Authoring
 
 For a new chart follow the [installed template contract](templates.md) first. Let the compiler generate the runtime tabs and the wrapper around the data transform. These code conventions apply to any required source fragments and authorized custom edits. Never include visual code, HTML or export calls in a template's data transform.

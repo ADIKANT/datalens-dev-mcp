@@ -34,6 +34,30 @@ def test_only_observed_headers_and_statuses_are_generated():
     assert "Software change" in output["html"] and "Software change" in output["tooltip"]
 
 
+def test_hover_describes_the_column_after_grouping_and_calendar_sort():
+    matrix = {"columns": [{"headers": ["Status", "A"], "hint": "A < B"},
+                          {"headers": ["Status", "B"], "hint": "Other"}],
+              "rows": [{"label": "X", "cells": [{"value": 0}, {"value": 1}]}]}
+    config = list_recipes()["comparison_matrix"]["visual_contract"]
+    result = _run_renderer("version_matrix_renderer.js", matrix, config, target_id="matrix-head-1-0")
+    assert 'data-id="matrix-head-1-0"' in result["html"]
+    assert "A &lt; B" in result["tooltip"] and "Other" not in result["tooltip"]
+    assert 'data-id="matrix-head-0-0"' not in result["html"]  # The parent spans two different hints.
+
+    numeric = {"rows": [{"label": "X", "previous": -5, "current": 0}]}
+    delta = _run_renderer("version_matrix_renderer.js", numeric, config, target_id="matrix-head-0-3")
+    assert "модуля предыдущего" in delta["tooltip"] and "нулевой базе" in delta["tooltip"]
+
+    weekly = {"weeks": [{"date_from": "2026-01-05", "date_to": "2026-01-11"},
+                        {"date_from": "2025-12-29", "date_to": "2026-01-04", "observed_from": "2026-01-01"}],
+              "rows": [{"label": "X", "values": [20, 0]}]}
+    config = list_recipes()["weekly_totals_table"]["visual_contract"]
+    result = _run_renderer("weekly_totals_renderer.js", weekly, config, target_id="weekly-head-0")
+    assert 'data-id="weekly-head-0"' in result["html"]
+    assert "2026-01-01" in result["tooltip"] and "2026-01-04" in result["tooltip"]
+    assert "2026-01-05" not in result["tooltip"]
+
+
 def test_weekly_uses_locale_and_wraps_the_sticky_key():
     bindings = {
         "metric": {},

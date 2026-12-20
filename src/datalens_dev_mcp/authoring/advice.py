@@ -211,7 +211,11 @@ def _native_widgets(data: Mapping, previous: Mapping, add) -> None:
 
 
 def _draft_widgets(spec: Mapping, registry, add) -> None:
-    from datalens_dev_mcp.authoring.typed_graph import chart_presentation, control_options, selector_layout
+    from datalens_dev_mcp.authoring.typed_graph import (
+        chart_presentation, control_options, selector_buttons, selector_layout,
+    )
+
+    selector_policy = None
 
     for i, tab in enumerate(_array(spec.get("tabs"))):
         for j, item in enumerate(_array(_mapping(tab).get("items"))):
@@ -238,8 +242,14 @@ def _draft_widgets(spec: Mapping, registry, add) -> None:
                             "В этой редакции вместо переключателя используется флажок с теми же значениями.",
                         )
                 try:
-                    ordered, widths, _ = selector_layout(members)
-                except (TypeError, ValueError, OverflowError):
+                    position = item.get("at")
+                    if not isinstance(position, (list, tuple)) or len(position) < 3:
+                        continue
+                    if selector_policy is None:
+                        selector_policy = chart_presentation(spec, {})["selector"]
+                    ordered, widths, limits, _ = selector_layout(
+                        members, position[2], **selector_buttons(item, selector_policy))
+                except (TypeError, ValueError, OverflowError, OSError):
                     # The typed compiler reports malformed widths, rows and member identifiers separately.
                     continue
                 totals: dict[int, float] = {}
@@ -247,11 +257,12 @@ def _draft_widgets(spec: Mapping, registry, add) -> None:
                     row = member.get("row", 1)
                     totals[row] = totals.get(row, 0) + float(widths[member["item_id"]])
                 for row, width in totals.items():
-                    if width > 94 + 1e-9:
+                    if width > limits[row] + 1e-9:
                         add(
                             "selector_row_overflow",
                             f"{path}/members/row/{row}",
-                            f"В строке {row} задано {width:g}%. Рекомендуемый максимум 94%.",
+                            f"В строке {row} задано {width:g}%. Для полей доступно до {limits[row]}%. "
+                            "Сократите ширину полей или вынесите часть в отдельную строку.",
                         )
             elif item.get("kind") == "chart":
                 try:

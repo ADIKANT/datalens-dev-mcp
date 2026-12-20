@@ -4,8 +4,9 @@ Use the shared version 2 defaults from `dl_authoring_defaults`. Explicit project
 
 - Use spaces for thousands and no space before %. Round display text only. Preserve precision for small nonzero values, distinguish fractions from percent units, and keep identifiers as strings.
 - Use stable color keys, semantic status colors and the active theme. Keep labels readable on curves, compare absolute and normalized stacks correctly and avoid redundant grids or legends.
-- Use native left-aligned selector labels. Place controls in logical rows within 94% and plan two grid units per row. Preserve existing Reset placement when it is in scope.
-- Align table headers left and numeric values right. Keep meaningful columns visible. Verify the last row and column, scrolling, totals, links and export when relevant.
+- Use native left-aligned selector labels. Use automatic widths, reserving room for buttons. Plan two grid units per occupied row. Preserve existing Reset placement when it is in scope.
+- Keep the first legend key beside the mode switch. Give different analytical questions separate widgets. Check the full sparkline width on short cards.
+- Define calculations on header hover. Align table headers left and numeric values right. Keep meaningful columns visible. Verify the last row and column, scrolling, totals, links and export when relevant.
 - Preserve real zeroes. In multi-series tooltips omit exact zeroes without a meaningful comparison and omit missing values. Keep single-series zeroes visible.
 
 [How settings are applied](../authoring-property-consumers.md) · [Detailed visual and analytical standard](../../skills/datalens-dashboard/references/decision-quality.md) · [Review](template_quality_gate.md)

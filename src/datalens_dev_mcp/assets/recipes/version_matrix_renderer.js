@@ -9,16 +9,22 @@ module.exports = function renderVersionMatrix(data, config) {
   const zero = en ? 'Undefined: previous = 0' : 'База равна нулю';
   const columns = [{
     key: 'current',
-    headers: [en ? 'Current' : 'Текущий']
+    headers: [en ? 'Current' : 'Текущий'],
+    hint: en ? 'Value for the selected period.' : 'Значение за выбранный период.'
   }, {
     key: 'previous',
-    headers: [en ? 'Previous' : 'Предыдущий']
+    headers: [en ? 'Previous' : 'Предыдущий'],
+    hint: en ? 'Value for the comparison period.' : 'Значение за период сравнения.'
   }, {
     key: 'delta',
-    headers: ['Δ']
+    headers: ['Δ'],
+    hint: en ? 'Current minus previous.' : 'Текущее значение минус предыдущее.'
   }, {
     key: 'relative',
-    headers: ['Δ %']
+    headers: ['Δ %'],
+    hint: en ?
+      'Change divided by the absolute previous value, in percent. Undefined for zero.' :
+      'Разница в процентах от модуля предыдущего значения. При нулевой базе процент не определен.'
   }];
 
   // Модуль предыдущего значения сохраняет направление изменения при отрицательной базе.
@@ -126,7 +132,8 @@ module.exports = function renderVersionMatrix(data, config) {
         const tinted = (color, content) =>
           '<span aria-hidden="true" style="position:absolute;inset:0;background:' +
           color +
-          ';pointer-events:none"></span><span style="position:relative;z-index:1">' +
+          ';pointer-events:none"></span>' +
+          '<span style="position:relative;z-index:1;pointer-events:none">' +
           content + '</span>';
         const {
           columns,
@@ -183,18 +190,23 @@ module.exports = function renderVersionMatrix(data, config) {
           while (start < columns.length) {
             const value = String(columns[start].headers?.[level] ?? '—');
             let end = start + 1;
-            const levels = Array.from({
+            const ancestors = Array.from({
               length: level + 1
             }, (_, index) => index);
-            while (end < columns.length && levels.every(ancestor => {
+            while (end < columns.length && ancestors.every(ancestor => {
                 const parent = columns[start].headers?.[ancestor] ?? '—';
                 return String(columns[end].headers?.[ancestor] ?? '—') === String(parent);
               })) end += 1;
             const tint = numericComparison || level % 2 ? palette.header :
               statusPalette.manual_not_applicable;
-            const content = tinted(tint, escape(value));
-            headerRows.push('<div role="columnheader" title="' + escape(value) +
-              '" style="position:sticky;' + pinnedTop(level) +
+            const hasHint = level === levels - 1 && end === start + 1 && columns[start]
+              .hint;
+            const info = hasHint ? 'data-id="matrix-head-' + level + '-' + start + '"' :
+              'title="' + escape(value) + '"';
+            const content = tinted(tint, escape(value) + (hasHint ? ' ⓘ' : ''));
+            headerRows.push('<div role="columnheader" ' + info +
+              ' style="position:sticky;' + (hasHint ? 'cursor:help;' : '') + pinnedTop(
+                level) +
               'z-index:' + (20 - level) + ';grid-column:' + (start + 2) + ' / span ' +
               (end - start) +
               ';grid-row:' + (level + 1) + ';box-sizing:border-box;height:' +
@@ -305,6 +317,15 @@ module.exports = function renderVersionMatrix(data, config) {
             .replace(/</g, '&lt;').replace(/>/g, '&gt;');
           const id = event && event.target && event.target.getAttribute ?
             String(event.target.getAttribute('data-id') || '') : '';
+          const head = id.match(/^matrix-head-(\d+)-(\d+)$/);
+          if (head) {
+            const column = prepared.columns?.[Number(head[2])];
+            if (!column?.hint) return '';
+            return Editor.generateHtml(
+              '<div style="padding:10px;max-width:320px"><strong>' +
+              (column.headers || []).map(escape).join(' · ') + '</strong><div>' +
+              escape(column.hint) + '</div></div>');
+          }
           const match = id.match(/^matrix-cell-(\d+)-(\d+)$/);
           if (!match) return '';
           const row = (prepared.rows || [])[Number(match[1])] || {};

@@ -80,7 +80,9 @@ def test_packaged_dashboard_placement_example_is_an_actual_wire_contract(edition
     wire = json.loads(prepare_dashboard_wire(draft, {"workbook_id": "synthetic"}, installation=edition))
     OperationRegistry.load(edition).validate("createDashboard", wire)
     first = wire["entry"]["data"]["tabs"][0]
-    assert [row["width"] for row in first["globalItems"][0]["data"]["group"]] == ["37", "30", "27"]
+    widths = [float(row["width"]) for row in first["globalItems"][0]["data"]["group"]]
+    assert widths == [member["width_percent"] for member in items[0]["members"]]
+    assert sum(widths) == 99 and widths[0] > max(widths[1:])
     assert [row["enableHint"] for row in first["items"][0]["data"]["tabs"]] == [True, True]
 
 

@@ -258,7 +258,8 @@ module.exports = function renderKpi(data, config) {
             const shade = `${first.x},${zero} ${coords} ${last.x},${zero}`;
             const stroke = previous ? 'opacity="0.45" stroke-dasharray="4 3"' : '';
             const line = `<polyline fill="none" stroke="${accent}" stroke-width="2.2" ` +
-              `stroke-linecap="round" stroke-linejoin="round" ${stroke} points="${coords}" />`;
+              `stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" ` +
+              `${stroke} points="${coords}" />`;
             const area = previous || segment.length === 1 ? '' :
               `<polyline data-id="sparkline-area" fill="${accent}" fill-opacity=".08" ` +
               `stroke="none" points="${shade}" />`;
@@ -279,7 +280,8 @@ module.exports = function renderKpi(data, config) {
           html +=
             '<div style="display:flex;flex:1 1 auto;align-items:flex-end;min-height:0">' +
             `<svg width="${sw}" height="${sh}" viewBox="0 0 ${sw} ${sh}" aria-label="${trend}" ` +
-            'style="display:block;max-width:100%;max-height:100%;overflow:hidden">' +
+            'preserveAspectRatio="none" ' +
+            'style="display:block;width:100%;max-height:100%;overflow:hidden">' +
             marks.join('') + current.join('') + '</svg></div>';
         }
         const style =

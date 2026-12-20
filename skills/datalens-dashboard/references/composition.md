@@ -197,6 +197,15 @@ connections retain the native broadcast behavior. Chart `params` must not mask
 selector defaults. External Editor selectors stay standalone: the provider does
 not support them inside native groups.
 
+Omit `width_percent` for automatic sizing. The desktop layout assigns 99% to fields in a row without buttons. On the final row it also reserves the width of each native action and its gap. With Russian labels the conservative field budgets are:
+
+| Grid width | Immediate | Reset | Apply | Both buttons |
+| --- | ---: | ---: | ---: | ---: |
+| 36 columns | 99% | 90% | 89% | 81% |
+| 18 columns | 99% | 82% | 79% | 62% |
+
+Keep two grid units per occupied row. When automatic fields have less than a button's width each, the builder allows an additional row for the actions. A hint takes space inside its field. Give long labels and selected values more room. An explicit width stays in effect. If the group wraps, check the actual grid, language, zoom, gaps and button labels, then widen the group or split it by purpose. Check the last control and the buttons at the narrowest supported width with and without hints. Exercise selection, clear and reset where available.
+
 For an affected selector/control, inspect the actual saved container and its layout representation. Check the sum of child widths/heights and all gaps against available geometry; checking each child separately is insufficient. Read exact field GUIDs and data types before choosing date/time operators.
 
 For deleting only explicitly named `settings.globalParams` keys, use `dl_object_update` with `object_type="dashboard"`, `object_id`, fresh `expected_revision` and `remove_global_params=["synthetic_unused_key"]`. First inspect current bindings and usage; the server verifies the exact container and absence after saving. This route preserves neighboring parameters and settings. Do not send an entire dashboard for a single-key removal. For normal values use the existing narrow patch; for compiled Editor tabs use the verified artifact reference. A host refusal before dispatch proves no write was sent, but is not permission to bypass review with an opaque payload or shell write.
@@ -240,11 +249,11 @@ Use a stable `item_id` for every addressed item. The following fragment fits int
     "show_on_tabs": "all",
     "members": [
       {"item_id": "period", "title": "Период", "param_name": "time", "element": "date",
-       "field_type": "date", "is_range": true, "width_percent": 37, "row": 1},
+       "field_type": "date", "is_range": true, "width_percent": 40, "row": 1},
       {"item_id": "category", "title": "Категория", "param_name": "category",
        "element": "input", "width_percent": 30, "row": 1},
       {"item_id": "compare", "title": "Сравнение", "param_name": "compare", "element": "switch",
-       "default_value": true, "width_percent": 27, "row": 1}
+       "default_value": true, "width_percent": 29, "row": 1}
     ]
   },
   {

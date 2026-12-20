@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.2
+
+- Size native selector rows for the grid width and the actual Apply and Reset buttons. Keep explicit widths and flag overflow.
+- Stretch sparklines across short cards and keep a stable stroke. Share a wrapping row for mode controls, legend keys and units.
+- Explain weekly and comparison headers on hover. Keep the correct period after sorting and the correct leaf under grouped headings.
+- Give trends and rankings separate views. Check calendar boundaries, the first visible breakdown and the purpose of each table.
+
 ## 1.9.1
 
 - Validate the initial time step across a shared selector and its chart consumers. Report the conflicting binding before a write.
