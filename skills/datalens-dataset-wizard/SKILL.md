@@ -30,4 +30,6 @@ fields must pass prospective title/GUID validation before a batch writes. If a
 required upstream field is not exposed, finish independent metadata work and mark
 the dependent part blocked; do not wait for a merge or substitute a source.
 
+For changed metrics and controls, use [checks by change](../datalens-dashboard/references/decision-quality.md#checks-by-change). Compare a known source slice before and after filtering, then restore the initial state. Keep native chart settings and any deliberate overrides.
+
 For branch, revision, extract, formula and performance questions use [data evidence and analytical checks](references/dataset-wizard-contracts.md#choosing-data-evidence). Check `dl_capabilities` before relying on native comparisons, line settings, overlap, totals or connector-specific functionality. Preserve unrecognized fields and user calculations when adjusting style.

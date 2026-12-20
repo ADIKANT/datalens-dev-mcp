@@ -434,3 +434,134 @@ def test_named_series_ignores_style_flags_from_the_data_transform():
     assert not result["model"].get("stacked") and "showPointLabels" not in item
     assert "#FF00FF" not in result["html"] and "Unused banner" not in result["html"]
     assert "<polygon" in result["html"] and ">11</text>" in result["html"]
+
+
+def test_reusing_a_layout_never_reformats_the_packaged_renderer_or_reuses_the_data(tmp_path, monkeypatch):
+    from datalens_dev_mcp.assets.recipes import renderer_source
+    from datalens_dev_mcp.editor import formatting
+
+    def make(metric, value):
+        return compile_recipe("period_series", {
+            "template": "line-chart", "metric": {"label": metric},
+            "prepared_data": {"rows": [{"date": "2026-01-01", "value": value}]},
+        }, output_dir=tmp_path / metric)
+
+    first = make("Orders", 271)
+    actual = formatting.jsbeautifier.beautify
+    renderer = renderer_source("period_series_renderer.js")
+    packaged = formatting.format_editor_source(renderer)
+    work = []
+
+    def count(source, *args, **kwargs):
+        if source.startswith((renderer, packaged)):
+            work.append(len(source))
+        return actual(source, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(formatting.jsbeautifier, "beautify", count)
+        second = make("Quantity", 912)
+        assert validate_drafts([{"artifact_path": second["files"]["draft.json"]}])["ok"]
+    assert runtime(first["draft"])["model"]["series"][0]["values"] == [271]
+    assert runtime(second["draft"])["model"]["series"][0]["values"] == [912]
+    assert "Orders" not in second["draft"]["tabs"]["prepare.js"]
+    assert not work, f"Reformatted an unchanged renderer during subsequent compile/validate: {work}"
+    assert formatting.format_editor_payload(second["draft"], second["draft"]["object_type"]) == second["draft"]
+
+
+def test_full_contract_is_delivered_once_and_example_is_usable_from_the_response(tmp_path):
+    from datalens_dev_mcp.server import call_tool
+
+    result = call_tool("dl_authoring_defaults", {"family": "period_series", "project_root": str(tmp_path)})
+    info = result["structuredContent"]["recipe_contract"]
+    example = info["templates"]["combo-time-series"]
+    chart = call_tool("dl_compile_recipe", {"recipe_id": "period_series", **example, "output_dir": str(tmp_path)})
+    ref = chart["structuredContent"]["draft_reference"]
+    assert call_tool("dl_editor_validate", {"drafts": [ref]})["structuredContent"]["ok"]
+    summary = json.loads(result["content"][0]["text"])
+    assert summary.get("payload_location") == "structuredContent"
+    assert "combo-time-series" in summary["editor_templates"]["period_series"]
+    assert "bindings_schema" not in result["content"][0]["text"]
+    assert "prepared_data" not in result["content"][0]["text"]
+    # Unrelated families still deliver the original result in both channels.
+    native = call_tool("dl_authoring_defaults", {"family": "categorical_bar"})
+    assert "recipe_contract" in native["structuredContent"]
+    assert json.loads(native["content"][0]["text"]) == native["structuredContent"]
+
+
+def test_change_sign_follows_arithmetic_and_color_follows_metric_direction():
+    rows = [
+        {"label": "First", "value": 90, "target": 100, "previous": 75},
+        {"label": "Next", "value": 105, "target": 100, "previous": 150},
+        {"label": "New", "value": 20, "target": 20, "previous": 0},
+    ]
+    for direction, gain, loss in (("higher_is_better", "positive", "danger"),
+                                  ("lower_is_better", "danger", "positive")):
+        chart = compile_recipe("category_chart", {
+            "template": "bullet-actual-target", "prepared_data": {"rows": rows},
+            "metric": {"label": "Amount", "direction": direction, "unit": "т", "precision": 0},
+        })["draft"]
+        for index, expected in enumerate((
+            (("−10 т", loss), ("+20,0%", gain)),
+            (("+5 т", gain), ("−30,0%", loss)),
+            (("0 т", "primary"), ("Нулевая база", "inherit")),
+        )):
+            result = runtime(chart, focus=f"datum-{index}")
+            tip = result["tip"]
+            assert result["raw"][1:] == [["First", 90, 100, 75], ["Next", 105, 100, 150], ["New", 20, 20, 0]]
+            for label, (value, role) in zip(("К плану", "Изменение"), expected, strict=True):
+                line = tip.split(f">{label}</span>")[1].split("</strong>")[0]
+                assert line.endswith(">" + value) and role in line, (direction, index, line)
+            assert "Infinity" not in tip and "NaN" not in tip
+
+
+def test_funnel_keeps_input_order_and_uses_first_stage_for_every_share():
+    def funnel(values):
+        rows = [{"label": label, "value": value} for label, value in zip(("Open", "Check", "Close"), values)]
+        draft = compile_recipe("category_chart", {
+            "template": "funnel", "metric": {"label": "Count"}, "prepared_data": {"rows": rows},
+        })["draft"]
+        return runtime(draft, focus="datum-2")
+
+    normal = funnel([80, 40, 10])
+    assert [r["label"] for r in normal["model"]["rows"]] == ["Open", "Check", "Close"]
+    assert [r["share"] for r in normal["model"]["rows"]] == ["100,0%", "50,0%", "12,5%"]
+    assert "От первой ступени" in normal["tip"] and "12,5%" in normal["tip"]
+    empty = funnel([0, 0, 0])
+    assert all(r["share"] == "–" for r in empty["model"]["rows"])
+    assert "0,0%" not in empty["tip"]
+
+
+def test_installed_shared_control_example_through_public_tools(tmp_path):
+    from datalens_dev_mcp.server import call_tool
+
+    guide = Path(__file__).parents[2] / "skills/datalens-editor/references/templates.md"
+    section = guide.read_text(encoding="utf-8").split("## One selector for two charts")[1]
+    inputs = json.loads(section.split("```json")[1].split("```")[0])
+
+    def compile_example(args):
+        folder = tmp_path / args["bindings"]["client_ref"]
+        response = call_tool("dl_compile_recipe", {
+            **args, "project_root": str(tmp_path), "output_dir": str(folder),
+        })["structuredContent"]
+        assert response["ok"], response
+        return response["draft_reference"]
+
+    refs = [compile_example(item) for item in inputs]
+    check = call_tool("dl_editor_validate", {"drafts": refs})["structuredContent"]
+    assert check["ok"] and check["provider_writes"] == 0
+    selector, first, second = [json.loads(Path(ref["artifact_path"]).read_bytes()) for ref in refs]
+    assert runtime(selector)["native"]["controls"][0]["param"] == "grain"
+    for params, expected in [
+        ({}, [[7, 2], [11, 8]]),
+        ({"grain": ["day"]}, [[4, 3, 2], [5, 6, 8]]),
+        ({"grain": ["month"]}, [[9], [19]]),
+        ({"grain": ["week"]}, [[7, 2], [11, 8]]),
+    ]:
+        actual = [runtime(chart, params=params)["model"]["series"][0]["values"] for chart in (first, second)]
+        assert actual == expected, params
+    inputs[-1]["bindings"]["date"]["default_step"] = "auto"
+    refs[-1] = compile_example(inputs[-1])
+    failed = call_tool("dl_editor_validate", {"drafts": refs})["structuredContent"]
+    assert not failed["ok"] and failed["provider_writes"] == 0
+    assert any(issue["code"] == "selector_default_mismatch" and issue["path"].endswith("consumers/1")
+               for issue in failed["items"][0]["errors"])

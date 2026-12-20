@@ -56,6 +56,6 @@ Legacy v2 installations use separate contracts. Dashboard and Wizard authoring r
 
 [Coverage](docs/datalens/api_contract_coverage.md) · [Contract updates](docs/contract-updates.md) · [Release checks](docs/testing/stable-releases.md)
 
-For development run `python -m pip install -e '.[test,dev]'` and `python -m pytest tests/replacement -q`.
+For development run `python -m pip install -e '.[test,dev]'` and choose [checks for the affected behavior](docs/testing/behavior-checks.md). Finish with `python -m pytest tests/replacement -q --verify-domain-coverage`.
 
 Code is licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES](LICENSES) for additional terms.

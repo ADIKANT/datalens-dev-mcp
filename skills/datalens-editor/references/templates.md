@@ -4,7 +4,7 @@ Use these defaults after selecting Editor for a new chart. A small edit to an ex
 
 ## Select and compile
 
-1. From the exact dashboard project call `dl_authoring_defaults()`. Its `editor_templates` maps recipe IDs to names. Use `project_root` for the project profile. Read `dl_authoring_defaults(family=recipe_id).recipe_contract` once per chosen family. Use `templates[name].bindings` as a synthetic example and `bindings_schema` for the actual arguments. The installed catalog is authoritative.
+1. From the exact dashboard project call `dl_authoring_defaults()`. Its `editor_templates` maps recipe IDs to names. Use `project_root` for the project profile. Read `dl_authoring_defaults(family=recipe_id)` once per chosen family. The text lists template names. Use `structuredContent.recipe_contract` for the schema and examples. Use `templates[name].bindings` as a synthetic example and `bindings_schema` for the actual arguments. The installed catalog is authoritative.
 2. Call `dl_compile_recipe` with the recipe ID, `bindings.template`, an actual metric or object name, a specific hint, a unique `client_ref` and one data route. For related charts use the same approved palette. Keep the packaged rendering code intact. Inspect `summary.template`, `summary.source_plan` and `placement`. Fix a contract error at the reported path and compile again.
 3. Pass the returned `draft_reference` unchanged to `dl_editor_validate(drafts=[...])`. Validate a selector and its actual consumer drafts together. Use the same references for authorized creation. For an authorized redesign, combine the artifact path with exact identity and fresh revision in `dl_object_update`. Preserve the dashboard widget title and hint owners.
 4. Verify the saved data and code, then check the actual rendered layout, controls, empty selections, signed changes, tooltips, export and scroll limits. Check the published revision separately when publication is in scope. A synthetic example only tests local behavior.
@@ -59,6 +59,49 @@ Use the exact spelling below. Each record in `rows` has the listed roles. Supply
 | `source_status` | `source-status` | One row per source. Keep business `through` separate from verified `updated_at` with explicit offset or `zone` and `kind` of `load`, `file`, `connection` or `model`. Never infer a load from a maximum business date, clock or manual heading. |
 | `selector` | `static-selector`, `search-selector`, `time-step-selector` | Use real `consumers`. For general lists provide `parameter` and `options`. The shared step has built-in labels, values and default. |
 | `selector_group` | `date-range-selector`, `dynamic-selector`, `selector-group` | Bind `controls` and `consumers`. Date ranges use distinct start and end parameters. Dynamic options use `field` and optional `title_field`. Static controls without a source can use empty prepared rows. |
+
+## One selector for two charts
+
+The following is a local worked example. Send each item separately as the arguments to `dl_compile_recipe`. Keep the three returned `draft_reference` objects. Pass them together in the `drafts` array to `dl_editor_validate`. Use the same `project_root` for compilation.
+
+```json
+[
+  {
+    "recipe_id": "selector",
+    "bindings": {
+      "template": "time-step-selector", "client_ref": "step",
+      "parameter": {"name": "grain", "default": "week"},
+      "consumers": ["deliveries", "orders"]
+    }
+  },
+  {
+    "recipe_id": "period_series",
+    "bindings": {
+      "template": "line-chart", "client_ref": "deliveries",
+      "metric": {"label": "Поставки", "additive": true},
+      "date": {"aggregation": "sum", "step_parameter": "grain", "default_step": "week"},
+      "prepared_data": {"rows": [
+        {"date": "2026-01-03", "value": 4}, {"date": "2026-01-04", "value": 3},
+        {"date": "2026-01-05", "value": 2}
+      ]}
+    }
+  },
+  {
+    "recipe_id": "period_series",
+    "bindings": {
+      "template": "vertical-bar-time-bucket", "client_ref": "orders",
+      "metric": {"label": "Заказы", "additive": true},
+      "date": {"aggregation": "sum", "step_parameter": "grain", "default_step": "week"},
+      "prepared_data": {"rows": [
+        {"date": "2026-01-03", "value": 5}, {"date": "2026-01-04", "value": 6},
+        {"date": "2026-01-05", "value": 8}
+      ]}
+    }
+  }
+]
+```
+
+Monday starts a new week. The two weekly series must read `[7, 2]` and `[11, 8]`. Switching to month gives `[9]` and `[19]`. Returning to week must restore both series. A `selector_default_mismatch` points to the consumer whose `date.default_step` disagrees with the selector. Fix the binding and recompile that chart. For live work replace synthetic rows with verified daily data and place the shared control once in its scope.
 
 ## Calendar and comparison
 

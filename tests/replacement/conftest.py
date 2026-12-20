@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from copy import deepcopy
+from pathlib import Path
 
 import datalens_sdk
 import httpx
@@ -158,7 +161,20 @@ _observed = set()
 
 
 def pytest_sessionstart(session):
+    # Collection, subprocess tests and authoring must not inherit an operator's
+    # profile, secrets or receipt store. Tests opt into their own fixtures.
     _observed.clear()
+    home = tempfile.TemporaryDirectory(prefix="datalens-offline-")
+    session.config.add_cleanup(home.cleanup)
+    isolated = pytest.MonkeyPatch()
+    session.config.add_cleanup(isolated.undo)
+    for name in list(os.environ):
+        if name in {"DATALENS_TEST_PYTHON", "DATALENS_CONTRACT_EVIDENCE_DIR"}:
+            continue
+        if name.startswith("DATALENS_") or name in {"YC_IAM_TOKEN", "CODEX_PLUGIN_ROOT"}:
+            isolated.delenv(name)
+    isolated.setenv("XDG_CONFIG_HOME", str(Path(home.name) / "config"))
+    isolated.setenv("XDG_STATE_HOME", str(Path(home.name) / "state"))
 
 
 def pytest_addoption(parser):

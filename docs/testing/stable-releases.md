@@ -1,5 +1,7 @@
 # Stable releases
 
+Follow the [behavior checks](behavior-checks.md) for focused, affected and offline acceptance. Document the evidence and any remaining gaps before a release.
+
 `pyproject.toml` owns the package version. Choose a free `MAJOR.MINOR.PATCH`
 above all prior releases (including local versions under Python version ordering).
 A release preparation command copies that version to the static runtime and plugin

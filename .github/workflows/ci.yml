@@ -37,6 +37,11 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
+      - name: Set up JavaScript runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip
@@ -46,7 +51,17 @@ jobs:
         run: python scripts/release_version.py --check-git --allow-tagged-head
 
       - name: Run offline acceptance
-        run: python -m pytest tests/replacement -q --verify-domain-coverage
+        run: python -m pytest tests/replacement -q --verify-domain-coverage --durations=10
+
+      - name: Check Editor layouts and hover behavior in Chrome
+        if: matrix.python-version == '3.12'
+        run: |
+          python -m pip install 'playwright>=1.50,<2'
+          python scripts/check_rendered_gallery.py --executable "$(command -v google-chrome)"
+
+      - name: Measure a local Editor batch
+        if: matrix.python-version == '3.12'
+        run: python scripts/benchmark_editor.py
 
   windows-compatibility:
     name: Enterprise and operation locks (Windows)
