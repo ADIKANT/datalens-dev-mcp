@@ -84,23 +84,32 @@ _ADVICE = Query(
 )
 
 
-def _unsupported_link_attribute(nodes) -> int | None:
-    """Follow an opening tag across literal parts of the same link expression."""
-    anchors = set()
+_HTML_PARTS = re.compile(
+    rb"<(a|svg|g|polyline|path|line|rect|polygon|circle|ellipse|text|use)(?=\s|$)"
+    rb"|>|(?<!\S)(rel|vector-effect)\s*=", re.IGNORECASE,
+)
+
+
+def _unsupported_attributes(nodes) -> dict[bytes, int]:
+    """Follow opening tags across literal fragments without matching surrounding prose."""
+    opened, found = {}, {}
     for fragment in nodes:
         if fragment.type != "string_fragment":
             continue
         literal = fragment.parent
         while literal.parent and literal.parent.type in {"binary_expression", "parenthesized_expression"}:
             literal = literal.parent
-        for part in re.finditer(rb"<a(?=\s)|>|(?<=\s)rel\s*=", fragment.text, re.IGNORECASE):
-            if part[0].startswith(b"<"):
-                anchors.add(literal.id)
+        for part in _HTML_PARTS.finditer(fragment.text):
+            if part[1]:
+                opened[literal.id] = part[1].lower()
             elif part[0] == b">":
-                anchors.discard(literal.id)
-            elif literal.id in anchors:
-                return fragment.start_byte + part.start()
-    return None
+                opened.pop(literal.id, None)
+            elif literal.id in opened:
+                attr = part[2].lower()
+                unsupported = b"rel" if opened[literal.id] == b"a" else b"vector-effect"
+                if attr == unsupported:
+                    found.setdefault(attr, fragment.start_byte + part.start())
+    return found
 
 
 def has_copy_separator(text: Any) -> bool:
@@ -188,14 +197,19 @@ def source_advice(source: str, path: str) -> list[dict[str, str]]:
     nodes = sorted(QueryCursor(_ADVICE).captures(root).get("node", ()), key=lambda n: n.start_byte)
     lines = [m.start() for m in re.finditer(b"\n", source.encode())]
     comments = [(bisect_right(lines, n.end_byte), n.text.decode()) for n in nodes if n.type == "comment"]
-    if "rel" in source.lower() and any(
+    lowered = source.lower()
+    if ("rel" in lowered or "vector-effect" in lowered) and any(
         n.type == "call_expression" and (fn := n.child_by_field_name("function")) and fn.text == b"Editor.generateHtml"
         for n in nodes
     ):
-        position = _unsupported_link_attribute(nodes)
-        if position is not None:
-            add("js_link_attribute", bisect_right(lines, position),
+        positions = _unsupported_attributes(nodes)
+        if b"rel" in positions:
+            add("js_link_attribute", bisect_right(lines, positions[b"rel"]),
                 'DataLens отклоняет атрибут rel в ссылке. Проверьте адрес и разметку в Editor.')
+        if b"vector-effect" in positions:
+            add("js_svg_attribute", bisect_right(lines, positions[b"vector-effect"]),
+                "В DataLens Cloud атрибут vector-effect останавливает отрисовку SVG. "
+                "Уберите его и проверьте ширину и толщину линии в Editor.")
     for index, line in enumerate(source.splitlines()):
         if len(line) > 150 and not line.lstrip().startswith(("//", "/*")):
             add("js_long_expression", index, "Разбейте длинное выражение на строки, сохранив текст литералов.")

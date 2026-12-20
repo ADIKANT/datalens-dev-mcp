@@ -258,7 +258,7 @@ module.exports = function renderKpi(data, config) {
             const shade = `${first.x},${zero} ${coords} ${last.x},${zero}`;
             const stroke = previous ? 'opacity="0.45" stroke-dasharray="4 3"' : '';
             const line = `<polyline fill="none" stroke="${accent}" stroke-width="2.2" ` +
-              `stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" ` +
+              `stroke-linecap="round" stroke-linejoin="round" ` +
               `${stroke} points="${coords}" />`;
             const area = previous || segment.length === 1 ? '' :
               `<polyline data-id="sparkline-area" fill="${accent}" fill-opacity=".08" ` +
