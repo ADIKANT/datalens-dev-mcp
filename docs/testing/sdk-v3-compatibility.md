@@ -1,6 +1,14 @@
-# SDK 3.3.1 compatibility
+# SDK 3.4.0 compatibility
 
-Use the pinned [official SDK 3.3.1](https://github.com/datalens-tech/datalens-sdk/releases/tag/v3.3.1). The v3 provider contracts are reviewed separately from this dependency and from the Enterprise product release. See [contract updates](../contract-updates.md) and [installation profiles](../configuration_en.md).
+Use the pinned [official SDK 3.4.0](https://github.com/datalens-tech/datalens-sdk/releases/tag/v3.4.0). The v3 provider contracts are reviewed separately from this dependency and from the Enterprise product release. See [contract updates](../contract-updates.md) and [installation profiles](../configuration_en.md).
+
+## Qualification for 3.4.0
+
+The wheel and source archive on [PyPI](https://pypi.org/project/datalens-sdk/3.4.0/#files) match the published release assets. Their SHA256 digests are `b01521562e0b03a5dab478f74cf49b7beba66badb4961ef354ba532472d6e7ff` and `e148bb6cdb4b71275b78a5c312c9f44a5f786282289ffdb1cf6eaf90bbc71c76`, respectively.
+
+The December 21 review keeps the qualified provider inventories. The Cloud v3 variant exposes additional day comparisons and area fill when the active schema confirms them. The comparison guard also checks the period on edits. Existing color validation accepts either reviewed HEX pattern. The public API catalog remains closed to new skill writes, and the newer Enterprise SDK specification alone cannot qualify additional SQL routes for a deployment.
+
+SDK support for Measure Names on regular areas is exercised through the converted Wizard request, including a zero-opacity fill and an explicit map of colors. The typed chart-data and revision-specific preview handlers retain their existing response limits, field checks, error handling and transport ownership. The SDK upgrade grants no additional rights.
 
 | Area | Current contract and verification |
 |---|---|

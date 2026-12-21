@@ -7,6 +7,8 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
+from datalens_dev_mcp.assets.recipes import SERIES_PALETTE
+
 # Saturation, mid lightness, lightness span for large marks.
 _STYLES = {
     "muted": (.33, .52, .32),
@@ -171,6 +173,27 @@ def resolve_colors(source: Mapping) -> tuple[dict[str, Any], list[dict[str, str]
             group[key] = code
             used[code] = f"{path}/{key}"
     return plan, warnings
+
+
+def series_colors(keys: list[str], plan: Mapping) -> dict[str, str]:
+    """Match seriesColors in the packaged renderer, including JS string sort order."""
+    known = plan.get("measures", {})
+    signals = {s.upper() for s in plan.get("signals", {}).values()}
+    fallback = [c for c in SERIES_PALETTE if c not in signals]
+    used = signals | {s.upper() for s in known.values()}
+    colors = {}
+    size = len(SERIES_PALETTE)
+    for key in sorted(set(keys), key=lambda k: k.encode("utf-16-be")):
+        if key in known:
+            colors[key] = known[key]
+            continue
+        slot = 0
+        for c in key:
+            slot = (31 * slot + ord(c)) & 0xFFFFFFFF
+        candidates = (SERIES_PALETTE[(slot + i * 5) % size] for i in range(size))
+        colors[key] = next((c for c in candidates if c not in used), fallback[slot % len(fallback)])
+        used.add(colors[key])
+    return colors
 
 
 def wizard_colors(result: dict, plan: Mapping) -> None:

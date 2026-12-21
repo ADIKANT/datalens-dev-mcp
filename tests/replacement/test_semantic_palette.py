@@ -1,4 +1,6 @@
 """Project colors stay attached to keys across filters and chart technologies."""
+import json
+import subprocess
 from copy import deepcopy
 
 import pytest
@@ -62,6 +64,40 @@ def test_manual_cross_role_collision_is_a_warning():
     assert result["ok"] and result["values"]["color_plan"]["dimensions"]["team"]["A"] == "#635287"
     assert any(w["code"] == "color_role_collision" and w["path"].endswith("/team/A")
                for w in result["warnings"])
+
+
+@pytest.mark.parametrize("kind", ["line", "area", "bar", "column"])
+def test_unpinned_series_share_a_neutral_palette_in_both_engines(kind):
+    from datalens_dev_mcp.assets.recipes import expand_fragments
+
+    measures = list("abcdefgh") + ["Объем", "Приход", "📦"]
+    axis, other = ("x", "y") if kind == "bar" else ("y", "x")
+    chart, _ = resolve_wizard_presentation({
+        "visualization": kind, "roles": {axis: measures[::-1], other: ["day"]},
+    })
+    js = expand_fragments("// @include seriesColors\n")
+    js += "\nconst keys = " + json.dumps(measures) + "; const color = seriesColors({},keys);"
+    js += "console.log(JSON.stringify(Object.fromEntries(keys.map(k => [k, color(k)]))));"
+    editor = json.loads(subprocess.check_output(["node", "-e", js], text=True))
+    assert chart["measure_colors"] == editor
+    assert len(set(editor.values())) == len(measures)
+    assert not set(editor.values()).intersection({"#E15759", "#59A14F", "#147657", "#BA3548"})
+
+
+def test_default_series_keep_partial_pins_and_reserve_signals():
+    from datalens_dev_mcp.assets.recipes import expand_fragments
+
+    measures = ["a", *(str(i) for i in range(25))]
+    plan = {"measures": {"a": "#226699"}, "signals": {"positive": "#6666C2"}}
+    chart, _ = resolve_wizard_presentation({
+        "visualization": "line", "roles": {"x": ["date"], "y": measures}, "presentation": {"color_plan": plan},
+    })
+    assert chart["measure_colors"]["a"] == "#226699"
+    assert "#6666C2" not in chart["measure_colors"].values()
+    js = expand_fragments("// @include seriesColors\n")
+    js += f"\nconst keys = {json.dumps(measures)}; const color = seriesColors({json.dumps(plan)},keys);"
+    js += "console.log(JSON.stringify(Object.fromEntries(keys.map(k => [k, color(k)]))));"
+    assert chart["measure_colors"] == json.loads(subprocess.check_output(["node", "-e", js], text=True))
 
 
 def test_description_and_widgets_travel_in_one_addressed_change():

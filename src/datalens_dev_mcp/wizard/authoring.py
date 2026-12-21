@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
@@ -8,7 +7,7 @@ from typing import Any
 from datalens_sdk import Dataset, WizardLocalField
 
 from datalens_dev_mcp.api.sdk_adapter import SDK_VERSION, WIZARD_VARIANTS
-from datalens_dev_mcp.authoring.colors import wizard_colors
+from datalens_dev_mcp.authoring.colors import series_colors, wizard_colors
 from datalens_dev_mcp.authoring.profiles import get_authoring_defaults
 from datalens_dev_mcp.dataset.contracts import (
     TECHNICAL_MEASURES,
@@ -341,18 +340,12 @@ def resolve_wizard_presentation(specification: Mapping[str, Any]) -> tuple[dict[
                    for guids in roles.values()):
                 raise ValueError("wizard/roles: fields must be nonempty GUID strings in arrays")
             measures = roles.get("x" if visualization in {"bar", "bar_100p"} else "y", []) + roles.get("y2", [])
-            if (len(measures) > 1 and visualization in {"line", "column", "bar"} and "measure_colors" not in result
-                    and not roles.get("colors") and "gradient" not in result):
-                palette = ("#4E79A7", "#F28E2B", "#E15759", "#76B7B2", "#59A14F", "#EDC948", "#B07AA1", "#FF9DA7")
-                colors = {}
-                for guid in sorted(set(measures)):
-                    start = int(hashlib.sha256(guid.encode()).hexdigest(), 16) % len(palette)
-                    available = [palette[(start + offset) % len(palette)] for offset in range(len(palette))
-                                 if palette[(start + offset) % len(palette)] not in colors.values()]
-                    colors[guid] = available[0] if available else palette[start]
-                if len(colors) > len(palette):
-                    profile.setdefault("advisories", []).append("Default palette repeats after eight measures; explicit measure_colors may improve distinction.")
-                result["measure_colors"] = colors
+            if (len(measures) > 1 and visualization in {"line", "column", "bar", "area"}
+                    and not roles.get("colors") and not any(k in result for k in ("palette", "measure_colors", "gradient"))):
+                result["measure_colors"] = series_colors(measures, values.get("color_plan") or {})
+                if len(result["measure_colors"]) > 8:
+                    profile.setdefault("advisories", []).append(
+                        "More than eight measures. Label the main series or split the chart.")
             if values["labels"].get("visible") and "labels" not in roles:
                 roles["labels"] = deepcopy(measures)
             if not values["labels"].get("visible"):
@@ -391,7 +384,7 @@ def inspect_wizard_shape(data: Mapping[str, Any]) -> dict[str, Any]:
 def _setter(builder: Any, name: str) -> Any:
     method = getattr(builder, name, None)
     if not callable(method):
-        raise ValueError(f"SDK 3.3.1 does not support {name} for this Wizard visualization")  # noqa: TRY004
+        raise ValueError(f"SDK {SDK_VERSION} does not support {name} for this Wizard visualization")  # noqa: TRY004
     return method
 
 
@@ -406,7 +399,8 @@ def _configure_layers(builder: Any, lookup, specification: Mapping[str, Any]) ->
     for index, item in enumerate(layers):
         path = f"layers/{index}"
         if kind == "combined_chart":
-            layer = closed(item, {"type", "y", "y2", "name", "line_settings", "stack_totals", "shapes", "labels"}, path)
+            layer = closed(item, {"type", "y", "y2", "name", "line_settings", "stack_totals", "shapes",
+                                  "labels", "area_fill"}, path)
             if layer.get("type") not in ("line", "column", "area") or ("y" in layer) == ("y2" in layer):
                 raise ValueError(f"wizard/{path}: expected a layer type and exactly one y or y2 measure")
             kwargs = {key: lookup(layer[key]) for key in ("y", "y2") if key in layer}

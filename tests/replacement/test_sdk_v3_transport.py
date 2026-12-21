@@ -831,7 +831,7 @@ def test_server_info_keeps_loaded_sdk_identity_when_disk_distribution_changes(mo
         identity.metadata, "version", lambda name: "future-installed" if name == "datalens-sdk" else "other-package"
     )
     after = dl_server_info()
-    assert before["runtime"]["sdk_version"] == "3.3.1"
+    assert before["runtime"]["sdk_version"] == "3.4.0"
     assert after["runtime"]["sdk_version"] == before["runtime"]["sdk_version"]
     assert after["installed_sdk_version"] == "future-installed"
     assert after["active_sdk_matches_installed"] is False

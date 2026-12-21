@@ -13,7 +13,7 @@ NATIVE_SETTINGS = frozenset({
     "metricComparison", "metric_comparison", "direction", "line_settings", "shapes",
     "bar_overlap", "stack_totals", "labels", "legend_position", "legendPosition",
     "chartSettings", "gradient", "layers", "filters", "axis_visibility", "axis_settings", "formats",
-    "palette", "row_count", "description",
+    "palette", "row_count", "description", "area_fill",
     "indicator_style", "dimension_colors", "point_size_range", "column_styles", "series_titles", "measure_dashes",
 })
 WIRE_TYPES = {
@@ -98,6 +98,11 @@ def _check(schema: JSON, path: str, value: Any, registry: OperationRegistry) -> 
     target = _path(schema, path, registry)
     if not target:
         raise ValueError(f"native_feature_unavailable: wizard/{path} is not in this visualization contract")
+    if path == "colors.settings.fill":
+        value = closed(value, {"type", "opacity"}, path)
+        opacity = value.get("opacity")
+        if type(opacity) not in (int, float) or not 0 <= opacity <= 100:
+            raise ValueError(f"wizard/{path}/opacity: expected a percentage from 0 to 100")
     if isinstance(value, dict) and not path.endswith(".settings.axisModeMap"):
         closed(value, set(target.get("properties", {})), path)
         if path == "shapes.settings" and "markers" in value:
@@ -155,6 +160,9 @@ def _comparison(value: Any, specification: Mapping, fields: Mapping[str, JSON] |
         raise ValueError("wizard/metricComparison/settings/dateField: required for period comparison")
     if ("days" in settings) != (settings.get("period") == "days"):
         raise ValueError("wizard/metricComparison/settings/days: required only for period=days")
+    if (settings.get("comparisonType") in ("today-week-ago", "yesterday-week-ago")
+            and settings.get("period") != "day"):
+        raise ValueError("wizard/metricComparison/settings/comparisonType: same weekday comparisons require period=day")
     if settings.get("labelMode") == "text" and not str(settings.get("labelText") or "").strip():
         raise ValueError("wizard/metricComparison/settings/labelText: nonempty text required")
     settings.setdefault("background", False)
@@ -456,6 +464,9 @@ def apply_native(specification: Mapping, registry: OperationRegistry, visual: JS
         _style_options(specification, visual, fields, options)
         options.update(_axis_options(specification, visual, fields))
         _point_labels(visual, options)
+    # Apply after a full colors section, so a palette cannot replace the fill.
+    if "area_fill" in specification:
+        options["colors.settings.fill"] = deepcopy(specification["area_fill"])
     schema = _branch(registry, kind, layer=layer)
     settings = _path(schema, "shapes.settings", registry)
     if kind in {"line", "area", "area100p"} and "interpolation" in settings.get("properties", {}):
@@ -569,7 +580,7 @@ def validate_native_change(before: JSON, after: JSON, registry: OperationRegistr
                         )
         # Validate explicit values (including null) only when newly assigned.
         # An untouched extension can survive edits to a neighboring setting.
-        for path in ("labels.settings.labelsPosition", "x.settings.labelsView",
+        for path in ("colors.settings.fill", "labels.settings.labelsPosition", "x.settings.labelsView",
                      "y.settings.labelsView", "y2.settings.labelsView"):
             parent, key = path.rsplit(".", 1)
             settings, previous = at(proposed, parent), at(prev, parent)
@@ -624,7 +635,8 @@ def wizard_features(kind: str, registry: OperationRegistry) -> JSON:
     if not schema:
         return {"type": kind, "status": "not_in_schema"}
     settings = {}
-    for field in ("metricComparison", "shapes.settings.lineWidth", "shapes.settings.linecap",
+    for field in ("metricComparison", "metricComparison.settings.comparisonType", "metricComparison.settings.period",
+                  "colors.settings.fill", "colors.settings.fill.type", "shapes.settings.lineWidth", "shapes.settings.linecap",
                   "shapes.settings.linejoin", "shapes.settings.interpolation", "shapes.settings.mountedShapes",
                   "shapes.settings.markers",
                   "x.settings.axisModeMap", "y.settings.axisModeMap", "y2.settings.axisModeMap",

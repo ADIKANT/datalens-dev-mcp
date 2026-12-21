@@ -124,7 +124,7 @@ def dataset_builder(client: Any, connection: Any, specification: Mapping[str, An
                 or connection.installation != "enterprise" or connection.type != "starrocks"):
             raise ValueError("StarRocks requires a matching Enterprise connection and installation Swagger")
         validate_dataset_source(connection, source_type, registry)
-        # SDK 3.3.1 has the public Source type but its builder predates these two variants.
+        # SDK 3.4.0 has the public Source type but its builder predates these two variants.
         source = Source(id=str(uuid4()), source_type=source_type, title=alias,
                         connection_id=connection_id, connection_type=connection.type, parameters=dict(parameters))
     else:
@@ -311,7 +311,7 @@ def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: st
             elif kind == "neuro_widget":
                 if not isinstance(item.get("item_id"), str) or not item["item_id"].strip():
                     raise ValueError("neuro_widget requires a stable item_id")
-                # SDK 3.3.1 has no insight builder. Reserve only geometry and style through the SDK
+                # SDK 3.4.0 has no insight builder. Reserve only geometry and style through the SDK
                 # so placement conflicts and duplicate IDs are checked along with ordinary items.
                 # Complete the native item once generated chart-tab IDs are available, before dispatch.
                 has_extensions = True
@@ -525,7 +525,7 @@ def _add_selector_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple
         dataset_id = kwargs.pop("dataset_id", None)
         member_key = (tab_index, group, member["item_id"])
         if kwargs.get("element") == "switch":
-            # SDK 3.3.1 knows checkbox defaults and dependencies. The V3 switch
+            # SDK 3.4.0 knows checkbox defaults and dependencies. The V3 switch
             # shares the exact string wire format but has no typed SDK setter.
             state = kwargs.get("default_value")
             if isinstance(state, str) and state in ("true", "false"):

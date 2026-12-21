@@ -210,13 +210,24 @@ def _selector_title(field, position, chart, at, path, add) -> None:
     title = _copy_key(str(chart.get("title") or ""))
     if len(options) < 2 or not title:
         return
-    # Include a fixed metric in a longer title. Ignore words shared by every option.
+    # The subject of “cost of quality” is cost. Matching the qualifier alone
+    # would flag a generic quality overview. Drop the unit and keep short KPIs.
     def stems(label):
-        return {word[:5] for word in re.findall(r"[^\W\d_]{5,}", label)}
+        # Use common case endings. A fixed character prefix also conflates
+        # an object and its measured action, e.g. “заказ” and “заказано”.
+        return tuple(re.sub(r"(?<=.{3})(?:ами|ями|ого|его|ой|ый|ая|ое|ам|ям|ах|ях|ов|ев|ей|[аеиыьуоя])$", "", word)
+                     for word in re.findall(r"[^\W\d_]{3,}", label)
+                     if word not in {"для", "или", "the", "and", "for", "per", "with"})
 
-    terms = [stems(option) for option in options]
-    specific = stems(title) - set.intersection(*terms)
-    if title in options or sum(bool(specific & words) for words in terms) == 1:
+    terms = [stems(option.partition(",")[0]) for option in options]
+    words = set(stems(title))
+    matches = [item for item in terms if item and item[0] in words]
+    single = len(matches) == 1
+    if len(matches) > 1 and len({item[0] for item in matches}) == 1:
+        # Two choices can share a head, such as cost of quality and cost of delivery.
+        specific = words - set.intersection(*(set(item) for item in matches))
+        single = sum(bool(specific.intersection(item)) for item in matches) == 1
+    if title in options or single:
         add("selector_title_conflict", path,
             "Заголовок называет один из показателей. Если выбор меняет этот чарт, "
             "используйте общий заголовок и подпишите выбранный показатель с единицей измерения.")

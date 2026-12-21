@@ -148,6 +148,29 @@ def test_existing_selector_review_checks_only_the_related_title_after_an_edit():
     assert not advice(doc)
 
 
+@pytest.mark.parametrize(("title", "options", "conflict"), [
+    ("Качество по участкам", ["Затраты на качество, %", "Брак, кг"], False),
+    ("Как изменялось качество", ["Затраты на качество, %", "Число заявок"], False),
+    ("Доля затрат в бюджете", ["Затраты на качество, %", "Списания, %"], True),
+    ("Доля затрат в расходах", ["Затраты на качество, %", "Расходовано", "Возвраты"], True),
+    ("Стоимость заказа", ["Сборка", "Заказано", "Доставлено"], False),
+    ("Затраты и списания", ["Затраты на качество", "Списания"], False),
+    ("Затраты на качество", ["Затраты на качество, %", "Затраты на доставку, %"], True),
+    ("Затраты по дням", ["Затраты на качество, %", "Затраты на доставку, %"], False),
+    ("ROI by region", ["ROI, %", "Cost, USD"], True),
+    ("Cost by region", ["ROI, %", "Cost, USD"], True),
+    ("Time by category", ["Delivery time", "Defects"], False),
+    ("Revenue by month", ["Revenue", "Previous month"], True),
+])
+def test_selector_titles_distinguish_the_metric_from_a_shared_topic(title, options, conflict):
+    member = {"title": "Metric", "options": options}
+    doc = {"dashboard": {"tabs": [{"items": [
+        {"kind": "selector_group", "members": [member], "at": [0, 0, 18, 2]},
+        {"kind": "chart", "title": title, "chart_id": "example", "at": [0, 2, 18, 8]},
+    ]}]}}
+    assert any(x["code"] == "selector_title_conflict" for x in advice(doc)) is conflict
+
+
 def test_native_grid_review_distinguishes_parameters_and_skips_unrelated_edits():
     def tab(key):
         return {"id": key, "layout": [{"i": str(i), "x": 0, "y": 6 * i, "w": 36, "h": 6} for i in range(3)],

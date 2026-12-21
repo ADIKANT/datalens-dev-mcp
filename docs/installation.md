@@ -2,7 +2,7 @@
 
 [Configuration](configuration_en.md) · [Настройка](configuration.md) · [Authentication](access_en.md) · [Авторизация](access.md)
 
-Python 3.11+ and the official `datalens-sdk==3.3.1` are required. Install a verified wheel in a dedicated environment. From a clean release checkout, for example, build and install with the following commands.
+Python 3.11+ and the official `datalens-sdk==3.4.0` are required. Install a verified wheel in a dedicated environment. From a clean release checkout, for example, build and install with the following commands.
 
 ```bash
 python3 -m venv .venv

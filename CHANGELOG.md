@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.0
+
+- Pin the official DataLens SDK 3.4.0. Keep the existing typed operations and installation checks.
+- Check same-weekday comparisons against the selected day. Expose supported comparison modes and area fill settings for the active Wizard installation.
+- Use a shared palette for unrated series in Wizard and Editor. Keep project colors, distinguish targets from status signals and preserve fill settings alongside a measure palette.
+- Recognize short metric names in fixed chart headings and reduce warnings about words that describe the subject of a metric.
+
 ## 1.10.0
 
 - Format counts, quantities, unit prices and rates according to their meaning. Preserve export values, small changes and percentage points. Keep non-additive metrics out of derived totals.

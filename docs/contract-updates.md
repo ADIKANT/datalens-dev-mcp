@@ -67,7 +67,7 @@ The net change is 47 additions and six removals. The 20 OpenAPI-only Cloud route
 
 ## Reproduce the Public API v2 Wizard defaults
 
-The current runtime uses SDK 3.3.1. The v2 OpenAPI leaves parts of Wizard data open. The [historical converter](https://github.com/datalens-tech/datalens-sdk/tree/v0.9.0) provides an offline reference for synthetic inputs. In a disposable development checkout with the test and development dependencies installed, isolate the reference wheel from the runtime and rebuild only the normalized defaults and request fingerprints.
+The current runtime uses SDK 3.4.0. The v2 OpenAPI leaves parts of Wizard data open. The [historical converter](https://github.com/datalens-tech/datalens-sdk/tree/v0.9.0) provides an offline reference for synthetic inputs. In a disposable development checkout with the test and development dependencies installed, isolate the reference wheel from the runtime and rebuild only the normalized defaults and request fingerprints.
 
 ```bash
 set -e
