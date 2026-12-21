@@ -23,7 +23,9 @@ class ProvenanceBuild(build_py):
     def run(self):
         value = PROVENANCE(ROOT)
         super().run()
-        stamp(Path(self.build_lib) / "datalens_dev_mcp", value)
+        # Editable installs point at the checkout and skip the package copy.
+        if not self.editable_mode:
+            stamp(Path(self.build_lib) / "datalens_dev_mcp", value)
 
 
 class ProvenanceSdist(sdist):

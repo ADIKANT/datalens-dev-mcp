@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.4
+
+- Keep provider timeouts within the remaining operation budget when repeated clock readings round an absolute deadline up. Nested reads respect the time reserved for the response and shorter parent deadlines.
+- Skip writing a build stamp to a missing package copy during editable installs. Release wheels and source archives still carry their provenance.
+
 ## 1.11.3
 
 - Record how long a failed chart read waited in timing-only mode. Keep failed waits separate from successful response times, preserve retry information and omit query values and error bodies.

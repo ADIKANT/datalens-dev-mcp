@@ -3,6 +3,7 @@
 import io
 import json
 from contextlib import redirect_stderr
+from types import SimpleNamespace
 
 import pytest
 from private_files import assert_private
@@ -33,14 +34,32 @@ def test_timeout_belongs_only_to_synchronous_sql_calls(installation, monkeypatch
     assert limits["runAsyncRawSqlQuery"] <= 10 and limits["getAsyncSqlQueryStatus"] <= 10
     with pytest.raises(InputContractError):
         RequestBudget(181)
-    with operation_budget(15):
-        transport.call("runRawSqlQuery", {}, {})
-    assert limits["runRawSqlQuery"] <= 15
+    # Repeated clock ticks can round an absolute deadline up across a power of two.
+    with monkeypatch.context() as clock:
+        clock.setattr("datalens_dev_mcp.api.budget.time", SimpleNamespace(monotonic=lambda: 249.2345))
+        with operation_budget(15):
+            transport.call("runRawSqlQuery", {}, {})
+    assert 0 < limits["runRawSqlQuery"] <= 15
     saved = site.routes["runRawSqlQuery"]
     observed = []
     site.routes["runRawSqlQuery"] = lambda _: (observed.append(current_budget.get().seconds), saved)[1]
     assert execute(site, RAW)["ok"]
     assert observed == [240]
+
+
+def test_nested_read_keeps_response_reserve_and_elapsed_time(monkeypatch):
+    now = 249.2345
+    monkeypatch.setattr("datalens_dev_mcp.api.budget.time", SimpleNamespace(monotonic=lambda: now))
+    parent = RequestBudget(15.25, response_reserve_sec=0.25)
+    child = RequestBudget(30, parent=parent, readonly=True)
+    assert child.dispatch(readonly=True) == 15
+    now += 0.5
+    assert child.dispatch(readonly=True) == 14.5
+    parent.deadline = now
+    with pytest.raises(DataLensApiError) as expired:
+        child.dispatch(readonly=True)
+    assert expired.value.remote_code == "operation_budget_exhausted"
+    assert child.calls == parent.calls == 2
 
 
 @pytest.mark.parametrize("target", ["async", "sync"])
