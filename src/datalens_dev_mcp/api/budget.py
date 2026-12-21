@@ -35,7 +35,9 @@ class RequestBudget:
         self.sdk_targets: dict[tuple[str, str], Any] = parent.sdk_targets if parent else {}
 
     def check(self) -> float:
-        remaining = self.deadline - time.monotonic()
+        now = time.monotonic()
+        # An absolute deadline can round up. Honor both elapsed time and any shorter deadline.
+        remaining = min(self.deadline - now, self.seconds - self.response_reserve_sec - (now - self.started))
         code = "operation_cancelled" if self.cancelled.is_set() else (
             "read_budget_exhausted" if self.readonly else "operation_budget_exhausted")
         if self.cancelled.is_set() or self._expired or remaining <= 0:
