@@ -21,6 +21,13 @@ function displayChange(value, options, format = 'percent', unit = '') {
   if (!Number.isFinite(value)) return '—';
   const sign = value > 0 ? '+' : '';
   const size = Math.abs(value);
+  if (options.labels?.adaptive_percent && (format === 'percent' || unit === 'п. п.' ||
+      unit === 'pp')) {
+    const distance = Number(size.toPrecision(12));
+    const places = distance > 0 && distance < 0.1 ?
+      Math.min(15, Math.max(2, Math.ceil(-Math.log10(distance)))) : 1;
+    return sign + displayNumber(value, options, format, unit, places);
+  }
   if (!size || size >= 1) return sign + displayNumber(value, options, format, unit);
 
   // Два значащих разряда сохраняют малые изменения и направление у порога.

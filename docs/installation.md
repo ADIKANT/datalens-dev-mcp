@@ -43,6 +43,37 @@ On macOS and Linux the operation store uses OS file locks. Detail pruning retain
 
 For a release use [exact-source delivery](testing/stable-releases.md#exact-source-delivery). Revert using the retained matching wheel and plugin, reconnect the same server and verify identity and access again.
 
+## Installation with Codex
+
+Use this procedure when the user asks for a local installation or update. Work in the selected project. Inspect the existing registration, launcher, package environment and profile paths without printing credentials. Reuse a suitable checkout or clone the [repository](https://github.com/ADIKANT/datalens-dev-mcp) into the selected folder. Keep pending edits intact. Check Python, Git, the Codex CLI and any Cloud CLI profile you plan to use.
+
+1. Install the verified wheel as described above. Keep the executable in a stable environment outside the plugin cache. On upgrade, retain the prior wheel and plugin files together. Check the absolute executable path with `--version` and `stdio --help` from another directory.
+2. Inspect `codex plugin marketplace list` and `codex plugin --help`. Update the original marketplace entry if present. Stage the complete plugin listed above. Keep any working local launcher and environment. For a new installation, set the staged `mcpServers.datalens.command` to the absolute executable path if the host cannot find it, and keep `args` equal to `["stdio"]`. Avoid a second standalone MCP registration.
+3. For a new local [plugin marketplace](https://developers.openai.com/codex/plugins/build/), stage the plugin at `plugins/datalens-dev-mcp` under its root. Put the following file at `.agents/plugins/marketplace.json`. Relative paths start at the marketplace root. In a shared catalog keep all other entries.
+
+```json
+{
+  "name": "datalens-local",
+  "interface": {"displayName": "DataLens"},
+  "plugins": [{
+    "name": "datalens-dev-mcp",
+    "source": {"source": "local", "path": "./plugins/datalens-dev-mcp"},
+    "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+    "category": "Developer Tools"
+  }]
+}
+```
+
+For the new catalog, set `MARKETPLACE_ROOT` to its absolute path. Use the registered name for an existing catalog.
+
+```bash
+codex plugin marketplace add "$MARKETPLACE_ROOT"
+codex plugin add datalens-dev-mcp@datalens-local
+```
+
+4. Use the external [Cloud profile](access_en.md#cloud) with the supplied organization ID. With an authorized `yc` profile, set `DATALENS_ENABLE_TOKEN_REFRESH_ON_401=true` for that profile. The server obtains short-lived credentials. Leave interactive sign-in to the account holder. Keep the global CLI profile unchanged. For [Enterprise](access_en.md#enterprise) use the selected endpoint and one existing authentication method.
+5. Verify the launcher, the loaded skills and access as described above. If the open client still has an older version, report the local probe and that client separately. Reconnect just this MCP registration when available. Use only authorized reads to check access. Finish with the active version, authentication outcome and any remaining sign-in or restart step.
+
 ## Candidate build attribution
 
 Build from a clean feature commit with `python -m build`. The setuptools build

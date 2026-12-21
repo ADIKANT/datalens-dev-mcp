@@ -2,7 +2,13 @@
 
 [Русский](README.md) · **English** · [Documentation](docs/README_en.md)
 
-A local Codex plugin and Python stdio MCP server for DataLens Cloud and Enterprise. Inspect entries and data, prepare dashboards, save targeted edits and publish verified revisions with the active account's permissions. This is an independent project.
+Use DataLens Dev MCP with Codex to build a dashboard, trace how a measure is calculated or repair an existing report. Share a specification, Excel file or dashboard link and describe what to deliver and where to save it.
+
+The plugin combines a local Python stdio MCP server with skills for DataLens Cloud and Enterprise. It uses the active account's permissions. Install Codex separately. This is an independent project.
+
+## Install in Codex
+
+Open a local project and ask Codex to [install the plugin](docs/installation.md#installation-with-codex) from the [repository](https://github.com/ADIKANT/datalens-dev-mcp). For Cloud, supply an organization ID and identify the authorized `yc` profile. Ask Codex to verify access and preserve other plugin settings. You may need to sign in using the browser. Keep keys and tokens out of chat and Git. For Enterprise, use [your installation settings](docs/access_en.md#enterprise).
 
 ## Start here
 
@@ -19,6 +25,19 @@ python3 -m venv .venv
 3. Start in the exact dashboard subproject. Specify the object and outcome. For example, “Compare the saved and published values of this chart for one week. Keep both revisions unchanged.”
 
 [Installation and rollback](docs/installation.md) · [Configuration](docs/configuration_en.md) · [Tool reference](docs/tools_en.md) · [Example arguments](docs/datalens/api_examples.md)
+
+## Example tasks
+
+| Task | Inputs and checks |
+| --- | --- |
+| Migrate an Excel report | Supply the file, requirements, workbook and connection. Trace each business question to its tabs, filters, calculations and totals. |
+| Review an existing report | Share a link and request a read-only review. Trace one widget through its formula and fields to the source. Prepare a walkthrough of the changes for a demo. |
+| Check a share | Define the period and denominator. Compare the result to the ratio of sums with one group selected and again after reset. |
+| Create a JavaScript calendar | Specify the workload unit and a visual reference. Check the scale, tooltip and employee filter. |
+| Refine a tab in stages | Add value labels, then a switch for day, week, month, quarter and year. Keep manual sizes. Check linked charts after each change. |
+| Repair a report after a source migration | Identify new fields and affected entries. Check filters and manual edits. Publish the verified saved revision if requested. |
+
+Specify what the model may see. Tool results can enter the Codex context. For [request latency](docs/tools_en.md) without returning metric values, use `dl_chart_data(timing_only=true)`. When [moving a report between installations](skills/datalens-maintenance/references/portable-handoff.md), keep the scoped entries, bindings and tested commands in a private directory.
 
 ## Dashboard development
 

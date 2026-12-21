@@ -1,6 +1,6 @@
 // Календарная сетка в UTC сохраняет наблюдаемые нули и разрывы временного ряда.
 // Итоговые значения KPI приходят из источника и здесь не пересчитываются.
-module.exports = function prepareTime(data, date, recipe) {
+function prepareTime(data, date, recipe) {
   if (!data || typeof data !== 'object') return data;
   const kpi = recipe === 'kpi_sparkline';
   // Обычный датасет возвращает строки. Каждой паре даты и серии соответствует одно значение.
@@ -34,6 +34,10 @@ module.exports = function prepareTime(data, date, recipe) {
     if (categories.length * series.size > 100000) throw new Error('Too many series points');
     data = {
       state: data.state,
+      currentRanges: data.currentRanges,
+      comparisonRanges: data.comparisonRanges,
+      comparisonCategories: data.comparisonCategories,
+      grain: data.grain,
       categories,
       series: Array.from(series, ([name, items]) => {
         const spec = date.series?.[name] || {};
@@ -101,7 +105,7 @@ module.exports = function prepareTime(data, date, recipe) {
       series: items
     };
   }
-  const labels = kpi ? (data.points || []).map(point => point.date) : (data.categories || []);
+  const sourceDates = kpi ? (data.points || []).map(point => point.date) : (data.categories || []);
   const mode = date.mode || 'auto';
   if (!['auto', 'calendar', 'temporal', 'ordinal'].includes(mode)) {
     throw new Error('date.mode must be auto, calendar, temporal or ordinal');
@@ -114,14 +118,12 @@ module.exports = function prepareTime(data, date, recipe) {
     const selected = Editor.getParams?.()?.[date.step_parameter];
     granularity = (Array.isArray(selected) ? selected[0] : selected) || date.default_step ||
       'auto';
-    if (!['auto', 'day', 'week', 'month'].includes(granularity)) throw new Error(
-      'Invalid time step');
   }
   if (granularity && granularity !== 'auto' && !grains.includes(granularity)) {
     throw new Error('date.granularity must be auto, day, week, month, quarter or year');
   }
   if (mode === 'ordinal' && date.cumulative) throw new Error('Cumulative series needs dates');
-  if (mode === 'ordinal' || !labels.length) return {
+  if (mode === 'ordinal' || !sourceDates.length) return {
     ...data,
     time_mode: 'ordinal'
   };
@@ -136,7 +138,14 @@ module.exports = function prepareTime(data, date, recipe) {
     }
     return Date.parse(label);
   }
+  // Один момент может попадать в разные дни календаря проекта и UTC.
+  const auto = granularity === 'auto';
+  const regroup = auto || shared;
+  const localDay = date.time_zone && (regroup || mode !== 'temporal') ?
+    projectDay(date.time_zone) : null;
+  const labels = localDay ? sourceDates.map(localDay) : sourceDates;
   const timestamps = labels.map(timestampOf);
+  const chronological = localDay && regroup ? sourceDates.map(timestampOf) : timestamps;
   if (timestamps.some(value => !Number.isFinite(value))) {
     if (mode !== 'auto' || date.granularity || shared || date.cumulative) {
       throw new Error('calendar dates must be ISO dates or timestamps');
@@ -146,13 +155,12 @@ module.exports = function prepareTime(data, date, recipe) {
       time_mode: 'ordinal'
     };
   }
-  if (new Set(timestamps).size !== timestamps.length) {
+  if (new Set(chronological).size !== chronological.length) {
     throw new Error('calendar series requires one observation per timestamp');
   }
 
-  const indices = timestamps.map((_, i) => i).sort((a, b) => timestamps[a] - timestamps[b]);
+  const indices = timestamps.map((_, i) => i).sort((a, b) => chronological[a] - chronological[b]);
   const dayMs = 86400000;
-  const auto = granularity === 'auto';
   if (auto) {
     const first = timestamps[indices[0]];
     const last = timestamps[indices[indices.length - 1]];
@@ -161,14 +169,14 @@ module.exports = function prepareTime(data, date, recipe) {
   }
 
   // В автоматическом режиме границы недель идут по понедельникам, месяцев по первому дню.
-  const regroup = auto || shared;
-
   function bucketStart(time) {
     if (!regroup) return time;
     const d = new Date(time);
     d.setUTCHours(0, 0, 0, 0);
     if (granularity === 'week') d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
     if (granularity === 'month') d.setUTCDate(1);
+    if (granularity === 'quarter') d.setUTCMonth(3 * Math.floor(d.getUTCMonth() / 3), 1);
+    if (granularity === 'year') d.setUTCMonth(0, 1);
     return d.getTime();
   }
   const groups = new Map();
@@ -248,6 +256,9 @@ module.exports = function prepareTime(data, date, recipe) {
       return {
         ...source,
         date: dates[i],
+        ...(regroup && hits.length ? {
+          period: [...new Set([labels[hits[0]], labels[hits[hits.length - 1]]])].join(' — ')
+        } : {}),
         value: values[i],
         timestamp
       };
@@ -259,13 +270,16 @@ module.exports = function prepareTime(data, date, recipe) {
     };
   }
 
+  // Готовые подписи периода сохраняем. Для меток времени нужен календарь проекта.
+  const edge = value => localDay && /^\d{4}-\d{2}-\d{2}T/.test(value) ? localDay(value) : value;
   // Сдвигаем текущий и сопоставимый ряды вместе с их подписями.
   function ranges(source) {
     return grid.map(time => {
       const hits = groups.get(time) || [];
       if (!hits.length) return null;
-      const start = source[hits[0]];
-      const end = source[hits[hits.length - 1]];
+      const start = edge(String(source[hits[0]] ?? '').split(' — ')[0]);
+      const end = edge(String(source[hits[hits.length - 1]] ?? '').split(' — ').pop());
+      if (!start && !end) return null;
       return start === end ? start : [start, end].filter(Boolean).join(' — ');
     });
   }
@@ -300,9 +314,12 @@ module.exports = function prepareTime(data, date, recipe) {
     categories: dates,
     series
   };
-  if (regroup) result.currentRanges = ranges(labels);
+  if (regroup) {
+    result.currentRanges = ranges(labels);
+    if (data.comparisonCategories) result.comparisonRanges = ranges(data.comparisonCategories);
+  }
   for (const key of ['comparisonCategories', 'currentRanges', 'comparisonRanges']) {
     if (Array.isArray(data[key])) result[key] = ranges(data[key]);
   }
   return result;
-};
+}

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.0
+
+- Format counts, quantities, unit prices and rates according to their meaning. Preserve export values, small changes and percentage points. Keep non-additive metrics out of derived totals.
+- Show actual week and comparison dates. Support named project time zones and optional quarter and year steps. Keep series selection reversible and constant targets readable.
+- Add share bars and a stacked contribution column with a common source denominator. Fit category labels, retain small treemap values, label bubble axes and show links and numeric bars in Editor tables.
+- Review repeated layouts, selector scope, missing explanations and fixed metric titles. Check quoted JavaScript line breaks, literal SQL delimiters and selector bindings before delivery.
+- Allow chart request timing without returning the data. Separate publication inputs from historical reads. Include tested examples for a scoped report handoff.
+
 ## 1.9.4
 
 - Verify imported Wizard charts against the assigned ID, requested name and destination workbook. Check the chart content and annotation during readback and reconciliation without repeating the creation.

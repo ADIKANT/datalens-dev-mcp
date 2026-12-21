@@ -15,6 +15,9 @@ function publishChartData(data, config, recipe) {
   const compare = config.comparison.enabled !== false &&
     !['none', 'disabled'].includes(config.comparison.method);
   let rows = [];
+  // @include isoWeek
+  // Календарная метка не заменяет фактические границы неполной недели.
+  const interval = label => data.grain === 'week' ? weekBounds(label) : label;
 
   // Сопоставление интервалов выполняется при подготовке ряда, до форматирования чисел.
   if (recipe === 'period_series') {
@@ -25,10 +28,11 @@ function publishChartData(data, config, recipe) {
     for (const item of series) {
       (data.categories || []).forEach((label, i) => {
         const current = data.hasCurrentData === false ? null : item.values?.[i] ?? null;
-        const row = [label, item.name ?? measure, current];
+        const row = [data.currentRanges?.[i] || interval(label), item.name ?? measure, current];
         if (paired) {
           const prior = item.comparisonEnabled === false ? null : item.comparisonValues?.[i];
-          row.push(data.comparisonCategories?.[i] ?? null, prior ?? null);
+          const base = data.comparisonRanges?.[i] || interval(data.comparisonCategories?.[i]);
+          row.push(base ?? null, prior ?? null);
         }
         rows.push(row);
       });
@@ -40,13 +44,15 @@ function publishChartData(data, config, recipe) {
     const paired = compare && points.some(point => point?.previous != null);
     rows.push(paired ? [period, value, previous] : [period, value]);
     for (const point of points) {
-      const label = point?.date ?? point?.period ?? data.current_period ?? null;
+      const label = point?.period ?? interval(point?.date) ?? data.current_period ?? null;
       const row = [label, typeof point === 'number' ? point : point?.value ?? null];
       if (paired) row.push(point?.previous ?? null);
       rows.push(row);
     }
   } else if (recipe === 'heatmap') {
-    rows.push([measure, ...(data.column_labels || [])]);
+    const headers = (data.column_labels || []).map((item, i) =>
+      data.column_ranges?.[i] || interval(item));
+    rows.push([measure, ...headers]);
     (data.row_labels || []).forEach((label, i) => {
       rows.push([label, ...(data.values?.[i] || [])]);
     });
@@ -55,7 +61,8 @@ function publishChartData(data, config, recipe) {
     const weeks = data.weeks || [];
     const order = weeks.map((week, i) => i);
     order.sort((a, b) => Date.parse(weeks[a].date_from) - Date.parse(weeks[b].date_from));
-    rows.push([measure, ...order.map(i => weeks[i].label || weeks[i].key || weeks[i].date_from)]);
+    const caption = week => weekDates(week).join(' – ') || week.label || week.key;
+    rows.push([measure, ...order.map(i => caption(weeks[i]))]);
     for (const row of data.rows || []) {
       rows.push([row.label, ...order.map(i => row.values?.[i] ?? null)]);
     }
@@ -81,6 +88,7 @@ function publishChartData(data, config, recipe) {
       'label', 'series', 'value', 'target', 'previous', 'from', 'to', 'low', 'q1', 'median',
       'q3', 'high', 'x', 'y', 'size'
     ];
+    if (recipe === 'part_to_whole') columns.push('total');
     const keys = columns.filter(key => data.rows.some(row => Object.prototype.hasOwnProperty.call(
       row, key)));
     if (!keys.length) return;

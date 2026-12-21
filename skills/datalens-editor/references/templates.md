@@ -55,7 +55,8 @@ Use the exact spelling below. Each record in `rows` has the listed roles. Supply
 | `period_series` | `line-chart`, `multiline-chart`, `area-chart`, `vertical-bar-time-bucket`, `cumulative-line`, `combo-time-series` | `date`, `value`, optional `series` and aligned `previous`. For an actual and plan pair use a single `value` and `target` per date. Aligned arrays may declare series roles `actual` and `target`. |
 | `category_chart` | `horizontal-bar`, `bullet-actual-target`, `funnel`, `waterfall`, `pareto` | `label`, `value`. Bullet needs `target`. Add `previous` for growth and name the comparison. Funnel uses input order and the first stage as denominator. Waterfall takes a start followed by signed contributions and adds the final total. |
 | `category_chart` | `grouped-bar`, `stacked-100` | `label`, `series`, `value`. One row per pair. Percent stacks need nonnegative parts. |
-| `part_to_whole` | `pie`, `donut`, `treemap` | Unique `label`, nonnegative `value`. Use the full denominator and a consistent category palette. |
+| `part_to_whole` | `pie`, `donut`, `treemap` | Unique `label`, nonnegative additive `value`. Pass the full set. Tiles show amount and share where they fit. |
+| `part_to_whole` | `share-bars`, `share-column` | Give each disjoint `label` its `value` and the same independently computed `total`. Keep date and population filters on both. Apply category or Top N only to the numerator. The column shows the unselected remainder. |
 | `sankey` | `sankey` | `source`, `target` and positive `value`. Use a directed acyclic graph. |
 | `distribution` | `histogram`, `box-plot` | Contiguous equal-width `from`, `to`, `value` bins or `label`, `low`, `q1`, `median`, `q3`, `high` computed at source. |
 | `distribution` | `scatter`, `bubble` | `label`, `x`, `y`, optional `series`. Bubble also needs positive `size`. Supply `x_label`, `y_label` and `size_label` with actual units. |
@@ -111,7 +112,11 @@ Monday starts a new week. The two weekly series must read `[7, 2]` and `[11, 8]`
 
 ## Calendar and comparison
 
-For compatible daily trends use a single `time-step-selector` per scope and set `date.aggregation` on each named time series. The shared parameter defaults to `time_step`. Its values are `auto`, `day`, `week` and `month`. Auto uses days through 14 days, weeks through 60 days, then months. Set the same name and initial value everywhere. For a fixed business window keep the series at its verified grain. Source-compute ratios, averages, distinct counts and nonstandard calendars.
+For compatible daily trends use one `time-step-selector` per scope and set `date.aggregation` on each named time series. The shared parameter defaults to `time_step`. Its default options are `auto`, `day`, `week` and `month`. Append `quarter` and `year` to the explicit options when needed. Auto uses days through 14 days, weeks through 60 days, then months. Agree on the same name and initial value everywhere. Keep fixed windows at their verified grain. Compute ratios, averages, distinct counts and nonstandard calendars at the source.
+
+For calendar days choose the project's actual IANA `date.time_zone` on the KPI and its trend. Use the same `time_zone` with `date_input="project_calendar_date"` on the corresponding Dataset selectors. Bare dates stay unchanged. Instants need an explicit offset. Check midnight and daylight saving in the target runtime. If it lacks Intl date support, return local dates from the source. Keep `utc_calendar_date` for a UTC calendar and `iso_datetime` for instants. Verify both boundaries for current and comparison periods in the tooltip and export.
+
+Use [number formats and tested data shapes](metric-examples.md) for amounts, shares, native links and map results.
 
 For daily cards bind `calendar_window.parameter` to the shared as-of date or interval ending date. It defaults to `as_of`. Without a selection use the last available day. Retain the earlier comparison history when applying filters. The day card compares against the preceding day. WTD starts Monday. Month, quarter and year compare the same elapsed calendar portion in the previous period. A complete period compares to a complete period. The closed-week and closed-month cards exclude the current week and month. Missing current dates produce an incomplete state. Missing prior dates suppress the change. Use another verified source for fiscal periods or a different comparison rule.
 

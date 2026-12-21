@@ -18,6 +18,38 @@ def tree(source: str) -> Node:
     return Parser(LANGUAGE).parse(source.encode("utf-8")).root_node
 
 
+_QUOTED_STRINGS = Query(LANGUAGE, "(string) @literal")
+_STRING_ESCAPES = re.compile(rb"\\(?:\r\n|[\s\S])|[\r\n]")
+
+
+def syntax_error(root: Node, source: str) -> str | None:
+    """Check the parsed source without executing it or exposing its contents."""
+    def line_at(offset: int) -> int:
+        return 1 + len(re.findall(rb"\r\n?|\n", source.encode("utf-8")[:offset]))
+
+    if root.has_error:
+        node = root
+        while not (node.is_error or node.is_missing):
+            child = next((part for part in node.children if part.has_error), None)
+            if child is None:
+                break
+            node = child
+        return f"Invalid or unsupported JavaScript syntax on line {line_at(node.start_byte)}"
+    # The grammar can treat a newline before the closing quote as whitespace.
+    # Template strings are a different node. Consume escapes in pairs so two
+    # backslashes do not make the following newline a line continuation.
+    strings = QueryCursor(_QUOTED_STRINGS).captures(root).get("literal", ())
+    for literal in sorted(strings, key=lambda n: n.start_byte):
+        text = literal.text
+        if b"\n" not in text and b"\r" not in text:
+            continue
+        for token in _STRING_ESCAPES.finditer(text):
+            if token[0] in (b"\r", b"\n"):
+                line = line_at(literal.start_byte + token.start())
+                return f"Unescaped line break in a quoted string on line {line}. Use \\n or a template literal."
+    return None
+
+
 def _children(node: Node) -> list[Node]:
     return [child for child in node.named_children if child.type != "comment"]
 
@@ -76,6 +108,41 @@ def exported_parameters(source: Any) -> dict | None:
         return _literal(right)
     except (ValueError, TypeError, SyntaxError, RecursionError):
         return None
+
+
+_CALLS = Query(LANGUAGE, "(call_expression) @call")
+
+
+def parameter_reads(tabs) -> set[str] | None:
+    """Direct Editor reads only. Unknown or dynamic access cannot prove a missing binding."""
+    names = set()
+    for key in ("sources.js", "prepare.js", "controls.js"):
+        source = tabs.get(key)
+        if not isinstance(source, str) or "getParam" not in source:
+            continue
+        root = tree(source)
+        if root.has_error:
+            return None
+        for call in QueryCursor(_CALLS).captures(root).get("call", ()):
+            fn = call.child_by_field_name("function")
+            if not fn or fn.text not in {b"Editor.getParams", b"Editor.getParam"}:
+                continue
+            if fn.text == b"Editor.getParam":
+                args = _children(call.child_by_field_name("arguments"))
+                index = args[0] if args else None
+            else:
+                parent = call.parent
+                if parent.type == "member_expression":
+                    names.add(parent.child_by_field_name("property").text.decode())
+                    continue
+                index = parent.child_by_field_name("index") if parent.type == "subscript_expression" else None
+            if not index or index.type != "string":
+                return None
+            try:
+                names.add(_literal(index))
+            except (ValueError, SyntaxError, TypeError):
+                return None
+    return names
 
 
 _ADVICE = Query(
@@ -183,6 +250,41 @@ def _overflow_guards(root: Node):
                 break
 
 
+def _static_query(node: Node) -> str | None:
+    """Accept literal queries and the join form produced by sql_literal, never expressions."""
+    parent = node.parent
+    if not parent or parent.type == "binary_expression":
+        return None
+    if parent.type != "array" or parent.named_child_count == 1:
+        return _literal(node)
+    if parent.named_child(0) != node:
+        return None
+    member = parent.parent
+    call = member.parent if member and member.type == "member_expression" else None
+    if (call and call.type == "call_expression" and call.parent.type != "binary_expression"
+            and member.child_by_field_name("property").text == b"join"
+            and call.child_by_field_name("arguments").text in {b"('')", b'("")'}):
+        parts = _children(parent)
+        if all(part.type == "string" for part in parts):
+            return "".join(_literal(part) for part in parts)
+    return None
+
+
+def _sql_warnings(root: Node):
+    from datalens_dev_mcp.api.sql_analysis import literal_sql_issue
+
+    literals = QueryCursor(_QUOTED_STRINGS).captures(root).get("literal", ())
+    for node in sorted(literals, key=lambda token: token.start_byte):
+        if not re.match(rb"(?:\s|\\[nrt])*(?:with|select)\b", node.text[1:], re.IGNORECASE):
+            continue
+        try:
+            sql = _static_query(node)
+        except (SyntaxError, ValueError, TypeError, RecursionError):
+            continue
+        if sql and (issue := literal_sql_issue(sql)):
+            yield node.start_byte, *issue
+
+
 def source_advice(source: str, path: str) -> list[dict[str, str]]:
     result = []
     def add(code: str, row: int, message: str) -> None:
@@ -198,6 +300,11 @@ def source_advice(source: str, path: str) -> list[dict[str, str]]:
     lines = [m.start() for m in re.finditer(b"\n", source.encode())]
     comments = [(bisect_right(lines, n.end_byte), n.text.decode()) for n in nodes if n.type == "comment"]
     lowered = source.lower()
+    if path.endswith("/sources.js") and not root.has_error and "select" in lowered:
+        for offset, code, line in _sql_warnings(root):
+            details = ("Проверьте парные скобки." if code == "sql_delimiter_mismatch" else
+                       "У if больше трех аргументов. Для нескольких условий в ClickHouse проверьте multiIf.")
+            add(code, bisect_right(lines, offset), f"Строка {line} в тексте SQL. {details}")
     if ("rel" in lowered or "vector-effect" in lowered) and any(
         n.type == "call_expression" and (fn := n.child_by_field_name("function")) and fn.text == b"Editor.generateHtml"
         for n in nodes

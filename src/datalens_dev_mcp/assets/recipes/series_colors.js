@@ -4,11 +4,13 @@
 function seriesColors(plan, keys) {
   const dimension = plan.series_dimension;
   const known = (dimension ? plan.dimensions[dimension] : plan.measures) || {};
-  const palette = ['#117963', '#7554AB', '#3678AA', '#A85D26', '#B43B60', '#358685',
-    '#756615', '#5068B3', '#965884', '#27704C', '#BD593E', '#58677F'
+  // Зеленый и красный оставляем для оценки результата относительно цели.
+  const palette = ['#2866B2', '#7554AB', '#128197', '#DD922A', '#A64F99', '#46A4BE',
+    '#6666C2', '#5799DF', '#A482D3', '#235078', '#D174A9', '#58677F'
   ];
   const colors = new Map(Object.entries(known));
-  const used = new Set(Array.from(colors.values(), v => String(v).toUpperCase()));
+  const assigned = [...colors.values(), ...Object.values(plan.signals || {})];
+  const used = new Set(assigned.map(v => String(v).toUpperCase()));
   for (const key of Array.from(new Set(keys.map(String))).sort()) {
     if (colors.has(key)) continue;
     let slot = 0;

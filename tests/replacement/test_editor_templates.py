@@ -120,14 +120,23 @@ for (const item of JSON.parse(require('node:fs').readFileSync(0, 'utf8'))) {
   const code = tabs["prepare.js"] || tabs["controls.js"];
   new vm.Script(code).runInNewContext({Editor,module,require:()=>Dataset},{timeout:2000});
   const out = module.exports;
+  let state = item.state || {};
+  const Chart = {getState:()=>state, setState:next=>state={...state,...next}};
   const call = (handler,event) => vm.runInNewContext("("+handler.fn.toString()+")(event,...args)",
-    {Editor,event,args:JSON.parse(JSON.stringify(handler.args))},{timeout:2000});
+    {Editor,Chart,event,args:JSON.parse(JSON.stringify(handler.args))},{timeout:2000});
   const result = {raw};
   if (out.render) {
+    for (const id of item.clicks || []) {
+      if (!out.events?.click) throw new Error("No legend action");
+      call(out.events.click,{target:{getAttribute:key=>key==='data-id'?id:null}});
+    }
+    if (item.clicks) result.state = state;
     result.html = call(out.render,{width,height});
-    const id = focus || result.html.match(/data-id="([^"]+)"/)?.[1];
+    const id = focus || result.html.match(/data-id="(?!legend-)([^"]+)"/)?.[1];
     if (id && out.tooltip) {
-      result.tip = call(out.tooltip.renderer,{target:{getAttribute:key=>key==='data-id'?id:'cell'}});
+      const attrs = result.html.split('data-id="'+id+'"')[1]?.split('>')[0] || '';
+      const title = attrs.match(/title="([^"]*)"/)?.[1];
+      result.tip = call(out.tooltip.renderer,{target:{getAttribute:key=>key==='data-id'?id:title}});
     }
     result.model = out.render.args[0];
   } else result.native = out;
@@ -137,9 +146,9 @@ console.log(JSON.stringify(output));
 """
 
 
-def runtime(draft, *, params=None, records=None, focus=None, width=352, height=244):
+def runtime(draft, *, params=None, records=None, focus=None, width=352, height=244, clicks=None, state=None):
     job = {"tabs": draft["tabs"], "params": params or {}, "records": records or [],
-           "focus": focus, "width": width, "height": height}
+           "focus": focus, "width": width, "height": height, "clicks": clicks, "state": state}
     return json.loads(subprocess.check_output(
         ["node", "-e", _RUNTIME], input=json.dumps([job]), text=True, encoding="utf-8", timeout=12,
     ))[0]
@@ -158,6 +167,36 @@ def companion():
         "source": {"meta": {}, "params": {"region": [], "from_date": [], "to_date": []},
                    "sources_js": "module.exports = {};", "prepare_js": "module.exports = {rows: []};"},
     })["draft"]
+
+
+def test_table_keeps_native_links_numeric_bars_and_clean_export():
+    columns = [{"key": "item", "label": "Item", "link": {"field": "id", "template": "https://example.org/i/{value}"}},
+               {"key": "delta", "label": "Net", "kind": "delta", "data_bar": True},
+               {"key": "rate", "label": "Rate", "kind": "fraction", "data_bar": True}]
+    data = {"rows": [{"item": "A", "id": "5/a?#", "delta": -12, "rate": .87},
+                     {"item": "B", "id": None, "delta": 6, "rate": 0},
+                     {"item": "C", "id": "..", "delta": None, "rate": None}],
+            "total": {"item": "Total", "delta": -6, "rate": .83}}
+    args = {"object_name": "Items", "template": "detail-table", "columns": columns, "prepared_data": data}
+    draft = compile_recipe("editor_table", args)["draft"]
+    assert validate_drafts([draft])["ok"]
+    view = runtime(draft)
+    table = view["native"]
+    assert [h["type"] for h in table["head"]] == ["text", "bar", "bar"]
+    assert (table["head"][1]["min"], table["head"][1]["max"]) == (-12, 6)
+    assert table["head"][2]["max"] == 1
+    a, b, c = (r["cells"] for r in table["rows"])
+    assert a[0]["link"] == {"href": "https://example.org/i/5%2Fa%3F%23", "newWindow": True}
+    assert "link" not in b[0] and "link" not in c[0]
+    assert a[1]["value"] == -12 and a[1]["formattedValue"] == "−12,0"
+    assert a[2]["formattedValue"] == "87,0%" and b[2]["value"] == 0
+    assert c[1]["value"] is None and c[1]["type"] == "number"
+    assert table["footer"][0]["cells"][1]["type"] == "number"
+    assert view["raw"] == [["Item", "Net", "Rate"], ["A", -12, .87], ["B", 6, 0], ["C", None, None]]
+    for url in ("javascript:{value}", "https://{value}/", "https://u:p@example.org/{value}", "https://example.org/"):
+        columns[0]["link"]["template"] = url
+        with pytest.raises(ValueError, match="link"):
+            compile_recipe("editor_table", args)
 
 
 def test_all_packaged_templates_compile_validate_and_run(tmp_path):
@@ -410,6 +449,37 @@ def test_installed_guide_uses_public_template_names_and_compact_artifact(tmp_pat
         assert report["ok"], report["items"][0]["errors"]
 
 
+def test_installed_metric_examples_render_the_claimed_shares_links_and_days(tmp_path):
+    from datalens_dev_mcp.server import call_tool
+
+    guide = Path(__file__).parents[2] / "skills/datalens-editor/references/metric-examples.md"
+    body = guide.read_text(encoding="utf-8")
+    views = []
+    for i, sample in enumerate(body.split("```json\n")[1:]):
+        args = json.loads(sample.split("```")[0])
+        result = call_tool("dl_compile_recipe", dict(args, project_root=str(tmp_path),
+                                                    output_dir=str(tmp_path / str(i))))
+        assert not result["isError"], result["structuredContent"]
+        ref = result["structuredContent"]["draft_reference"]
+        assert not call_tool("dl_editor_validate", {"drafts": [ref]})["isError"]
+        views.append(runtime(json.loads(Path(ref["artifact_path"]).read_text(encoding="utf-8"))))
+    contribution, table = views
+    assert "25,0%" in contribution["html"] and "50,0%" in contribution["html"]
+    assert table["native"]["rows"][0]["cells"][0]["link"]["href"].endswith("/x%2Fy")
+    assert "link" not in table["native"]["rows"][1]["cells"][0]
+    assert table["raw"][1:] == [["Группа 1", -12], ["Группа 2", 6]]
+    adapter = body.split("```js\n")[1].split("```")[0]
+    program = adapter + """
+const check = require("node:assert/strict");
+check.deepEqual(monthValues('[[2,4],[0,"12"]]', 29).slice(0,4), [null,0,null,12]);
+check.equal(monthValues([[29],[7]], 29)[28], 7);
+for(const value of [[[29],[7]], [[1,1],[1,2]], [[1,2],[1]], [[1],[false]], [[0],[1]], {}]) {
+  check.throws(()=>monthValues(value, 28));
+}
+"""
+    subprocess.run(["node", "-e", program], check=True)
+
+
 def test_status_mapping_keeps_status_text_and_neutral_unknowns():
     sample = get_authoring_defaults(family="editor_table")["recipe_contract"]["templates"]["status-table"]
     sample["bindings"]["prepared_data"]["rows"].append({"region": "R", "state": "New", "total": 1})
@@ -453,7 +523,7 @@ def test_reusing_a_layout_never_reformats_the_packaged_renderer_or_reuses_the_da
     work = []
 
     def count(source, *args, **kwargs):
-        if source.startswith((renderer, packaged)):
+        if source.startswith((renderer, packaged)) or "function prepareTime(" in source:
             work.append(len(source))
         return actual(source, *args, **kwargs)
 

@@ -5,6 +5,8 @@ description: Use for DataLens collections, folder and workbook moves, entry lock
 
 # DataLens Maintenance
 
+For a transfer to another installation or agent, use [a scoped, runnable handoff](references/portable-handoff.md). Distinguish a first deployment from continuation on saved objects. Include the verified sources, ready commands, expected revisions and a minimal check for each changed behavior.
+
 Read [maintenance boundaries](references/boundaries.md) for backup completeness, dependency previews and supported administration. For standalone HTML reports load [HTML Pages](references/html-pages.md); a reference describes a contract, not proof that this installation exposes it.
 
 Work from the exact project/subproject. Inventory the requested scope completely when discovering a set or claiming a workbook-wide backup/cleanup; retain partial/unresolved results. Exact known backup targets need only their addressed readbacks. Exact known cleanup candidates need a fresh complete dependency preview and preserve checks, not an additional workbook inventory. A partial listing cannot prove absence; reuse sufficient current evidence. An administration inventory or exact Page metadata question needs only the corresponding addressed reads; it does not start a cleanup or visual cycle. Do not repeat completed cleanup merely to validate another change.

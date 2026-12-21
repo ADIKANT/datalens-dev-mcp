@@ -84,7 +84,7 @@ module.exports = function renderKpi(data, config) {
     rawValue: config.tooltip.raw_values ? diagnostic(current) : null,
     rawPrevious: config.tooltip.raw_values ? diagnostic(previous) : null,
     points: (data?.points || []).map(point => pointLabel(point?.value ?? point)),
-    label: (data?.calendar && data.previous_period) || config.comparison?.label || (en ?
+    label: data?.previous_period || config.comparison?.label || (en ?
       'Previous period' : 'Предыдущий период')
   };
 
@@ -316,7 +316,10 @@ module.exports = function renderKpi(data, config) {
             const index = Number(id.slice('sparkline-point-'.length));
             const point = prepared.points?.[index];
             if (point == null) return '';
-            const period = point.date || point.period || '';
+            // @include isoWeek
+            const period = prepared.grain === 'week' ?
+              shortRange(point.period || weekBounds(point.date)) : point.date || point
+              .period || '';
             body =
               `<strong>${escape(period)}</strong><div>${escape(model.points[index])}${unit}</div>`;
           } else {

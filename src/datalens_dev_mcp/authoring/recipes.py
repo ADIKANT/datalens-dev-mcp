@@ -28,11 +28,11 @@ from datalens_dev_mcp.authoring.template_bindings import (
 @lru_cache(maxsize=32)
 def _packaged_js(name: str) -> str:
     """Only registry-owned, complete JS statements. Never retain bindings or project source."""
-    from datalens_dev_mcp.assets.recipes import renderer_source
+    from datalens_dev_mcp.assets.recipes import expand_fragments, renderer_source
     from datalens_dev_mcp.editor.formatting import format_editor_source
 
-    if name == "raw_data.js":
-        source = files("datalens_dev_mcp.assets.recipes").joinpath(name).read_text(encoding="utf-8")
+    if name in {"raw_data.js", "temporal_prepare.js", "calendar_window.js", "project_day.js", "heatmap_prepare.js"}:
+        source = expand_fragments(files("datalens_dev_mcp.assets.recipes").joinpath(name).read_text(encoding="utf-8"))
     else:
         source = renderer_source(name)
     return format_editor_source(source)
@@ -82,6 +82,11 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
                        "value_mode": {"enum": ["last", "sum", "aggregate"]}},
     }
     schema["properties"].update(deepcopy(recipe.get("binding_properties", {})))
+    if recipe_id in {"kpi_sparkline", "period_series"}:
+        schema["properties"]["date"]["properties"] = {
+            "time_zone": {"type": "string", "minLength": 1, "pattern": "\\S",
+                          "description": "Optional IANA time zone for calendar days. Plain dates stay unchanged."}
+        }
     templates = editor_examples()[recipe_id] if recipe.get("renderer") else {}
     if templates:
         schema["properties"]["template"] = {
@@ -224,12 +229,23 @@ def compile_recipe(
     if "presentation" in layout:
         for section, options in layout["presentation"].items():
             for key, value in options.items():
-                if key not in (presentation or {}).get(section, {}):
+                if key not in defaults["overrides"].get(section, {}):
                     contract[section][key] = value
     if "searchable" in layout:
         contract["selector"]["searchable"] = layout["searchable"]
     contract = _bind_contract(contract, bindings, defaults["overrides"])
     metric = bindings.get("metric")
+    if (recipe_id == "category_chart" and bindings.get("view") in {"horizontal_bar", "bullet", "pareto"}
+            and isinstance(bindings.get("prepared_data"), Mapping)
+            and "height" not in defaults["overrides"].get("geometry", {})):
+        rows = bindings["prepared_data"].get("rows")
+        if isinstance(rows, list) and 0 < len(rows) <= 3:
+            contract["geometry"]["height"] = 5 if len(rows) < 3 else 6
+    if (recipe_id in {"category_chart", "part_to_whole"}
+            and bindings.get("view") in {"pareto", "stacked_100", "waterfall", "donut", "pie", "treemap",
+                                         "share_bars", "share_column"}
+            and not contract["table"]["totals_additive"]):
+        raise InputContractError("/bindings/metric: this view needs additive amounts, not rates or unit prices")
     if (recipe_id == "period_series" and isinstance(metric, Mapping) and metric.get("direction")
             and "direction" not in defaults["overrides"].get("comparison", {})):
         contract["comparison"]["direction"] = metric["direction"]
@@ -375,13 +391,13 @@ def compile_recipe(
             )
         from datalens_dev_mcp.editor.formatting import format_editor_payload
 
-        draft["tabs"] = _binding_tabs(str(variant), renderer_contract, bindings, recipe_id=recipe_id)
+        draft["tabs"], helpers = _binding_tabs(str(variant), renderer_contract, bindings, recipe_id=recipe_id)
         draft = format_editor_payload(draft, str(variant))
         # The renderer ends in a semicolon, the exporter in a function declaration.
         # Only the following complete statements contain per-chart data or JavaScript.
         main = "controls.js" if variant == "control_node" else "prepare.js"
         prefix = [renderer_text] if main == "controls.js" else [renderer_text, _packaged_js("raw_data.js")]
-        draft["tabs"][main] = "\n".join([*prefix, draft["tabs"][main]])
+        draft["tabs"][main] = "\n".join([*prefix, *helpers, draft["tabs"][main]])
         draft["name"] = contract["object_name"]["value"] or str(
             (bindings.get("parameter") or {}).get("name") or recipe_id
         )
@@ -428,9 +444,26 @@ def compile_recipe(
 
 
 _NON_ADDITIVE = frozenset({
-    "ratio", "share", "average", "avg", "count_distinct", "distinct", "unique", "uniq", "uniqexact",
+    "ratio", "share", "average", "avg", "count_distinct", "countd", "distinct", "unique", "uniq", "uniqexact",
     "percent", "median", "quantile", "percentile", "nonadditive",
 })
+
+
+def _can_total(metric: Mapping) -> bool:
+    aggregation = str(metric.get("aggregation") or metric.get("role") or "sum").lower()
+    return (aggregation not in _NON_ADDITIVE and metric.get("additive") is not False and metric.get("unit") != "%"
+            and not metric.get("value_scale") and metric.get("number_kind") != "unit_price")
+
+
+def _number_kind(metric: Mapping) -> str | None:
+    kind = metric.get("number_kind")
+    if kind is None and str(metric.get("aggregation", "")).lower() in (
+        "count", "count_distinct", "countd", "distinct", "unique", "uniq", "uniqexact"
+    ):
+        return "count"
+    if kind is not None and kind not in ("count", "volume", "unit_price"):
+        raise ValueError("metric/number_kind must be count, volume or unit_price")
+    return kind
 
 
 def _wizard_options(wizard: dict, bindings: Mapping, contract: Mapping) -> None:
@@ -442,7 +475,7 @@ def _wizard_options(wizard: dict, bindings: Mapping, contract: Mapping) -> None:
     for item in fields:
         if not isinstance(item, Mapping) or not item.get("field_guid"):
             continue
-        if item.get("additive") is False or str(item.get("aggregation", "")).lower() in _NON_ADDITIVE:
+        if not _can_total(item):
             additive = False
         scale = item.get("value_scale")
         if scale is None and item is bindings.get("comparison"):
@@ -451,9 +484,13 @@ def _wizard_options(wizard: dict, bindings: Mapping, contract: Mapping) -> None:
             if scale not in {"fraction", "percent"}:
                 raise ValueError("value_scale must identify fraction or percent")
             fmt = {"format": "percent"} if scale == "fraction" else {"postfix": "%"}
-            fmt["precision"] = item.get("precision", contract["labels"].get("percent_precision", 0))
+            fmt["precision"] = item.get("precision", contract["labels"].get("percent_precision", 1))
             wizard.setdefault("formats", {}).setdefault(item["field_guid"], fmt)
             additive = False
+        elif kind := _number_kind(item):
+            # Wizard has one fixed precision per field, including its tooltip.
+            digits = item.get("precision", 2 if kind == "unit_price" else 0)
+            wizard.setdefault("formats", {}).setdefault(item["field_guid"], {"precision": digits})
     if "table" in wizard:
         if "row_count" in bindings:
             wizard["row_count"] = bindings["row_count"]
@@ -669,6 +706,27 @@ def _bind_contract(contract: Mapping[str, Any], bindings: Mapping[str, Any],
             and re.fullmatch(r"млн\s*(?:₽|руб\.?|рублей|RUB|USD|EUR|\$|€)|(?:USD|EUR|RUB)\s+million",
                              str(result["labels"].get("unit")).strip(), re.IGNORECASE)):
         result["labels"]["precision"] = 1
+    labels = result["labels"]
+    configured = overrides.get("labels", {})
+    kind = _number_kind(metric)
+    scale = metric.get("value_scale")
+    if scale not in (None, "fraction", "percent"):
+        raise ValueError("metric/value_scale must be fraction or percent")
+    if kind and scale:
+        raise ValueError("Use either metric/number_kind or metric/value_scale")
+    if kind and "precision" not in configured and type(metric.get("precision")) is not int:
+        labels["precision"] = 0 if kind == "count" else 2
+        if kind == "volume":
+            labels["compact_volume"] = True
+    if scale or metric.get("unit") == "%":
+        labels["value_scale"] = scale or "percent"
+        labels["unit"] = "%"
+        result["tooltip"]["unit"] = "%"
+        if "percent_precision" not in configured:
+            labels["percent_precision"] = 1
+            labels["adaptive_percent"] = type(metric.get("precision")) is not int
+        if "small_percent" not in configured:
+            labels["small_percent"] = False
     if type(metric.get("precision")) is int:
         if "precision" not in overrides.get("labels", {}):
             result["labels"]["precision"] = max(0, min(10, metric["precision"]))
@@ -679,8 +737,7 @@ def _bind_contract(contract: Mapping[str, Any], bindings: Mapping[str, Any],
     group = bindings.get("group")
     if isinstance(group, Mapping) and group.get("label") and "first_column_label" not in overrides.get("table", {}):
         result["table"]["first_column_label"] = str(group["label"])
-    semantics = str(metric.get("aggregation") or metric.get("role") or "sum").lower()
-    result["table"]["totals_additive"] = semantics not in _NON_ADDITIVE and metric.get("additive") is not False
+    result["table"]["totals_additive"] = _can_total(metric)
     comparison = bindings.get("comparison") if isinstance(bindings.get("comparison"), Mapping) else {}
     if comparison:
         result["comparison"] = _deep_merge(result["comparison"], comparison)
@@ -724,7 +781,8 @@ def _binding_tabs(
     bindings: Mapping[str, Any],
     *,
     recipe_id: str | None = None,
-) -> dict[str, str]:
+) -> tuple[dict[str, str], list[str]]:
+    helpers: list[str] = []
     tabs = {
         "meta.json": json.dumps({"variant": variant}, sort_keys=True),
         "params.js": "module.exports = {};\n",
@@ -778,7 +836,7 @@ def _binding_tabs(
             + json.dumps(contract, ensure_ascii=False, sort_keys=True)
             + ");\n"
         )
-        return tabs
+        return tabs, helpers
     else:
         source = bindings.get("source")
         params = template_params(bindings) if recipe_id in {"kpi_sparkline", "period_series"} else {}
@@ -814,20 +872,19 @@ def _binding_tabs(
         if params:
             tabs["params.js"] = ("// Начальные значения параметров. Общий селектор меняет их на дашборде.\n"
                                  "module.exports = " + json.dumps(params, ensure_ascii=False, sort_keys=True) + ";\n")
-        assets = files("datalens_dev_mcp.assets.recipes")
+        date = dict(bindings["date"]) if isinstance(bindings.get("date"), Mapping) else {}
+        zone = date.get("time_zone")
+        if zone and recipe_id in {"period_series", "kpi_sparkline"}:
+            helpers.append(_packaged_js("project_day.js"))
         if recipe_id == "heatmap":
-            matrix = assets.joinpath("heatmap_prepare.js").read_text(encoding="utf-8")
-            prepared = ("(() => { const module = {exports: {}};\n" + matrix
-                        + "\nreturn module.exports(" + prepared + "); })()")
+            helpers.append(_packaged_js("heatmap_prepare.js"))
+            prepared = "prepareMatrix(" + prepared + ")"
         if recipe_id == "kpi_sparkline" and "calendar_window" in bindings:
-            window = "\n".join(assets.joinpath(file).read_text(encoding="utf-8")
-                               for file in ("iso_week.js", "calendar_window.js"))
-            prepared = ("(() => { const module = {exports: {}};\n" + window + "\nreturn module.exports(" + prepared
-                        + ", " + json.dumps(bindings["calendar_window"], sort_keys=True)
-                        + ", " + json.dumps(contract["locale"]) + "); })()")
+            helpers.append(_packaged_js("calendar_window.js"))
+            prepared = ("calendarWindow(" + prepared + ", " + json.dumps(bindings["calendar_window"], sort_keys=True)
+                        + ", " + json.dumps(contract["locale"]) + ", " + json.dumps(zone) + ")")
         if recipe_id == "period_series" or (recipe_id == "kpi_sparkline" and contract["kpi"]["sparkline"]):
-            temporal = files("datalens_dev_mcp.assets.recipes").joinpath("temporal_prepare.js").read_text(encoding="utf-8")
-            date = dict(bindings["date"]) if isinstance(bindings.get("date"), Mapping) else {}
+            helpers.append(_packaged_js("temporal_prepare.js"))
             if recipe_id == "period_series":
                 date["template"] = bindings.get("template")
                 date["series_label"] = contract["visible_title"]["text"]
@@ -836,18 +893,15 @@ def _binding_tabs(
                 date["locale"] = contract["locale"]
             if (bindings.get("comparison") or {}).get("alignment") == "ordinal":
                 date.setdefault("mode", "ordinal")
-            prepared = (
-                "(() => { const module = {exports: {}};\n" + temporal
-                + "\nreturn module.exports(" + prepared + ", " + json.dumps(date, sort_keys=True)
-                + ", " + json.dumps(recipe_id) + "); })()"
-            )
+            prepared = ("prepareTime(" + prepared + ", " + json.dumps(date, sort_keys=True)
+                        + ", " + json.dumps(recipe_id) + ")")
         if recipe_id == "selector_group":
             tabs["controls.js"] = (
                 "const data = " + prepared + ";\nmodule.exports = module.exports(data, "
                 + json.dumps(bindings["controls"], ensure_ascii=False, sort_keys=True) + ", "
                 + json.dumps(contract, ensure_ascii=False, sort_keys=True) + ");\n"
             )
-            return tabs
+            return tabs, helpers
         metric = bindings.get("metric")
         layout = {key: bindings[key] for key in ("view", "x_label", "y_label", "size_label") if key in bindings}
         if isinstance(metric, Mapping):
@@ -868,7 +922,7 @@ def _binding_tabs(
             tabs["config.js"] = "module.exports = " + json.dumps(options, sort_keys=True) + ";\n"
         else:
             tabs["controls.js"] = "module.exports = {controls: []};\n"
-    return tabs
+    return tabs, helpers
 
 
 def _validate_prepared_data(recipe_id: str, bindings: Mapping[str, Any],
@@ -887,8 +941,7 @@ def _validate_prepared_data(recipe_id: str, bindings: Mapping[str, Any],
         return
     if recipe_id == "weekly_totals_table":
         metric = bindings.get("metric") or {}
-        semantics = str(metric.get("aggregation") or metric.get("role") or "sum").lower()
-        if (semantics in _NON_ADDITIVE or metric.get("additive") is False) and (
+        if not _can_total(metric) and (
             "total_values" not in prepared or "grand_total" not in prepared or any(
                 "total" not in row for row in prepared.get("rows", [])
             )

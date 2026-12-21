@@ -41,6 +41,8 @@ Read the installed `tools/list` for each tool's input schema and required fields
 
 ## Read examples
 
+Use `dl_chart_data` with `timing_only=true` to measure latency without returning metric values. This still queries the source and validates the response. Successful results include `elapsed_ms`, chart ID and the requested revision or branch. They omit rows, parameters, value statistics and result files. Elapsed time includes API transport. SQL execution time, metric correctness and browser rendering need separate evidence. The `max_rows` limit affects displayed rows only.
+
 - Check `dl_capabilities(method="getChartData",refresh=true)` and `dl_method_schema(method="getChartData",detail=true,section="response")`. Inspecting another edition's catalog leaves the active installation unchanged.
 - Choose saved or published `branch` or a particular `revision_id` on supported methods. Use selected GUIDs for dataset columns and sorting. Pass the chart's own parameters for chart pagination. Verify saved and published values independently.
 - History returns provider-ordered pages. Use `rev_ids` to filter and follow the opaque `page_token`. Missing results on one page cannot prove non-application.

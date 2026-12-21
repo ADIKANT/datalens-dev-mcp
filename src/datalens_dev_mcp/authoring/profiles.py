@@ -83,8 +83,10 @@ def get_authoring_defaults(
             unsupported = set(keys).intersection(values.get(section, {}))
             if family == "kpi_sparkline" and section == "labels":
                 unsupported -= {"percent_precision", "small_percent", "compact_millions"}
-            if (recipe.get("row_shapes") or family == "heatmap") and section == "labels" and recipe["technology"] == "advanced_chart":
-                unsupported.discard("compact_millions")
+            if recipe.get("technology") == "advanced_chart" and section == "labels":
+                unsupported -= {"percent_precision", "small_percent"}
+                if recipe.get("row_shapes") or family == "heatmap":
+                    unsupported.discard("compact_millions")
             if unsupported:
                 raise ValueError(f"presentation/{section}/{min(unsupported)}: supported by period_series; "
                                  "preserve other chart technologies and use their explicit custom path")
@@ -205,7 +207,9 @@ def _validate_presentation(value: Mapping[str, Any]) -> None:
         "visible_title": {"owner", "visible", "text"},
         "hint": {"owner", "enabled", "text", "content"},
         "axes_gridlines": {"x_grid", "y_grid", "zero_baseline", "range", "ticks", "reason", "x_labels", "y_labels"},
-        "labels": {"visible", "precision", "unit", "sign", "abbreviation", "collision", "position", "percent_precision", "small_percent", "stack_totals", "compact_millions"},
+        "labels": {"visible", "precision", "unit", "sign", "abbreviation", "collision", "position",
+                   "percent_precision", "small_percent", "stack_totals", "compact_millions",
+                   "compact_volume", "adaptive_percent", "value_scale"},
         "dashboard": {"hide_dash_title"},
     }
     registry = _registry()
@@ -233,10 +237,13 @@ def _validate_presentation(value: Mapping[str, Any]) -> None:
         if field in value.get(key, {}) and type(value[key][field]) is not bool:
             raise ValueError(f"presentation/{key}/{field}: expected a boolean")
     for key, field in (("axes_gridlines", "x_labels"), ("axes_gridlines", "y_labels"),
+                       ("labels", "compact_volume"), ("labels", "adaptive_percent"),
                        ("labels", "small_percent"), ("labels", "stack_totals"), ("labels", "compact_millions")):
         if field in value.get(key, {}) and type(value[key][field]) is not bool:
             raise ValueError(f"presentation/{key}/{field}: expected a boolean")
     precision = value.get("labels", {}).get("percent_precision")
+    if value.get("labels", {}).get("value_scale") not in (None, "fraction", "percent"):
+        raise ValueError("presentation/labels/value_scale: expected fraction or percent")
     if precision is not None and (type(precision) is not int or not 0 <= precision <= 6):
         raise ValueError("presentation/labels/percent_precision: expected integer from 0 to 6")
     if value.get("selector", {}).get("title_placement", "left") not in ("left", "top"):

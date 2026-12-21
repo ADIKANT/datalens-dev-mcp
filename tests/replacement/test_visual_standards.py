@@ -205,7 +205,7 @@ module.exports = Editor.generateHtml(mark);"""
 def test_self_contained_javascript_assets_stay_readable_and_stable():
     from importlib.resources import files
 
-    from datalens_dev_mcp.assets.recipes import renderer_source
+    from datalens_dev_mcp.assets.recipes import expand_fragments, renderer_source
     from datalens_dev_mcp.editor.analysis import source_advice
     from datalens_dev_mcp.editor.formatting import format_editor_source
 
@@ -215,7 +215,7 @@ def test_self_contained_javascript_assets_stay_readable_and_stable():
             continue
         raw = asset.read_text(encoding="utf-8")
         assert raw == format_editor_source(raw), asset.name
-        bundled = renderer_source(asset.name) if asset.name.endswith("_renderer.js") else raw
+        bundled = renderer_source(asset.name) if asset.name.endswith("_renderer.js") else expand_fragments(raw)
         assert "@include" not in bundled and any("а" <= c <= "я" for c in bundled)
         encoded = format_editor_source(bundled)
         assert format_editor_source(encoded) == encoded

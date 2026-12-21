@@ -27,6 +27,9 @@ module.exports = function distribution(data, config, layout) {
   model.view = view;
   model.xLabel = layout.x_label || 'X';
   model.yLabel = layout.y_label || 'Y';
+  model.sizeLabel = layout.size_label || (en ? 'Size' : 'Размер');
+  // Координаты измеряются в разных единицах. Не применяем к ним формат одной меры.
+  const coordinate = value => String(value).replace('.', en ? '.' : ',');
   const bins = view === 'histogram';
   const boxes = view === 'box_plot';
   if (bins) rows.sort((a, b) => a.from - b.from);
@@ -66,13 +69,12 @@ module.exports = function distribution(data, config, layout) {
     row.tone = row.series != null ? color(row.series) : main;
     row.title = [row.label, row.series].filter(Boolean).join(', ');
     row.tip = [
-      [model.xLabel, String(row.x)],
-      [model.yLabel, String(row.y)]
+      [model.xLabel, coordinate(row.x)],
+      [model.yLabel, coordinate(row.y)]
     ];
-    if (view === 'bubble') row.tip.push([layout.size_label || (en ? 'Size' : 'Размер'), String(row
-      .size)]);
+    if (view === 'bubble') row.tip.push([model.sizeLabel, coordinate(row.size)]);
   }
-  model.legend = Array.from(names, label => ({
+  model.legend = names.size < 2 ? [] : Array.from(names, label => ({
     label,
     color: color(label)
   }));
@@ -178,7 +180,13 @@ module.exports = function distribution(data, config, layout) {
             return `<circle ${key(row)} cx="${px(row.x)}" cy="${py(row.y)}" r="${r}" ` +
               `stroke="${back}" fill="${row.tone}" fill-opacity="0.8"/>`;
           });
-          body = `<div style="${style}">${esc(model.yLabel)}</div>` +
+          const area = view === 'bubble' ? (en ? 'Bubble area' : 'Площадь круга') +
+            ' (' + esc(model.sizeLabel) + ')' : '';
+          const caption = 'display:flex;justify-content:space-between;gap:4px 12px;' +
+            'flex-wrap:wrap;align-items:baseline';
+          body =
+            `<div style="${caption}"><span style="${style}">${esc(model.yLabel)}</span>` +
+            `<span style="color:${sub}">${area}</span></div>` +
             `<svg width="${w}" height="${h}">` +
             `<path d="M${left},6V${bottom}H${right}" fill="none" ${line}/>` +
             ticks + marks.join('') + '</svg>' +

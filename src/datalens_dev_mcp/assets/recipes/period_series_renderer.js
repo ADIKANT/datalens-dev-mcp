@@ -23,7 +23,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
     const explicit = item.color || assigned?.[identity(item)];
     if (explicit) return explicit;
     if (item.role === 'target') return '#983777';
-    if (item.role === 'actual') return '#117963';
+    if (item.role === 'actual') return '#3268AC';
     return color(identity(item));
   }
   const visible = incoming.map(item => {
@@ -38,7 +38,8 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
       ...item,
       unit,
       labelUnit: item.labelUnit ?? (item.unit == null ? '' : item.unit),
-      format: item.format || prepared.primaryFormat ||
+      format: item.format || prepared.primaryFormat || (unit === '%' && presentation.labels
+          .value_scale) ||
         (unit === '%' ? 'percent' : Number.isInteger(digits) ? 'decimal' + digits :
           'integer'),
       color: seriesColor(item),
@@ -52,15 +53,53 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
   const chartData = {
     ...prepared,
     series: visible,
+    legendKey: presentation.legend.mode !== 'hidden' && visible.length > 1 ?
+      JSON.stringify(visible.map(item => [identity(item), item.name, item.unit, item.role,
+        item.type
+      ])) : null,
     title: presentation.visible_title.text || prepared.title || '',
     subtitle: presentation.hint.enabled ? (presentation.hint.text || prepared.subtitle || '') :
       '',
     kind: 'combo'
   };
   return {
+    ...(chartData.legendKey ? {
+      events: {
+        click: Editor.wrapFn({
+          args: [chartData.legendKey, visible.length],
+          fn: function(event, key, count) {
+            const id = event.target?.getAttribute?.('data-id') || '';
+            const match = /^legend-(\d+)$/.exec(id);
+            if (!match || Number(match[1]) >= count || typeof Chart === 'undefined' ||
+              !Chart.getState || !Chart.setState) return;
+            const index = Number(match[1]);
+            const state = Chart.getState() || {};
+            const active = state.seriesFocus;
+            Chart.setState({
+              ...state,
+              seriesFocus: active?.key === key && active.index === index ? null : {
+                key,
+                index
+              }
+            });
+          }
+        })
+      }
+    } : {}),
     render: Editor.wrapFn({
       args: [chartData, presentation],
       fn: function(options, data, presentation) {
+        // @include legendFocus
+        const focus = legendFocus(data);
+        const available = data.series;
+        if (focus >= 0) data = {
+          ...data,
+          series: [{
+            ...available[focus],
+            axis: 'left'
+          }],
+          primaryFormat: available[focus].format
+        };
         const viewportWidth = Math.max(80, Number(options?.width) || 900);
         const viewportHeight = Math.max(90, Number(options?.height) || 420);
         const compactMode = viewportWidth < 720;
@@ -170,7 +209,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           const categories = data.categories || [];
           const series = data.series;
           const showLegend = presentation.legend.mode !== 'hidden' &&
-            (series.length > 1 || series.some(item => item.comparisonEnabled && item
+            (available.length > 1 || available.some(item => item.comparisonEnabled && item
               .comparisonLegendName));
           const availableWidth = Math.max(60, viewportWidth - 24);
           // Для смешанного ряда резервируем место для суммы каждого столбца.
@@ -186,8 +225,14 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             100 : 0);
           let legendRows = 1;
           let legendRowWidth = 0;
-          const names = series.flatMap(item => {
-            const labels = [item.name];
+          // Одно значение общей цели достаточно показать в легенде.
+          const fixed = item => item.role === 'target' && item.values.length > 1 &&
+            item.values.every(value => value === item.values[0] && Number.isFinite(value));
+          const keyLabel = item => fixed(item) ?
+            item.name + ' ' + numberText(item.values[0], item.format, item.unit) : item
+            .name;
+          const names = available.flatMap(item => {
+            const labels = [keyLabel(item)];
             if (item.comparisonEnabled && item.comparisonLegendName) {
               labels.push(item.comparisonLegendName);
             }
@@ -599,6 +644,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                   (point.value - before) * (point.value - after) < 0) return;
               }
               if (presentation.labels.visible && item.showPointLabels !== false &&
+                !(showLegend && fixed(item) && focus < 0) &&
                 priority) {
                 const pointText = markText(point.value, item);
                 lineLabels[point.index].push({
@@ -889,21 +935,35 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           }).join('')}
         `;
           // В легенде показываем только названия фактически доступных рядов.
-          function legendKey(name, color, dashed = false, bar = false) {
+          function legendKey(name, color, index, dashed = false, bar = false) {
             const line = dashed ? 'border-top:2px dashed' : 'border-top:3px solid';
             const swatch = bar ? 'height:10px;border-radius:2px;background:' : line;
             const style = 'display:flex;align-items:center;gap:7px;max-width:100%;' +
               'font-size:12px;line-height:18px;color:' + theme.textSecondary;
-            return `<div style="${style}">` +
-              `<span style="flex:0 0 14px;${swatch} ${esc(themedColor(color))}"></span>` +
-              `<span style="overflow-wrap:anywhere">${esc(name)}</span></div>`;
+            const action = data.legendKey && typeof Chart !== 'undefined' &&
+              Chart.getState && Chart.setState;
+            const key = action ? ' data-id="legend-' + index + '"' : '';
+            const selected = focus === index;
+            const en = presentation.locale === 'en';
+            const hint = selected ? (en ? 'Show all series' : 'Показать все ряды') :
+              (en ? 'Show only this series' : 'Показать только этот ряд');
+            const emphasis = selected ? ';font-weight:700' :
+              focus >= 0 ? ';opacity:0.65' : '';
+            const attrs = action ? ' title="' + hint + '"' : '';
+            return '<div' + key + attrs + ' style="' + style + emphasis +
+              (action ? ';cursor:pointer' : '') + '">' +
+              '<span' + key + ' style="flex:0 0 14px;' + swatch + ' ' +
+              esc(themedColor(color)) + '"></span>' +
+              '<span' + key + ' style="overflow-wrap:anywhere">' + esc(name) +
+              '</span></div>';
           }
-          const legend = series.map(item => {
-            const primary = legendKey(item.name, item.color, item.role === 'target',
+          const legend = available.map((item, index) => {
+            const primary = legendKey(keyLabel(item), item.color, index, item.role ===
+              'target',
               item.type === 'bar');
             const comparison = item.comparisonEnabled && item.comparisonLegendName ?
               legendKey(item.comparisonLegendName, item.comparisonColor || item.color,
-                true) : '';
+                index, true) : '';
             return primary + comparison;
           }).join('');
           const hoverZones = categories.map((_category, index) => {
@@ -961,6 +1021,12 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
       renderer: Editor.wrapFn({
         args: [chartData, presentation],
         fn: function(event, data, presentation) {
+          // @include legendFocus
+          const focus = legendFocus(data);
+          if (focus >= 0) data = {
+            ...data,
+            series: [data.series[focus]]
+          };
           const id = event.target?.getAttribute('data-id') || '';
           const en = presentation.locale === 'en';
           const tooltip = presentation.tooltip;
@@ -1044,7 +1110,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               const points = ['fraction', 'percent'].includes(item.format) || item.unit ===
                 '%';
               const value = item.format === 'fraction' ? 100 * delta : delta;
-              const unit = points ? (en ? 'pp' : 'п.п.') : item.unit;
+              const unit = points ? (en ? 'pp' : 'п. п.') : item.unit;
               const format = points ? 'decimal1' : item.format;
               const amount = displayChange(value, presentation, format, unit);
               values.push(amount.replace(/^-/, '−'));
@@ -1099,13 +1165,18 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           let body = '';
           if (id === 'chart-hint') {
             body = escapeHtml(data.subtitle);
+          } else if (/^legend-\d+$/.test(id)) {
+            const active = Number(id.slice(7)) === focus;
+            body = active ? (en ? 'Show all series' : 'Показать все ряды') :
+              (en ? 'Show only this series' : 'Показать только этот ряд');
           } else if (/^combo-bucket-\d+$/.test(id)) {
             const index = Number(id.slice('combo-bucket-'.length));
             if (index >= data.categories.length) return null;
-            const current = data.currentRanges?.[index] || data.categories[index];
-            const previous = data.comparisonRanges?.[index] || data.comparisonCategories?.[
-              index
-            ];
+            // Явные границы неполной недели имеют приоритет над календарными.
+            const bucket = label => data.grain === 'week' ? weekBounds(label) : label;
+            const current = data.currentRanges?.[index] || bucket(data.categories[index]);
+            const previous = data.comparisonRanges?.[index] ||
+              bucket(data.comparisonCategories?.[index]);
             const compare = options.dates && data.series.some(item => item
               .comparisonEnabled);
             body = range(current) + (compare && previous ? ' / ' + range(previous) : '') +

@@ -60,10 +60,18 @@ module.exports = function categoryChart(data, config, layout) {
     }
     if (value != null && target != null) {
       const gap = delta(value - target);
-      row.tip.push([en ? 'Target' : 'План', amount(target)], [en ? 'Vs target' : 'К плану', gap
-        .text, gap.ink
+      let goal = amount(target);
+      if (config.labels.value_scale) {
+        const [now, plan] = comparisonValues(value, target, config, config.labels.value_scale);
+        row.mark = now;
+        row.tip[0][1] = now;
+        goal = plan;
+      }
+      row.tip.push([en ? 'Target' : 'План', goal], [en ? 'Vs target' : 'К плану',
+        gap.text, gap.ink
       ]);
       row.gap = gap;
+      if (gap.signal && !config.color_plan?.measures?.[layout.measure]) row.outcome = gap.ink;
     }
     if (value != null && previous != null) {
       row.tip.push([config.comparison.label || (en ? 'Previous' : 'Предыдущий период'), amount(
@@ -111,9 +119,11 @@ module.exports = function categoryChart(data, config, layout) {
     color: color(label)
   }));
   if (rows.some(row => row.target != null)) {
+    const common = rows.every(row => row.target === rows[0].target);
     model.legend.push({
-      label: en ? 'Target' : 'План',
-      color: '#983777'
+      label: (en ? 'Target' : 'План') + (common ? ' ' + amount(rows[0].target) : ''),
+      color: '#983777',
+      marker: true
     });
   }
   model.lo = lo;
@@ -194,12 +204,21 @@ module.exports = function categoryChart(data, config, layout) {
               `</div><div style="${style}">${pieces.join('')}</div></div>`;
           }).join('');
         } else {
-          // Полоса и маркер плана используют одну шкалу. Число вынесено за область пересечения.
+          // @include barColumns
+          const pareto = view === 'pareto';
+          const captions = rows.map(row => view === 'grouped_bar' ? row.series : row.label);
+          const values = rows.flatMap(row => [row.mark, row.gap?.text || '']);
+          if (view === 'waterfall') {
+            values.push(model.total);
+            captions.push(en ? 'Total' : 'Итого');
+          }
+          const columns = barColumns(captions, pareto ? rows.map(row => row.share) :
+            values);
+          // Полоса и маркер плана используют одну шкалу. Долю всегда сравниваем справа.
           function bar(row, caption, extra = false) {
             const start = pos(Math.min(row.start, row.end));
             const length = Math.abs(pos(row.start) - pos(row.end));
-            const tone = view === 'grouped_bar' ? row.tone :
-              view === 'waterfall' && row.value < 0 ? '#BB4058' : main;
+            const tone = view === 'grouped_bar' ? row.tone : row.outcome || main;
             const fill = 'position:absolute;inset-block:0;border-radius:3px;background:' +
               tone +
               ';width:' + length + '%;left:' + start + '%';
@@ -208,20 +227,26 @@ module.exports = function categoryChart(data, config, layout) {
               'position:absolute;top:-3px;height:26px;border-left:3px solid #983777;' +
               'left:calc(' + pos(row.target) + '% - 1px)';
             const reference = row.target != null ? `<span style="${rule}"></span>` : '';
-            const portion = row.share ?
-              `<span style="${metric};pointer-events:none">${esc(row.share)}</span>` : '';
             const signed = row.gap && visible ?
               `<div style="font-size:11px;color:${row.gap.ink}">${esc(row.gap.text)}</div>` :
               '';
-            const style = space + 'grid-template-columns:27% minmax(55px,1fr) auto' +
-              (portion ? ' 54px' : '') + ';min-height:' + size + 'px';
+            const style = space + 'grid-template-columns:' + columns.grid +
+              ';min-height:' + Math.max(row.gap ? 36 : 26, size) + 'px';
+            const fits = columns.track * length / 100 >= row.mark.length * 8 + 18;
+            const align = 'display:flex;align-items:center;justify-content:flex-end;';
+            const inside = align + 'position:absolute;inset-block:0;left:0;right:' +
+              (fits ? 100 - length : 0) + '%;padding:0 4px';
+            const plate = 'background:' + back + ';padding:0 3px;border-radius:3px';
+            const tag = pareto && visible ?
+              `<span style="${inside}"><b style="${plate}">${esc(row.mark)}</b></span>` :
+              '';
+            const end = pareto ? row.share : row.mark;
             return `<div ${extra?'':key(row)} style="${style}">` +
               `<span style="${title}">${esc(caption)}</span>` +
               `<div style="${track};pointer-events:none"><div style="${fill}"></div>` +
-              `${reference}</div>` +
+              `${reference}${tag}</div>` +
               `<div style="${metric};min-width:48px;pointer-events:none">` +
-              `${visible?esc(row.mark):''}` +
-              signed + '</div>' + portion + '</div>';
+              `${visible?esc(end):''}` + signed + '</div></div>';
           }
           html = groups.map(group => {
             const grouped = view === 'grouped_bar';

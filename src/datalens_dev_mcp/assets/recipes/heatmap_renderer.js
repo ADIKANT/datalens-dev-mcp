@@ -5,6 +5,7 @@ module.exports = function renderHeatmap(data, presentation) {
       args: [data, presentation],
       fn: function(options, data, presentation) {
         // @include displayNumber
+        // @include isoWeek
         // Названия категорий могут содержать символы разметки.
         const esc = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g,
             '&lt;')
@@ -36,7 +37,9 @@ module.exports = function renderHeatmap(data, presentation) {
         const labels = hourly ?
           Array.from({
             length: 24
-          }, (_, hour) => String(hour).padStart(2, '0') + ':00') : columns;
+          }, (_, hour) => String(hour).padStart(2, '0') + ':00') :
+          columns.map((label, index) => data.grain === 'week' ?
+            shortRange(data.column_ranges?.[index] || weekBounds(label)) : label);
         if (!labels.length) return status('no_data');
         if (rows.length * labels.length > 10000) return status('invalid');
         const indices = labels.map((_, i) => hourly ? hours.indexOf(i) : i);
@@ -48,7 +51,8 @@ module.exports = function renderHeatmap(data, presentation) {
         }
         const precision = Number.isInteger(presentation.labels.precision) ?
           presentation.labels.precision : 0;
-        const format = data.format || (presentation.labels.unit === '%' ? 'percent' :
+        const format = data.format || presentation.labels.value_scale || (presentation
+          .labels.unit === '%' ? 'percent' :
           'decimal' + precision);
         const missing = settings.missing_label || (en ? 'No observations' :
           'Нет наблюдений');
@@ -56,22 +60,18 @@ module.exports = function renderHeatmap(data, presentation) {
         const text = value => value === null ? missing : displayNumber(value, presentation,
           format);
         const observed = values.flat().map(number).filter(value => value !== null);
-        const max = Math.max(0, ...observed.map(Math.abs)) || 1;
+        const peak = Math.max(0, ...observed.map(Math.abs));
+        const signed = observed.some(value => value < 0);
+        const ceiling = format === 'fraction' ? 1 : format === 'percent' ? 100 : 0;
+        const max = !signed && peak <= ceiling ? ceiling : peak;
         const unit = ['from_field', 'count', '%'].includes(presentation.labels.unit) ?
           '' : presentation.labels.unit;
         const measure = presentation.visible_title?.text || (en ? 'Value' : 'Значение');
         // Для отрицательных значений интенсивность отражает модуль, а знак остается в ячейке.
-        const note = Math.min(...observed) < 0 ?
+        const note = signed ?
           (en ? 'Color intensity shows magnitude' :
             'Насыщенность цвета показывает модуль') :
           (en ? 'Stronger color means higher' : 'Чем насыщеннее цвет, тем выше значение');
-        const bounds = [...new Set([Math.min(...observed), Math.max(...observed)])];
-        const range = bounds.map(text).join('–') + (unit ? ' ' + unit : '');
-        const caption = observed.length ? measure + ', ' + range : missing;
-        const scale =
-          '<div style="font-size:12px;padding:5px 12px 7px;overflow-wrap:anywhere">' +
-          '<strong>' + esc(caption) + '</strong>' +
-          (observed.length && bounds.length > 1 ? '. ' + esc(note) : '') + '</div>';
         const size = 11;
         const characters = Math.max(1, ...labels.map(x => String(x).length),
           ...observed.map(x => text(x).length));
@@ -84,6 +84,23 @@ module.exports = function renderHeatmap(data, presentation) {
         const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : '#4E79A7';
         const channels = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
         const rgb = channels.join(',');
+        // У шкалы и ячеек одна функция насыщенности. Знак остается в числовой подписи.
+        const fill = value => 'rgba(' + rgb + ',' +
+          (0.12 + 0.58 * Math.sqrt(Math.abs(value) / (max || 1))) + ')';
+        const range = text(0) + '–' + text(max) + (unit ? ' ' + unit : '');
+        const title = observed.length ? measure + ', ' + range + '. ' + note : missing;
+        const gradient = [0, 0.0625, 0.25, 0.5625, 1].map(n =>
+          fill(max * n) + ' ' + n * 100 + '%').join(',');
+        const bar = 'display:inline-block;width:92px;height:9px;border-radius:2px;' +
+          'background:linear-gradient(to right,' + gradient + ')';
+        const key = observed.length && max ?
+          '<span style="display:inline-flex;align-items:center;gap:6px">' +
+          esc(text(0)) + '<span style="' + bar + '"></span>' + esc(text(max)) + '</span>' :
+          esc(observed.length ? text(0) : missing);
+        const scale = '<div title="' + esc(title) + '" style="display:flex;gap:5px 10px;' +
+          'align-items:center;flex-wrap:wrap;font-size:12px;padding:5px 12px 7px;' +
+          'overflow-wrap:anywhere"><strong>' + esc(measure + (unit ? ', ' + unit : '')) +
+          '</strong>' + key + (signed ? '<span>' + esc(note) + '</span>' : '') + '</div>';
         const ink = 'var(--g-color-text-primary,#111827)';
         const base = 'var(--g-color-base-background,#FFFFFF)';
         const head = 'position:sticky;top:0;z-index:2;font-weight:500;background:' + base;
@@ -97,14 +114,13 @@ module.exports = function renderHeatmap(data, presentation) {
         function renderRow(label, row) {
           const cells = indices.map((source, column) => {
             const value = number(values[row][source]);
-            const alpha = value === null ? 0 : 0.12 + 0.58 * Math.sqrt(Math.abs(value) /
-              max);
+            const color = value === null ? 'transparent' : fill(value);
             const prefix = presentation.visible_title?.text ? measure + ' ' : '';
             const title = esc(label + ', ' + labels[column] + '\n' + prefix + text(
                 value) +
               (value != null && unit ? ' ' + unit : ''));
             const style = 'border-radius:4px;text-align:center;white-space:nowrap;' +
-              `height:calc((100% - 22px)/${rows.length});background:rgba(${rgb},${alpha});` +
+              `height:calc((100% - 22px)/${rows.length});background:${color};` +
               'color:' + ink;
             const shown = compactAmount(value, presentation, format, unit, '', text(
               value));

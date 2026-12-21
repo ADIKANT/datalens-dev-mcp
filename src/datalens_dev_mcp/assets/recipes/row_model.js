@@ -3,7 +3,7 @@ function rowModel(data, config, layout, numericKeys) {
   const en = config.locale === 'en';
   const unit = ['count', 'from_field'].includes(config.labels.unit) ? '' : config.labels.unit;
   const digits = Number.isInteger(config.labels.precision) ? config.labels.precision : 0;
-  const format = unit === '%' ? 'percent' : 'decimal' + digits;
+  const format = config.labels.value_scale || (unit === '%' ? 'percent' : 'decimal' + digits);
   const messages = dataMessages(en);
   const source = data?.rows;
   if (!Array.isArray(source) && (!data?.state || data.state === 'ready')) {
@@ -54,17 +54,22 @@ function rowModel(data, config, layout, numericKeys) {
     const ink = /^#[a-f0-9]{6}$/i.test(custom) ? custom : effect > 0 ?
       'var(--g-color-text-positive,#137854)' : effect < 0 ?
       'var(--g-color-text-danger,#B72C43)' : 'var(--g-color-text-primary,#19242C)';
-    const text = percent ? displayChange(n, config, 'decimal1') + '%' :
-      displayChange(n, config, format, unit);
+    const points = !percent && (format === 'fraction' || format === 'percent');
+    const text = percent ? displayChange(n, config, 'decimal1') + '%' : points ?
+      displayChange(format === 'fraction' ? n * 100 : n, config, 'decimal1',
+        en ? 'pp' : 'п. п.') : displayChange(n, config, format, unit);
     return {
       text: text.replace(/^-/, '−'),
-      ink
+      ink,
+      signal: effect !== 0
     };
   }
   for (const [i, raw] of(source || []).entries()) {
     const row = {
-      ...raw,
       id: i,
+      source: raw.source,
+      target: raw.target,
+      series: raw.series,
       label: String(raw.label ?? ''),
       tip: []
     };
@@ -84,7 +89,7 @@ function rowModel(data, config, layout, numericKeys) {
     pct,
     color,
     delta,
-    main: measure || '#117963'
+    main: measure || '#3268AC'
   };
 }
 

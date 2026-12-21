@@ -104,6 +104,15 @@ def gallery(root: Path):
         {"kpi": {"value_scale": "fraction", "delta_kind": "percentage_points"}, "labels": {"unit": "%"}},
     )
     register("line", "period_series", series(15), 355)
+    register("focus", "period_series", {
+        "categories": dates(4),
+        "series": [
+            {"type": "line", "name": "Созданы", "values": [121, 124, 119, 126]},
+            {"type": "line", "name": "Завершены", "values": [77, 82, 88, 84]},
+            {"type": "line", "name": "Возвраты", "values": [31, 32, 29, 33]},
+            {"type": "line", "name": "План", "role": "target", "values": [102] * 4},
+        ],
+    }, 312)
     register("bar", "period_series", stacked(12), 337)
     register("daily", "period_series", series(365, True), 360)
     matrix = ["noChange", "hwChange", "swChange", "blChange", "missing", "manual_not_applicable", "config_error"]
@@ -257,14 +266,20 @@ rows => {
       width: shell.clientWidth - 20,
       height: h
     };
-    const fn = x => Function('Editor', 'return (' + x.fn.toString() + ')')(Editor);
-    const output = fn(out.render)(size, ...out.render.args);
+    let state = {};
+    const Chart = {getState: () => state, setState: value => { state = value; draw(); }};
+    const invoke = (handler, ev) => {
+      const fn = Function('Editor', 'Chart', 'return (' + handler.fn.toString() + ')')(Editor, Chart);
+      return fn(ev, ...JSON.parse(JSON.stringify(handler.args)));
+    };
+    const draw = () => { shell.innerHTML = invoke(out.render, size); };
     shell.style.height = h + 20 + 'px';
-    shell.innerHTML = output;
+    draw();
+    if (out.events?.click) shell.addEventListener('click', ev => invoke(out.events.click, ev));
     if (out.tooltip?.renderer) {
       const wrap = out.tooltip.renderer;
       shell.addEventListener('mouseover', ev => {
-        const txt = fn(wrap)(ev, ...wrap.args);
+        const txt = invoke(wrap, ev);
         window.lastTooltip = {
           key,
           id: ev.target.getAttribute('data-id'),
@@ -356,6 +371,26 @@ def check_toolbar(page):
             raise RuntimeError(f"Clipped keys or detached legend at {width}px")
 
 
+def check_legend(page):
+    chart = page.locator("#focus")
+    initial = chart.inner_html()
+    labels = chart.locator('text[font-weight="600"]').all_text_contents()
+    if not {"126", "84", "33"} <= set(labels) or "102" in labels or "План 102" not in chart.inner_text():
+        raise RuntimeError(f"Expected three endpoint labels and one common target in the key: {labels}")
+    legend = chart.locator('[data-id="legend-1"]').last
+    point = chart.locator('[data-id="combo-bucket-0"]')
+    legend.click()
+    point.hover()
+    text = page.evaluate("window.lastTooltip.text")
+    if "Завершены" not in text or "Созданы" in text or "Возвраты" in text:
+        raise RuntimeError("Legend focus did not reach the tooltip")
+    if {"126", "33"}.intersection(chart.locator('text[font-weight="600"]').all_text_contents()):
+        raise RuntimeError("Legend focus did not reach the plot")
+    legend.click()
+    if chart.inner_html() != initial:
+        raise RuntimeError("Clicking the selected key did not restore all series")
+
+
 def inspect(page, rows, output, width, skin):
     errors = []
     page.on("pageerror", lambda exc: errors.append(str(exc)[:135]))
@@ -370,6 +405,7 @@ def inspect(page, rows, output, width, skin):
     failures = [item for item in state if any(item[1:5])]
     if failures:
         raise RuntimeError(f"Unexpected overflow or intersecting labels: {failures}")
+    check_legend(page)
     fits = page.locator("#compact").evaluate("""el => {
       const rect = selector => el.querySelector(selector).getBoundingClientRect();
       const value = rect('[data-id="kpi-value"]');
@@ -421,7 +457,7 @@ def inspect(page, rows, output, width, skin):
     }""")
     if not readable:
         raise RuntimeError("Missing or indistinguishable line labels on top of bars")
-    for key in ("pie", "donut", "treemap"):
+    for key in ("pie", "donut"):
         legend = page.locator(f"#{key}").evaluate("""el => {
           const frame = el.firstElementChild.getBoundingClientRect();
           const rows = [...el.querySelectorAll('div[data-id]')];
@@ -436,6 +472,31 @@ def inspect(page, rows, output, width, skin):
         }""")
         if not legend:
             raise RuntimeError(f"Unreadable legend or missing side padding in {key} at {width}px")
+    tiles = page.locator("#treemap svg").text_content()
+    if any(s not in tiles for s in ("Север", "Юг", "Центр", "млн ₽", "%")) or page.locator("#treemap div[data-id]").count():
+        raise RuntimeError(f"Missing tile labels or repeated legend in treemap at {width}px")
+    fits = page.locator("#share-bars div[data-id], #pareto div[data-id]").evaluate_all("""rows =>
+      rows.length === 5 && rows.every(row => {
+        const [name,track,end] = [...row.children].map(cell => cell.getBoundingClientRect());
+        const badge = row.querySelector('b').getBoundingClientRect();
+        return name.right < track.left && track.right < end.left &&
+          badge.left >= track.left && badge.right <= track.right + 1 && badge.bottom <= track.bottom + 1 &&
+          row.scrollWidth <= row.clientWidth + 1;
+      })""")
+    if not fits:
+        raise RuntimeError(f"Overlapping amounts or clipped share labels at {width}px")
+    column = page.locator("#share-column [data-role=contributions]").evaluate("""labels => {
+      const stack = labels.previousElementSibling, parts = [...stack.children];
+      const bar = stack.getBoundingClientRect(), list = labels.getBoundingClientRect();
+      return parts.length === 4 && bar.right < list.left && list.left - bar.right <= 18 &&
+        [0.46, 0.40, 0.02, 0.12].every((share,i) =>
+          Math.abs(parts[i].getBoundingClientRect().height / bar.height - share) < 0.002) &&
+        stack.innerText.includes('46,0%') && !parts[2].innerText.trim() &&
+        labels.innerText.includes('2,0%') && labels.innerText.includes('460 кг') &&
+        labels.scrollWidth <= labels.clientWidth + 1;
+    }""")
+    if not column:
+        raise RuntimeError(f"Contribution geometry or small share label changed at {width}px")
     stages = page.locator("#funnel [data-id]").evaluate_all("""rows => rows.map((row, i) => {
       const badge = row.querySelector('b');
       const label = badge?.nextElementSibling;
@@ -462,7 +523,7 @@ def inspect(page, rows, output, width, skin):
             labels = section.locator('text[font-weight="600"]').all_text_contents()
             if not all(f"{1010 + i*10:,}".replace(",", " ") in labels for i in range(12)):
                 raise RuntimeError("Missing actual after label placement near plan")
-        targets = section.locator("[data-id]")
+        targets = section.locator('[data-id]:not([data-id^="legend-"])')
         if targets.count() == 0:
             raise RuntimeError(f"Missing points in {key}")
         ids = set()

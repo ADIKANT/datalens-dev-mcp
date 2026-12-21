@@ -5,7 +5,8 @@ module.exports = function partToWhole(data, config, layout) {
   // @include dataMessages
   // @include seriesColors
   // @include rowModel
-  const helpers = rowModel(data, config, layout, ["value"]);
+  const bars = ['share_bars', 'share_column'].includes(layout.view);
+  const helpers = rowModel(data, config, layout, bars ? ["value", "total"] : ["value"]);
   const {
     model,
     amount,
@@ -22,18 +23,41 @@ module.exports = function partToWhole(data, config, layout) {
   model.main = main;
   model.showLegend = config.legend.mode !== 'hidden';
   model.view = layout.view;
-  const total = rows.reduce((sum, row) => sum + (row.value || 0), 0);
+  const subtotal = rows.reduce((sum, row) => sum + (row.value || 0), 0);
+  const total = bars ? rows[0]?.total : subtotal;
   if (rows.some(row => row.value < 0 || !row.label)) throw new Error(
     'Expected nonnegative category amounts');
   if (new Set(rows.map(row => row.label)).size !== rows.length) throw new Error(
     'Duplicate category');
   if (rows.some(row => row.value == null)) model.status = dataMessages(en).incomplete;
+  // Отбор категорий меняет видимую часть. Базу доли возвращает отдельный расчет источника.
+  if (bars && !model.status) {
+    if (rows.some(row => row.total == null)) model.status = dataMessages(en).incomplete;
+    else if (total < 0 || rows.some(row => row.total !== total) ||
+      subtotal - total > total * 1e-12) {
+      throw new Error('Expected a common total covering all visible amounts');
+    }
+  }
   if (!model.status && !total) model.status = en ? 'Zero total. Shares undefined' :
     'Итог равен нулю. Доли не определены';
   model.total = label(total);
+  // Внутри сегмента нужна короткая подпись с единицей, в подсказке сохраняем точность.
+  const quantity = value => label(value) + (model.unit ? ' ' + model.unit : '');
+  // Остаток виден в столбце, но не создает новую строку в выгрузке исходных данных.
+  if (layout.view === 'share_column' && !model.status && total - subtotal > total * 1e-12) {
+    const rest = total - subtotal;
+    model.remainder = {
+      label: en ? 'Outside selection' : 'Вне отбора',
+      quantity: quantity(rest),
+      fraction: rest / total,
+      share: pct(rest / total * 100)
+    };
+  }
   for (const row of rows) {
     row.fraction = total ? row.value / total : 0;
     row.share = pct(row.fraction * 100);
+    row.quantity = quantity(row.value);
+    if (bars) row.tip.push([en ? 'Total' : 'Итого', amount(total)]);
     row.tip.push([en ? 'Share of total' : 'Доля от итога', row.share]);
   }
   return {
@@ -42,6 +66,68 @@ module.exports = function partToWhole(data, config, layout) {
       args: [model],
       fn: function(options, model) {
         // @include rowView
+        if (model.view === 'share_column') {
+          const h = Math.min(460, Math.max(96, height - 2));
+          const w = Math.min(122, Math.max(64, width * 0.28));
+          const parts = model.remainder ? [...rows, model.remainder] : rows;
+          let column = '';
+          let captions = '';
+          // Не растягиваем мелкие сегменты ради текста. Процент можно прочесть справа.
+          for (const row of parts) {
+            const id = row.id == null ? '' : key(row);
+            const tone = row.tone || border;
+            const size = row.fraction * h;
+            const inside = visible && size >= 25 && row.share.length * 8 + 12 < w;
+            const box = 'display:grid;place-items:center;box-sizing:border-box;' +
+              'background:' + tone + ';height:' + size + 'px';
+            const tag = 'padding:1px 4px;border-radius:3px;pointer-events:none;' +
+              'white-space:nowrap;background:' + back;
+            const text = inside ? '<b style="' + tag + '">' + esc(row.share) + '</b>' : '';
+            if (size > 0) column += '<div ' + id + ' style="' + box + '">' + text +
+              '</div>';
+            const aside = visible && !inside ? ' (' + esc(row.share) + ')' : '';
+            const amount = visible ? '<b>' + esc(row.quantity) + '</b>' + aside : '';
+            const line = 'display:flex;align-items:baseline;gap:7px;min-width:0';
+            const label = '<div style="pointer-events:none"><div>' + esc(row.label) +
+              '</div>' + amount + '</div>';
+            captions += '<div ' + id + ' style="' + line + '">' + dot(tone) + label +
+              '</div>';
+          }
+          const list = 'display:flex;flex-direction:column;gap:8px;min-width:0';
+          const wrap = 'display:grid;align-items:center;justify-content:center;gap:14px;' +
+            'grid-template-columns:' + w + 'px minmax(0,220px)';
+          return frame('<div style="' + wrap + '"><div>' + column + '</div>' +
+            '<div data-role="contributions" style="' + list + '">' + captions +
+            '</div></div>');
+        }
+        if (model.view === 'share_bars') {
+          // @include barColumns
+          const columns = barColumns(rows.map(row => row.label), rows.map(row => row.mark));
+          const h = Math.min(52, Math.max(31, (height - 22) / rows.length));
+          const line = 'display:grid;grid-template-columns:' + columns.grid +
+            ';align-items:center;gap:10px;min-height:' + h + 'px';
+          const track = 'position:relative;display:flex;align-items:center;height:24px;' +
+            'border-radius:4px;pointer-events:none;background:' + tint;
+          const label = 'position:relative;border-radius:3px;padding:0 4px;background:' +
+            back;
+          const unit = visible && model.unit ?
+            `<div style="text-align:right;color:${sub}">${esc(model.unit)}</div>` : '';
+          const body = rows.map(row => {
+            const fill =
+              'position:absolute;inset-block:0;border-radius:4px;background:' +
+              model.main + ';width:' + row.fraction * 100 + '%';
+            const room = columns.track * row.fraction;
+            const left = Math.max(4, room - row.share.length * 8 - 14);
+            const share = visible ?
+              `<b style="${label};margin-left:${left}px">${esc(row.share)}</b>` : '';
+            return `<div ${key(row)} style="${line}">` +
+              `<span style="pointer-events:none">${esc(row.label)}</span>` +
+              `<div style="${track}"><span style="${fill}"></span>${share}</div>` +
+              '<b style="text-align:right;pointer-events:none;white-space:nowrap">' +
+              (visible ? esc(row.mark) : '') + '</b></div>';
+          });
+          return frame(unit + body.join(''));
+        }
         // Подписи остаются в отдельной колонке. Они не обрезаются у края сектора.
         const side = width >= 480;
         const reserved = side || !model.showLegend ? 6 : rows.length * 29 +
@@ -53,6 +139,7 @@ module.exports = function partToWhole(data, config, layout) {
         let shapes = '';
         let center = '';
         if (model.view === 'treemap') {
+          let complete = visible && items.length === rows.length;
           // Делим большую сторону прямоугольника пропорционально сумме значений каждой части.
           function tiles(list, x, y, w, h) {
             if (list.length === 1) {
@@ -60,6 +147,17 @@ module.exports = function partToWhole(data, config, layout) {
               const shape =
                 `<rect ${key(row)} x="${x}" y="${y}" width="${w}" height="${h}" ` +
                 `fill="${row.tone}" stroke="${back}" stroke-width="2"/>`;
+              const text = [row.label, row.quantity, row.share];
+              const wide = Math.max(...text.map(word => word.length)) * 8 + 20;
+              if (visible && w >= wide && h >= 66) {
+                const panel = `<rect x="${x+5}" y="${y+5}" width="${wide-10}"` +
+                  ` height="55" rx="4" fill="${back}"/>`;
+                const labels = text.map((line, i) =>
+                  `<text x="${x+10}" y="${y+19+i*17}" font-size="12"` +
+                  ` fill="${ink}">${esc(line)}</text>`).join('');
+                return shape + '<g pointer-events="none">' + panel + labels + '</g>';
+              }
+              complete = false;
               if (!visible || w < row.share.length * 7 + 14 || h < 30) return shape;
               const badge =
                 `<rect x="${x+5}" y="${y+5}" width="${row.share.length*7+10}" ` +
@@ -68,17 +166,27 @@ module.exports = function partToWhole(data, config, layout) {
                 `<text x="${x+10}" y="${y+19}" font-size="12"` +
                 ` fill="${ink}">${esc(row.share)}</text></g>`;
             }
-            const middle = Math.ceil(list.length / 2);
+            // Делим по ближайшей половине суммы. Маленький остаток не займет узкую полосу.
+            const weight = list.reduce((total, row) => total + row.value, 0);
+            let middle = 1;
+            let left = list[0].value;
+            while (middle < list.length - 1 && 2 * left + list[middle].value < weight) {
+              left += list[middle++].value;
+            }
             const a = list.slice(0, middle),
               b = list.slice(middle);
-            // Площадь каждой группы пропорциональна сумме.
-            const weight = group => group.reduce((total, row) => total + row.value, 0);
-            const split = weight(a) / weight(list);
+            const split = left / weight;
             return w >= h ? tiles(a, x, y, w * split, h) + tiles(b, x + w * split, y, w * (
                 1 - split), h) :
               tiles(a, x, y, w, h * split) + tiles(b, x, y + h * split, w, h * (1 - split));
           }
-          shapes = tiles([...items].sort((a, b) => b.value - a.value), 0, 0, size, size);
+          const sorted = [...items].sort((a, b) => b.value - a.value);
+          const full = tiles(sorted, 0, 0, width, height);
+          if (complete || !model.showLegend) {
+            return frame(`<svg width="${width}" height="${height}"` +
+              ` style="display:block">${full}</svg>`);
+          }
+          shapes = tiles(sorted, 0, 0, size, size);
         } else {
           const c = size / 2;
           // Отсчет угла начинаем с верхней точки окружности.
@@ -121,8 +229,8 @@ module.exports = function partToWhole(data, config, layout) {
           `<div style="color:${sub}">${esc(model.unit)}</div>` : '';
         const body = 'display:flex;gap:14px;align-items:center;min-height:100%;' +
           'justify-content:center;flex-direction:' + (side ? 'row' : 'column');
-        const panel = 'font-size:12px;flex:1;min-width:0;align-self:' + (side ? 'center' :
-          'stretch');
+        const panel = 'font-size:12px;flex:1;min-width:0;align-self:' +
+          (side ? 'center;max-width:340px' : 'stretch');
         return frame(`<div style="${body}">${chart}` +
           (model.showLegend ? `<div style="${panel}">${unit}${list}</div>` : '') +
           '</div>');

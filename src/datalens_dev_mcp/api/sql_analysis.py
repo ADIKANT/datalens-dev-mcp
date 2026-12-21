@@ -39,6 +39,41 @@ def statements(query: str, dialect=None):
     return result
 
 
+def literal_sql_issue(query: str) -> tuple[str, int] | None:
+    """Return one location, never SQL values. This does not prove query validity."""
+    from sqlglot import Dialect, TokenType
+    from sqlglot.errors import SqlglotError
+
+    if len(query) > 1_000_000:
+        return None
+    try:
+        tokens = Dialect.get_or_raise("clickhouse").tokenize(query)
+    except (SqlglotError, ValueError, RecursionError, IndexError, OverflowError):
+        return None
+    pairs = {TokenType.L_PAREN: TokenType.R_PAREN, TokenType.L_BRACKET: TokenType.R_BRACKET,
+             TokenType.L_BRACE: TokenType.R_BRACE}
+    stack: list[tuple[TokenType, int, int]] = []
+    extra = None
+    for i, token in enumerate(tokens):
+        kind = token.token_type
+        if kind in pairs:
+            call = (kind == TokenType.L_PAREN and i > 0 and tokens[i - 1].token_type == TokenType.VAR
+                    and tokens[i - 1].text.lower() == "if")
+            stack.append((pairs[kind], token.line, 1 if call else 0))
+        elif kind == TokenType.COMMA and stack and stack[-1][2]:
+            closing, line, count = stack.pop()
+            stack.append((closing, line, count + 1))
+        elif kind in pairs.values():
+            if not stack or stack[-1][0] != kind:
+                return "sql_delimiter_mismatch", token.line
+            _, line, count = stack.pop()
+            if count > 3 and not extra:
+                extra = ("sql_conditional_arity", line)
+    if stack:
+        return "sql_delimiter_mismatch", stack[-1][1]
+    return extra
+
+
 def validate_alert(query: str):
     from sqlglot import exp
 

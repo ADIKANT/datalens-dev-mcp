@@ -9,6 +9,8 @@ Decide what should change on screen and which independent value or reference wil
 
 ## Choose the view
 
+For a new report, redesign or migration, [map the decisions and interactions](references/report-decisions.md) before placing widgets. Check whether adjacent charts answer different questions. Keep required comparisons visible and leave a metric switch only where it supports a real task. Use the same guide when reviewing repeated tabs, incomplete hints, overlapping labels or a changing denominator.
+
 Apply the [dashboard defaults](references/decision-quality.md#widget-copy-and-calendars) without asking the user to repeat them. Keep titles stable, show source timestamps separately and use a shared time step for compatible trends. Include comparable periods on overview cards when supported by the data. For new Editor charts use [packaged templates](../datalens-editor/references/templates.md) and pass their placement into dashboard items. Preserve the current technology on edits. Use Wizard for standard new charts unless the request or a documented feature gap calls for Editor.
 
 For a new dashboard or a color change, first allocate one [shared color plan](references/decision-quality.md#shared-color-plan) across the relevant widgets and tabs. Use `dl_authoring_defaults` with `explicit.color_plan`. Keep brand accents, signal colors, measures and separate category dictionaries distinct. Recheck the complete view with and without filters. Follow [reading order and compact figures](references/decision-quality.md#reading-order-and-compact-figures).
