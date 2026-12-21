@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.4
+
+- Verify imported Wizard charts against the assigned ID, requested name and destination workbook. Check the chart content and annotation during readback and reconciliation without repeating the creation.
+
 ## 1.9.3
 
 - Use a Cloud-compatible SVG stroke for full-width sparklines. Report unsupported `vector-effect` attributes in custom Editor markup and check the rendered SVG in the browser gallery.

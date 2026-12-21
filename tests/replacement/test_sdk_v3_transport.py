@@ -832,6 +832,25 @@ def test_raw_editor_create_cannot_bypass_activities_contract(install_runtime):
     assert not provider.writes
 
 
+@pytest.mark.parametrize("installation", ["yacloud", "enterprise"])
+def test_public_wizard_import_verifies_assigned_workbook_identity(install_runtime, installation):
+    data = {"sources": {"datasetsIds": ["synthetic-dataset"]},
+            "visualization": {"type": "flatTable", "columns": {"items": []},
+                              "colors": {"items": []}, "sort": {"items": []}}}
+    source = dict(wizard_state(data), key="Original", entryId="source", workbookId="archive")
+    provider = Provider(source)
+    install_runtime(provider, installation)
+    arguments = {"drafts": [{"client_ref": "copy", "object_type": "wizard_chart",
+                              "name": "Synthetic", "snapshot": source}],
+                 "destination": {"workbook_id": "synthetic-workbook"}, "operation_id": "copy-table"}
+    result = call_tool("dl_object_create", arguments)
+    assert result["results"][0]["status"] == "completed", result
+    assert [method for method, _, _ in provider.requests] == ["createWizardChart", "getWizardChart"]
+    assert provider.writes[0][1]["name"] == "Synthetic"
+    assert provider.writes[0][1]["workbookId"] == "synthetic-workbook"
+    assert provider.writes[0][1]["data"] == data
+
+
 def test_wizard_legacy_v2_artifact_rejected_locally(install_runtime):
     provider = Provider(dataset_state())
     runtime = install_runtime(provider)
