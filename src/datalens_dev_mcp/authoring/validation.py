@@ -14,6 +14,7 @@ from datalens_dev_mcp.api.errors import InputContractError
 from datalens_dev_mcp.authoring.advice import advice, unique
 from datalens_dev_mcp.authoring.artifacts import resolve_artifact
 from datalens_dev_mcp.authoring.models import ValidationResult
+from datalens_dev_mcp.authoring.template_bindings import SOURCE_STEPS, step_options
 from datalens_dev_mcp.dashboard.composition import object_references, validate_dashboard_contract
 from datalens_dev_mcp.dataset.contracts import TECHNICAL_MEASURES, extract_dataset_fields, validate_dataset_fields
 from datalens_dev_mcp.editor.analysis import exported_parameters, parameter_reads
@@ -346,6 +347,16 @@ def _validate_selector_consumers(resolved: list[dict[str, Any] | None], items: l
                     "selector_default_mismatch", path,
                     f"Match date.default_step on {consumer_ref} to the selector default for {param_name}.",
                 ))
+            elif step_defaults is not None and by_ref[consumer_ref].get("recipe_id") == "period_series":
+                date = bindings.get("date")
+                source = date.get("source_grain") if isinstance(date, Mapping) else None
+                if isinstance(source, str) and source in SOURCE_STEPS:
+                    invalid = [s for s in step_options(control.get("options")) if s not in SOURCE_STEPS[source]]
+                    if invalid:
+                        items[index]["errors"].append(_error(
+                            "selector_source_grain_mismatch", path,
+                            f"{consumer_ref} uses {source} totals. Remove incompatible steps: {', '.join(invalid)}.",
+                        ))
             elif literal is not None and not by_ref[consumer_ref].get("recipe_id"):
                 if consumer_ref not in readers:
                     readers[consumer_ref] = parameter_reads(tabs)

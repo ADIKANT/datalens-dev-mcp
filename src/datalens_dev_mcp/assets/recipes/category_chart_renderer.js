@@ -150,7 +150,13 @@ module.exports = function categoryChart(data, config, layout) {
         const legendHeight = model.showLegend && model.legend.length ? 28 : 0;
         const headers = view === 'grouped_bar' ? groups.length * 18 : 0;
         const count = rows.length + (view === 'waterfall' ? 1 : 0);
-        const room = height - 12 - headers - legendHeight - (model.unit ? 22 : 0);
+        // Проценты уже видны у каждой подписи. Остальные единицы указываем один раз.
+        const marked = view === 'stacked_100' || model.unit === '%' && visible;
+        const unit = marked ? '' : model.unit;
+        const caption = view === 'pareto' ? (en ? 'Cumulative share' : 'Накопленная доля') :
+          view === 'funnel' ? (en ? 'Share of first stage' : 'От первой ступени') : '';
+        const units = [unit, caption].filter(Boolean).join(', ');
+        const room = height - 12 - headers - legendHeight - (units ? 22 : 0);
         const size = Math.max(26, Math.min(68, Math.floor(room / Math.max(count, 1))));
         const min = view === 'pareto' ? 253 : 230;
         let html = '';
@@ -263,10 +269,6 @@ module.exports = function categoryChart(data, config, layout) {
             }, en ? 'Total' : 'Итого', true);
           }
         }
-        const caption = view === 'pareto' ? (en ? 'Cumulative share' : 'Накопленная доля') :
-          view === 'funnel' ? (en ? 'Share of first stage' : 'От первой ступени') : '';
-        const units = [view === 'stacked_100' ? '' : model.unit, caption].filter(Boolean)
-          .join(', ');
         const heading = units ? '<div style="color:' + sub + ';text-align:right">' + esc(
           units) + '</div>' : '';
         return frame(heading + '<div style="min-width:' + min + 'px">' + html + '</div>');

@@ -30,7 +30,7 @@ module.exports = function editorTable(data, config) {
         max
       } : {}),
       showLabel: true,
-      barHeight: 6
+      barHeight: '100%'
     };
   }
   // Адрес и домен задает автор. Из записи берем только ключ для перехода.
@@ -138,7 +138,7 @@ module.exports = function editorTable(data, config) {
       formattedValue,
       type: footer ? 'number' : head[index].type,
       ...(!footer && head[index].type === 'bar' ? {
-        barColor: '#719BD0'
+        barColor: 'rgba(72, 130, 196, 0.28)'
       } : {}),
       css
     };

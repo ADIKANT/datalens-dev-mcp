@@ -17,6 +17,20 @@ _RENDER_KEYS = {"renderer", "renderer_js", "render", "tooltip_js", "tabs", "cont
 _DIRECTIONS = ("higher_is_better", "lower_is_better", "neutral")
 _AGGREGATIONS = ("sum", "first", "last", "min", "max")
 _STEPS = ("auto", "day", "week", "month", "quarter", "year")
+# A week can span two months, quarters or calendar years.
+SOURCE_STEPS = {
+    "day": _STEPS,
+    "week": ("auto", "week"),
+    "month": ("auto", "month", "quarter", "year"),
+    "quarter": ("auto", "quarter", "year"),
+    "year": ("auto", "year"),
+}
+
+
+def step_options(options: Any) -> tuple:
+    if not isinstance(options, list):
+        return ()
+    return tuple(o.get("value") if isinstance(o, Mapping) else o for o in options)
 
 
 def _catalog() -> dict[str, dict]:
@@ -88,10 +102,9 @@ def select_template(family: str, supplied: Mapping, locale: str) -> tuple[dict, 
         titles = ("Auto", "Day", "Week", "Month") if en else ("Авто", "День", "Неделя", "Месяц")
         steps = _STEPS[:4]
         bindings.setdefault("options", [{"title": t, "value": v} for t, v in zip(titles, steps, strict=True)])
-        options = bindings["options"]
-        choices = tuple(o.get("value") if isinstance(o, Mapping) else o for o in options) if isinstance(options, list) else ()
-        if choices[:4] != steps or choices[4:] not in ((), ("quarter",), ("year",), ("quarter", "year")):
-            raise InputContractError("/bindings/options: expected auto, day, week, month, optional quarter and year")
+        choices = step_options(bindings["options"])
+        if not choices or choices != tuple(step for step in _STEPS if step in choices):
+            raise InputContractError("/bindings/options: choose ordered steps from auto, day, week, month, quarter, year")
     return bindings, layout
 
 
@@ -225,6 +238,14 @@ def check_template_inputs(recipe: Mapping, bindings: Mapping, layout: Mapping, c
             raise InputContractError("/bindings/calendar_window requires daily rows, separate from aggregate periods")
     date = bindings.get("date")
     if family == "period_series" and isinstance(date, Mapping):
+        if "source_grain" in date:
+            source = date["source_grain"]
+            step = date.get("default_step", "auto") if "step_parameter" in date else date.get("granularity", source)
+            if (not isinstance(source, str) or step not in SOURCE_STEPS.get(source, ())
+                    or date.get("mode") == "ordinal" or bindings.get("comparison", {}).get("alignment") == "ordinal"):
+                raise InputContractError("/bindings/date/source_grain requires a compatible calendar step")
+            if step not in ("auto", source) and date.get("aggregation") not in _AGGREGATIONS:
+                raise InputContractError("/bindings/date/aggregation is required to regroup source periods")
         if "step_parameter" in date and (
                 not isinstance(date["step_parameter"], str) or not date["step_parameter"].strip()
                     or date.get("default_step", "auto") not in _STEPS
@@ -232,9 +253,10 @@ def check_template_inputs(recipe: Mapping, bindings: Mapping, layout: Mapping, c
             raise InputContractError("/bindings/date/step_parameter needs a calendar, supported default_step and aggregation")
         if type(date.get("cumulative", False)) is not bool:
             raise InputContractError("/bindings/date/cumulative must be boolean")
-        needs_sum = date.get("cumulative") or date.get("step_parameter") and date.get("aggregation") == "sum"
+        needs_sum = date.get("cumulative") or date.get("aggregation") == "sum" and (
+            date.get("step_parameter") or date.get("source_grain"))
         if needs_sum and not _supports_sum(bindings, contract):
-            raise InputContractError("/bindings/metric/additive must be true to accumulate or re-sum daily values")
+            raise InputContractError("/bindings/metric/additive must be true to accumulate or re-sum values")
     if family == "selector":
         if routes:
             raise InputContractError("/bindings: static selector requires options. Use selector_group for data sources")

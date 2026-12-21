@@ -147,34 +147,43 @@ def parameter_reads(tabs) -> set[str] | None:
 
 _ADVICE = Query(
     LANGUAGE,
-    "[(comment) (call_expression) (string_fragment) (function_declaration) (function_expression) (arrow_function)] @node",
+    "[(comment) (call_expression) (string_fragment) (escape_sequence) "
+    "(function_declaration) (function_expression) (arrow_function)] @node",
 )
 
 
+_SVG_ELEMENTS = frozenset(b"svg g polyline path line rect polygon circle ellipse text use".split())
 _HTML_PARTS = re.compile(
-    rb"<(a|svg|g|polyline|path|line|rect|polygon|circle|ellipse|text|use)(?=\s|$)"
-    rb"|>|(?<!\S)(rel|vector-effect)\s*=", re.IGNORECASE,
+    rb"""<([a-z][\w:-]*)(?=\s|$)|[>"']|(?<!\S)(rel|vector-effect|data-role)\s*=""", re.IGNORECASE,
 )
 
 
 def _unsupported_attributes(nodes) -> dict[bytes, int]:
     """Follow opening tags across literal fragments without matching surrounding prose."""
-    opened, found = {}, {}
+    opened, quoted, found = {}, {}, {}
     for fragment in nodes:
-        if fragment.type != "string_fragment":
+        if fragment.type not in {"string_fragment", "escape_sequence"}:
             continue
         literal = fragment.parent
         while literal.parent and literal.parent.type in {"binary_expression", "parenthesized_expression"}:
             literal = literal.parent
         for part in _HTML_PARTS.finditer(fragment.text):
-            if part[1]:
+            if literal.id in quoted:
+                if part[0] == quoted[literal.id]:
+                    quoted.pop(literal.id)
+                continue
+            if part[0] in {b'"', b"'"}:
+                if literal.id in opened:
+                    quoted[literal.id] = part[0]
+            elif part[1]:
                 opened[literal.id] = part[1].lower()
             elif part[0] == b">":
                 opened.pop(literal.id, None)
             elif literal.id in opened:
                 attr = part[2].lower()
-                unsupported = b"rel" if opened[literal.id] == b"a" else b"vector-effect"
-                if attr == unsupported:
+                tag = opened[literal.id]
+                if (attr == b"data-role" or (attr == b"rel" and tag == b"a")
+                        or (attr == b"vector-effect" and tag in _SVG_ELEMENTS)):
                     found.setdefault(attr, fragment.start_byte + part.start())
     return found
 
@@ -305,11 +314,15 @@ def source_advice(source: str, path: str) -> list[dict[str, str]]:
             details = ("Проверьте парные скобки." if code == "sql_delimiter_mismatch" else
                        "У if больше трех аргументов. Для нескольких условий в ClickHouse проверьте multiIf.")
             add(code, bisect_right(lines, offset), f"Строка {line} в тексте SQL. {details}")
-    if ("rel" in lowered or "vector-effect" in lowered) and any(
+    if ("rel" in lowered or "vector-effect" in lowered or "data-role" in lowered) and any(
         n.type == "call_expression" and (fn := n.child_by_field_name("function")) and fn.text == b"Editor.generateHtml"
         for n in nodes
     ):
         positions = _unsupported_attributes(nodes)
+        if b"data-role" in positions:
+            add("js_html_attribute", bisect_right(lines, positions[b"data-role"]),
+                "DataLens Cloud отклоняет атрибут data-role. Уберите его. "
+                "Если обработчику нужен идентификатор, используйте data-id.")
         if b"rel" in positions:
             add("js_link_attribute", bisect_right(lines, positions[b"rel"]),
                 'DataLens отклоняет атрибут rel в ссылке. Проверьте адрес и разметку в Editor.')

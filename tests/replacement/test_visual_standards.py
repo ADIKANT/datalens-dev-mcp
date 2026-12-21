@@ -224,6 +224,33 @@ def test_self_contained_javascript_assets_stay_readable_and_stable():
         subprocess.run(["node", "--check"], input=encoded, text=True, check=True)
 
 
+@pytest.mark.parametrize("tag", ["div", "span", "g", "path", "table", "td"])
+def test_editor_flags_data_role_in_opening_tags_only(tag):
+    from datalens_dev_mcp.editor.analysis import source_advice
+
+    source = ("const mark = '<" + tag + " ' +\n"
+              "  'data-role=\"mark\" data-id=\"datum-0\">';\n"
+              "module.exports = Editor.generateHtml(mark);")
+    warnings = source_advice(source, "tabs/prepare.js")
+    assert [(v["code"], v["path"]) for v in warnings] == [("js_html_attribute", "tabs/prepare.js/2")]
+    assert not source_advice(source.replace("data-role", "data-id"), "tabs/prepare.js")
+    assert not source_advice(source.replace("data-role", "role"), "tabs/prepare.js")
+    assert not source_advice(source.replace("Editor.generateHtml(mark)", "mark"), "tabs/prepare.js")
+    assert not source_advice(source.replace("<" + tag + " ", "<div> "), "tabs/prepare.js")
+
+
+@pytest.mark.parametrize("source", [
+    """'<div title="Check data-role=x">Data</div>'""",
+    """`<a title="Example rel=next">Link</a>`""",
+    """'<path title="Show ' + label + ' vector-effect=none" />'""",
+    r'''"<div title=\"Check data-role=x\">Data</div>"''',
+])
+def test_attribute_examples_in_quoted_text_are_not_markup(source):
+    from datalens_dev_mcp.editor.analysis import source_advice
+
+    assert not source_advice("Editor.generateHtml(" + source + ")", "tabs/prepare.js")
+
+
 @pytest.mark.parametrize("name", ["kpi_sparkline", "comparison_matrix", "period_series",
                                   "heatmap", "weekly_totals_table", "selector"])
 def test_formatted_asset_preserves_isolated_renderer_output(name):

@@ -97,7 +97,7 @@ module.exports = function partToWhole(data, config, layout) {
           const wrap = 'display:grid;align-items:center;justify-content:center;gap:14px;' +
             'grid-template-columns:' + w + 'px minmax(0,220px)';
           return frame('<div style="' + wrap + '"><div>' + column + '</div>' +
-            '<div data-role="contributions" style="' + list + '">' + captions +
+            '<div data-id="contributions" style="' + list + '">' + captions +
             '</div></div>');
         }
         if (model.view === 'share_bars') {

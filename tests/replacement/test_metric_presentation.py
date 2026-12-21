@@ -1,5 +1,6 @@
 """Business units must survive compilation, rendering, hover and export."""
 import re
+import subprocess
 
 import pytest
 from test_editor_templates import runtime
@@ -199,17 +200,80 @@ def test_each_quarter_contains_only_its_three_prior_year_months():
 
     prior = [1, 10, 100, 3, 30, 300, 4, 40, 400, 7, 70, 700]
     chart = compile_recipe("period_series", {
-        "template": "line-chart", "date": {"aggregation": "sum", "default_step": "quarter"},
+        "template": "line-chart", "date": {"aggregation": "sum", "default_step": "quarter",
+                                          "source_grain": "month"},
         "metric": {"label": "Orders", "additive": True},
         "prepared_data": {"categories": months(2024), "comparisonCategories": months(2023),
                           "series": [{"type": "line", "name": "Orders", "values": list(range(1, 13)),
                                       "comparisonValues": prior}]},
     })["draft"]
-    out = runtime(chart)
+    out = runtime(chart, focus="combo-bucket-2")
     assert out["model"]["series"][0]["values"] == [6, 15, 24, 33]
     assert out["model"]["series"][0]["comparisonValues"] == [111, 333, 444, 777]
-    assert out["raw"][2][-2:] == ["2023-04-01 — 2023-06-01", 333]
-    assert runtime(chart, params={"time_step": ["month"]})["model"]["series"][0]["comparisonValues"] == prior
+    assert out["raw"][2][-2:] == ["2023-04-01 — 2023-06-30", 333]
+    assert "01.07.24–30.09.24" in out["tip"] and "01.07.23–30.09.23" in out["tip"]
+    monthly = runtime(chart, params={"time_step": ["month"]})
+    assert monthly["model"]["series"][0]["comparisonValues"] == prior
+    assert monthly["raw"][2][0] == "2024-02-01 — 2024-02-29"
+    assert monthly["raw"][2][3] == "2023-02-01 — 2023-02-28"
+    annual = runtime(chart, params={"time_step": ["year"]}, focus="combo-bucket-0")
+    assert annual["raw"][1][0] == "2024-01-01 — 2024-12-31"
+    assert annual["raw"][1][3:] == ["2023-01-01 — 2023-12-31", sum(prior)]
+    assert "31.12.24" in annual["tip"] and "31.12.23" in annual["tip"]
+
+
+def grouped_periods(grain="month", dates=("2024-01-01", "2024-02-01"), *, step="auto", **ranges):
+    return compile_recipe("period_series", {
+        "template": "line-chart", "metric": {"label": "Count", "additive": True},
+        "date": {"aggregation": "sum", "default_step": step, **({"source_grain": grain} if grain else {})},
+        "prepared_data": {"rows": [{"date": d, "value": i + 1} for i, d in enumerate(dates)], **ranges},
+    })["draft"]
+
+
+def test_declared_months_keep_partial_endpoints_and_real_dates_stay_observations():
+    days = grouped_periods(None, step="quarter")
+    assert runtime(days)["raw"][1][0] == "2024-01-01 — 2024-02-01"
+    assert any(item["code"] == "source_grain_unconfirmed" for item in validate_drafts([days])["items"][0]["warnings"])
+    clipped = grouped_periods(step="quarter", currentRanges=["2024-01-15 — 2024-01-31",
+                                                           "2024-02-01 — 2024-02-16"])
+    assert runtime(clipped)["raw"][1] == ["2024-01-15 — 2024-02-16", "Count", 3]
+    partial = grouped_periods(step="quarter", currentRanges=["2024-01-20 — 2024-01-31", None])
+    assert runtime(partial)["raw"][1][0] == "2024-01-20 — 2024-02-29"
+    assert runtime(grouped_periods(step="quarter"))["raw"][1][0] == "2024-01-01 — 2024-02-29"
+    assert not any(item["code"] == "source_grain_unconfirmed"
+                   for item in validate_drafts([partial])["items"][0]["warnings"])
+
+
+@pytest.mark.parametrize(("grain", "start", "end"), [
+    ("week", "2025-12-29", "2026-01-04"), ("month", "2024-02-01", "2024-02-29"),
+    ("quarter", "2024-10-01", "2024-12-31"), ("year", "2024-01-01", "2024-12-31"),
+])
+def test_auto_does_not_explode_a_single_aggregate_into_days(grain, start, end):
+    out = runtime(grouped_periods(grain, [start]))
+    assert out["model"]["grain"] == grain
+    assert out["raw"][1][0] == f"{start} — {end}"
+
+
+def test_step_selector_must_not_disaggregate_months():
+    def control(steps):
+        return compile_recipe("selector", {
+            "template": "time-step-selector", "consumers": ["period_series"], "parameter": {"default": "month"},
+            "options": [{"value": s, "title": s.title()} for s in steps],
+        })["draft"]
+
+    chart = grouped_periods(step="month")
+    assert validate_drafts([control(["month", "quarter", "year"]), chart])["ok"]
+    invalid = validate_drafts([control(["auto", "day", "week", "month"]), chart])
+    assert not invalid["ok"] and invalid["provider_writes"] == 0
+    assert invalid["items"][0]["errors"][0]["code"] == "selector_source_grain_mismatch"
+    with pytest.raises(ValueError, match="source_grain"):
+        grouped_periods(step="week")
+    with pytest.raises(ValueError, match="source_grain"):
+        grouped_periods("week", ["2025-12-29"], step="year")
+    with pytest.raises(subprocess.CalledProcessError):
+        runtime(chart, params={"time_step": ["day"]})
+    with pytest.raises((ValueError, subprocess.CalledProcessError)):
+        runtime(grouped_periods(dates=["2024-01-09"], step="year"))
 
 
 def test_explicit_partial_calendar_bounds_survive_row_conversion_and_export():

@@ -401,6 +401,8 @@ def inspect(page, rows, output, width, skin):
     # Chromium paints this SVG attribute, but Editor rejects the entire chart before display.
     if page.locator("svg[vector-effect], svg [vector-effect]").count():
         raise RuntimeError("The rendered SVG uses vector-effect, which is unsupported in Editor")
+    if page.locator("main [data-role]").count():
+        raise RuntimeError("DataLens Cloud rejects data-role in generated HTML. Use data-id for event targets.")
     state = page.evaluate(CHECK)
     failures = [item for item in state if any(item[1:5])]
     if failures:
@@ -485,7 +487,7 @@ def inspect(page, rows, output, width, skin):
       })""")
     if not fits:
         raise RuntimeError(f"Overlapping amounts or clipped share labels at {width}px")
-    column = page.locator("#share-column [data-role=contributions]").evaluate("""labels => {
+    column = page.locator("#share-column [data-id=contributions]").evaluate("""labels => {
       const stack = labels.previousElementSibling, parts = [...stack.children];
       const bar = stack.getBoundingClientRect(), list = labels.getBoundingClientRect();
       return parts.length === 4 && bar.right < list.left && list.left - bar.right <= 18 &&

@@ -21,6 +21,18 @@ def _array(value: Any) -> list:
     return value if isinstance(value, list) else []
 
 
+def _ambiguous_months(bindings: Mapping) -> bool:
+    """Dates alone cannot distinguish month totals from sparse observations."""
+    date = _mapping(bindings.get("date"))
+    data = _mapping(bindings.get("prepared_data"))
+    if (date.get("source_grain") or date.get("mode") == "ordinal" or data.get("currentRanges")
+            or not (date.get("step_parameter") or date.get("granularity") == "auto")):
+        return False
+    labels = _array(data.get("categories")) or [_mapping(r).get("date") for r in _array(data.get("rows"))]
+    return (len(labels) > 1 and all(isinstance(s, str) and re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])-01", s)
+                                    for s in labels) and len(set(labels)) > 1)
+
+
 def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", registry: Any = None) -> list[dict]:
     from datalens_dev_mcp.editor.formatting import source_tabs
 
@@ -52,6 +64,10 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
         ):
             add("widget_hint_missing", "placement/hint", "Укажите методику расчета в подсказке виджета.")
         bindings = _mapping(draft.get("bindings"))
+        if draft.get("recipe_id") == "period_series" and _ambiguous_months(bindings):
+            add("source_grain_unconfirmed", "bindings/date/source_grain",
+                "Все даты приходятся на первое число. Для месячных итогов задайте source_grain=month. "
+                "Для отдельных наблюдений укажите day. Для неполных периодов передайте фактические границы.")
         if draft.get("recipe_id") == "distribution" and bindings.get("view") in ("scatter", "bubble"):
             fields = ["x_label", "y_label"] + (["size_label"] if bindings["view"] == "bubble" else [])
             missing = [field for field in fields if not str(bindings.get(field) or "").strip()]
