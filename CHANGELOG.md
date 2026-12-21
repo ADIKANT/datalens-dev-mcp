@@ -3,6 +3,7 @@
 ## 1.11.4
 
 - Keep provider timeouts within the remaining operation budget when repeated clock readings round an absolute deadline up. Nested reads respect the time reserved for the response and shorter parent deadlines.
+- Skip writing a build stamp to a missing package copy during editable installs. Release wheels and source archives still carry their provenance.
 
 ## 1.11.3
 
