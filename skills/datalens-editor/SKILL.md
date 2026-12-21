@@ -25,7 +25,9 @@ Work from the exact dashboard project/subproject. For a single-tab edit, read th
 
 ## Compilation and verification
 
-The compact `draft_reference` from `dl_compile_recipe` addresses the complete private draft: pass it to validation/create; for update combine its `artifact_path` with exact target identity and fresh revision. A small existing-tab edit uses the observed tabs, not recipe compilation. Reuse packaged renderers rather than reproducing their JavaScript. New KPI/period/table recipes inherit widget title/hint ownership; pass a concrete `bindings.hint` and carry the resulting presentation into placement. Standalone pending placement does not create an internal replacement hint. Business labels, units and source IDs belong in bindings/project overrides.
+Each `dl_compile_recipe` call creates a separate private directory under the selected output root. Give each chart a unique `client_ref`. Pass the returned `draft_reference` unchanged to validation and creation. For an update combine both `artifact_path` and `artifact_sha256` with the exact target identity and fresh saved revision. On a digest mismatch inspect the change and rebuild from the reviewed inputs.
+
+For a small edit to one existing tab, use its observed contents. Reuse the packaged renderers. New KPI, period and table recipes use the widget's title and hint. Supply the calculation in `bindings.hint` and carry it into the placement. Keep business labels, units and source IDs in bindings or project overrides.
 
 `dl_editor_validate` checks static tabs, aliases and runtime restrictions. For a shared step, [validate the selector and all its consumers together](references/templates.md#one-selector-for-two-charts). Verify [observable behavior](../datalens-dashboard/references/decision-quality.md#checks-by-change) with the actual data and a read-only Browser. HTML generated inside an Editor/table cell follows that Editor contract; standalone Page CSP and host messaging do not apply.
 

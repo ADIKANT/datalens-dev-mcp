@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.1
+
+- Keep every compiled chart and its renderer in a separate private folder, even when multiple callers share the same output directory. Return the file digest with the path so validation, creation and updates can detect changes between steps.
+
 ## 1.11.0
 
 - Pin the official DataLens SDK 3.4.0. Keep the existing typed operations and installation checks.

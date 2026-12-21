@@ -609,9 +609,8 @@ def test_installed_shared_control_example_through_public_tools(tmp_path):
     inputs = json.loads(section.split("```json")[1].split("```")[0])
 
     def compile_example(args):
-        folder = tmp_path / args["bindings"]["client_ref"]
         response = call_tool("dl_compile_recipe", {
-            **args, "project_root": str(tmp_path), "output_dir": str(folder),
+            **args, "project_root": str(tmp_path), "output_dir": str(tmp_path / "all"),
         })["structuredContent"]
         assert response["ok"], response
         return response["draft_reference"]
@@ -630,8 +629,10 @@ def test_installed_shared_control_example_through_public_tools(tmp_path):
         actual = [runtime(chart, params=params)["model"]["series"][0]["values"] for chart in (first, second)]
         assert actual == expected, params
     inputs[-1]["bindings"]["date"]["default_step"] = "auto"
+    original = refs.copy()
     refs[-1] = compile_example(inputs[-1])
     failed = call_tool("dl_editor_validate", {"drafts": refs})["structuredContent"]
     assert not failed["ok"] and failed["provider_writes"] == 0
+    assert call_tool("dl_editor_validate", {"drafts": original})["structuredContent"]["ok"]
     assert any(issue["code"] == "selector_default_mismatch" and issue["path"].endswith("consumers/1")
                for issue in failed["items"][0]["errors"])

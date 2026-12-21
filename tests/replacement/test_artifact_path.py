@@ -1,12 +1,101 @@
+import hashlib
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from private_files import assert_private
 from test_l06_object_lifecycle import FakeBackend, FakeReader, rb, service
 
+from datalens_dev_mcp.api.errors import InputContractError
 from datalens_dev_mcp.authoring.artifacts import resolve_artifact
 from datalens_dev_mcp.server import dl_compile_recipe, dl_editor_validate
+
+
+def _make_card(directory, index):
+    return dl_compile_recipe("kpi_sparkline", {
+        "client_ref": f"total-{index}", "metric": {"label": "Volume"},
+        "prepared_data": {"value": index, "previous": 0, "points": []},
+    }, output_dir=str(directory))["draft_reference"]
+
+
+def test_explicit_output_preserves_each_issued_draft_and_existing_files(tmp_path):
+    previous = tmp_path / "draft.json"
+    previous.write_text('{"keep":true}', encoding="utf-8")
+    sibling = tmp_path / "renderer.js"
+    sibling.write_text("keep", encoding="utf-8")
+    refs = [_make_card(tmp_path, index) for index in (1, 2)]
+    refs.append(dl_compile_recipe("native_detail_table", {
+        "dataset_id": "synthetic", "client_ref": "table", "object_name": "Summary",
+        "columns": [{"field_guid": "synthetic-field"}],
+    }, output_dir=str(tmp_path))["draft_reference"])
+    assert len({item["artifact_path"] for item in refs}) == 3
+    assert previous.read_text() == '{"keep":true}' and sibling.read_text() == "keep"
+    result = dl_editor_validate(drafts=refs)
+    assert result["ok"] and not result["provider_writes"], result
+    assert [item["client_ref"] for item in result["items"]] == ["total-1", "total-2", "table"]
+    for ref in refs:
+        path = Path(ref["artifact_path"])
+        assert path.parent.parent == tmp_path.resolve()
+        assert_private(path)
+        assert ref["artifact_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+        if ref != refs[-1]:
+            assert_private(path.with_name("renderer.js"))
+
+
+def test_same_recipe_can_compile_concurrently_under_one_root(tmp_path):
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        refs = list(workers.map(lambda i: _make_card(tmp_path, i), range(8)))
+    assert [resolve_artifact(ref)["client_ref"] for ref in refs] == [f"total-{i}" for i in range(8)]
+
+
+def test_changed_draft_fails_validation_and_creation_before_effects(tmp_path):
+    ref = _make_card(tmp_path, 11)
+    path = Path(ref["artifact_path"])
+    path.write_bytes(path.read_bytes() + b" ")
+    validation = dl_editor_validate(drafts=[ref])
+    assert not validation["ok"] and "artifact_sha256 mismatch" in str(validation)
+    assert resolve_artifact({"artifact_path": str(path)})["client_ref"] == "total-11"
+    backend = FakeBackend([])
+    with pytest.raises(InputContractError, match="artifact_sha256 mismatch"):
+        service(tmp_path, FakeReader({}), backend).create_objects([ref], {"workbook_id": "synthetic"})
+    assert not backend.calls
+
+
+def test_compiled_reference_travels_through_public_tool_contracts(tmp_path):
+    from jsonschema import Draft202012Validator
+
+    from datalens_dev_mcp.server import call_tool, list_tools
+
+    ref = _make_card(tmp_path, 1)
+    tools = {t["name"]: Draft202012Validator(t["inputSchema"]) for t in list_tools()}
+    assert call_tool("dl_editor_validate", {"drafts": [ref]})["structuredContent"]["ok"]
+    args = {"drafts": [ref], "destination": {"workbook_id": "synthetic"}}
+    tools["dl_object_create"].validate(args)
+    address = {"object_type": "editor_chart", "object_id": "chart", "expected_revision": "r1"}
+    tools["dl_object_diff"].validate({**address, **ref})
+    tools["dl_object_update"].validate({"changes": [{**address, **ref}]})
+    for invalid in ({"object_type": "dashboard", "artifact_sha256": ref["artifact_sha256"]},
+                    {**ref, "artifact_sha256": "invalid"}):
+        assert not tools["dl_object_create"].is_valid({**args, "drafts": [invalid]})
+        assert not dl_editor_validate(drafts=[invalid])["ok"]
+
+
+def test_failed_renderer_write_removes_only_its_new_bundle(tmp_path, monkeypatch):
+    from datalens_dev_mcp.authoring import artifacts
+
+    saved = _make_card(tmp_path, 1)
+    original = set(tmp_path.iterdir())
+
+    def fail(path):
+        raise OSError("storage unavailable")
+
+    monkeypatch.setattr(artifacts, "create_private", fail)
+    with pytest.raises(OSError, match="storage unavailable"):
+        _make_card(tmp_path, 2)
+    assert set(tmp_path.iterdir()) == original
+    assert resolve_artifact(saved)["client_ref"] == "total-1"
 
 
 def test_mcp_materialized_compile_returns_reference_not_renderer(tmp_path):
