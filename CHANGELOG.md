@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.3
+
+- Record how long a failed chart read waited in timing-only mode. Keep failed waits separate from successful response times, preserve retry information and omit query values and error bodies.
+
 ## 1.11.2
 
 - Render contribution columns with markup accepted by DataLens Cloud. Flag unsupported `data-role` attributes in custom Editor code. Keep numeric labels readable over native table bars and remove redundant percent headings.

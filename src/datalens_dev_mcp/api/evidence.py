@@ -13,7 +13,13 @@ from time import perf_counter_ns
 from typing import Any
 
 from datalens_dev_mcp.api.discovery import unavailable
-from datalens_dev_mcp.api.errors import DataLensApiError, DataLensSafetyError, InputContractError, safe_diagnostic_id
+from datalens_dev_mcp.api.errors import (
+    DataLensApiError,
+    DataLensSafetyError,
+    InputContractError,
+    error_response,
+    safe_diagnostic_id,
+)
 from datalens_dev_mcp.api.private import check_portable, check_query_output, create_private, secure_delivery_url
 from datalens_dev_mcp.api.schemas import OperationRegistry, resolve
 from datalens_dev_mcp.operation_store import OperationStore
@@ -62,6 +68,14 @@ def _invalid(method: str, reason: str) -> DataLensApiError:
                             remote_code="invalid_response", response_received=True)
 
 
+def chart_timing_failure(exc: Exception) -> dict:
+    # A query error can contain response values, source text or filter parameters.
+    failure = error_response(exc)
+    fields = ("ok", "status", "code", "next_action", "dispatch_state", "response_received",
+              "http_status", "retry_after_sec", "request_id", "trace_id")
+    return {key: failure[key] for key in fields if key in failure}
+
+
 def chart_data(runtime: Any, chart_id: str, branch: str | None = None, revision_id: str | None = None,
                params: dict | None = None, max_rows: int = 500, timing_only: bool = False) -> dict:
     method = "getChartData"
@@ -72,7 +86,16 @@ def chart_data(runtime: Any, chart_id: str, branch: str | None = None, revision_
         request["params"] = params
     registry.validate(method, request)
     start = perf_counter_ns() if timing_only else 0
-    data = runtime.api.read(method, request)
+    try:
+        data = runtime.api.read(method, request)
+    except DataLensApiError as exc:
+        if (not timing_only or exc.method != method or exc.dispatch_state == "not_dispatched"
+                or not (exc.response_received or exc.remote_code == "chart_request_timeout")):
+            raise
+        # Measure the same client call as a successful read. Keep the wait out
+        # of successful latency samples even when an HTTP response arrived.
+        waited = perf_counter_ns() - start
+        return {**chart_timing_failure(exc), "failed_after_ms": round(waited / 1_000_000, 3)}
     elapsed = perf_counter_ns() - start if timing_only else 0
     registry.validate(method, data, response=True)
     tables = data["results"]
