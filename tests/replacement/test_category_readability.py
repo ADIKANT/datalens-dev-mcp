@@ -23,6 +23,7 @@ def test_target_color_describes_outcome_and_keeps_percentage_point_sign():
     metric = {"value_scale": "fraction", "direction": "lower_is_better"}
     out = view("bullet-actual-target", rows, metric=metric)
     assert "План 20,0%" in out["html"]
+    assert ">%<" not in out["html"]
     assert "+0,04 п. п." in out["tip"] and "20,04%" in out["tip"]
     assert "−4,5 п. п." in out["html"]
     assert "background:var(--g-color-text-danger" in out["html"].split('data-id="datum-1"')[0]
@@ -106,7 +107,8 @@ def test_contribution_column_keeps_small_groups_and_unselected_remainder():
     rows = [{"label": "Large", "value": 740, "total": 1000},
             {"label": "Small", "value": 2, "total": 1000}, {"label": "None", "value": 0, "total": 1000}]
     out = view("share-column", rows, width=292, metric={"unit": "kg", "number_kind": "volume"})
-    bars, labels = out["html"].split('data-role="contributions"')
+    assert set(re.findall(r"\s(data-[\w-]+)=", out["html"])) == {"data-id"}
+    bars, labels = out["html"].split('data-id="contributions"')
     assert "74,0%" in bars and "0,2%" not in bars
     assert "Large" in labels and "740 kg" in labels and "74,0%" not in labels
     assert "Small" in labels and "0,2%" in labels and "None" in labels and "0,0%" in labels

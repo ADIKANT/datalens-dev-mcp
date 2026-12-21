@@ -189,6 +189,9 @@ def test_table_keeps_native_links_numeric_bars_and_clean_export():
     assert a[0]["link"] == {"href": "https://example.org/i/5%2Fa%3F%23", "newWindow": True}
     assert "link" not in b[0] and "link" not in c[0]
     assert a[1]["value"] == -12 and a[1]["formattedValue"] == "−12,0"
+    # The native bar extends under its label. Avoid a solid line through the digits.
+    assert table["head"][1]["barHeight"] == "100%"
+    assert a[1]["barColor"].startswith("rgba(") and a[1]["barColor"] == b[1]["barColor"]
     assert a[2]["formattedValue"] == "87,0%" and b[2]["value"] == 0
     assert c[1]["value"] is None and c[1]["type"] == "number"
     assert table["footer"][0]["cells"][1]["type"] == "number"

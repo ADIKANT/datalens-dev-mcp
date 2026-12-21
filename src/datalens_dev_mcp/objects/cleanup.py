@@ -94,6 +94,7 @@ class CleanupService:
         graph: dict[str, list[str]] = {}
         consumers: dict[str, list[str]] = {}
         issues: list[dict[str, Any]] = []
+        rate_limit: dict[str, Any] | None = None
         completed_reads: list[dict[str, str]] = []
         required_reads = {(kind, item["object_id"]) for item in normalized for kind in ("object", "from", "to")}
         required_reads.update((kind, item["object_id"]) for item in roots for kind in ("object", "from"))
@@ -122,12 +123,17 @@ class CleanupService:
             return read_cache[key]
 
         def issue(identity: str, exc: Exception) -> None:
+            nonlocal rate_limit
             if isinstance(exc, DataLensApiError):
                 detail = error_response(exc)
             else:
                 detail = {"code": "incomplete_relations", "error": safe_error_text(exc),
                           "next_action": "Resolve incomplete provider evidence before deletion."}
             issues.append({"object_id": identity, "phase": budget.phase, **detail})
+            if detail.get("code") == "rate_limited":
+                # A quota response applies to the scan, even across method changes.
+                # Keep unread IDs in progress and leave any later attempt to the caller.
+                rate_limit = detail
         snapshots: dict[str, Any] = {}
 
         def related(identity: str, direction: str) -> list[str]:
@@ -153,12 +159,14 @@ class CleanupService:
             return result
 
         for root in roots:
+            if rate_limit:
+                break
             try:
                 snapshots[root["object_id"]] = get(root)
             except (DataLensApiError, ValueError, TypeError) as exc:
                 issue(root["object_id"], exc)
         queue = deque(item["object_id"] for item in roots)
-        while queue:
+        while queue and not rate_limit:
             identity = queue.popleft()
             if identity in preserve:
                 continue
@@ -178,6 +186,8 @@ class CleanupService:
         # Explicit outbound and inbound reads: inventory order is never dependency order.
         # Public API linkDirection=from gives dependencies; to gives consumers.
         for item in normalized:
+            if rate_limit:
+                break
             identity = item["object_id"]
             try:
                 snapshots[identity] = get(item)
@@ -247,7 +257,7 @@ class CleanupService:
             "candidates": normalized,
             "preserve_roots": roots,
             "preserve": [item for item in normalized if item["object_id"] in preserve],
-            "delete": [by_id[identity] for identity in order],
+            "delete": [] if rate_limit else [by_id[identity] for identity in order],
             "dependency_fingerprint": _digest({
                 "graph": graph, "consumers": consumers,
                 "snapshots": {key: _cleanup_snapshot(value) for key, value in snapshots.items()},
@@ -255,7 +265,8 @@ class CleanupService:
             "issues": issues,
             "scope": "exact candidates and API-visible relations; no tenant-wide inventory claim",
         }
-        code = issues[0]["code"] if issues else "complete"
+        primary = rate_limit or (issues[0] if issues else {})
+        code = primary.get("code", "complete")
         observed = {identity: {"identity": snapshot.get("identity"),
                                "snapshot_digest": _digest(_cleanup_snapshot(snapshot)),
                                "workbook_id": (snapshot.get("object") or {}).get("workbookId")
@@ -270,7 +281,8 @@ class CleanupService:
                 "progress": {**budget.progress(), "completed_reads": completed_reads, "remaining_reads": pending_reads,
                              "completed_read_count": len(completed_reads), "remaining_read_count": len(pending_reads),
                              "remaining_count_kind": "known; undiscovered dependencies may add reads"},
-                **({"next_action": issues[0].get("next_action", "Resolve the reported dependency conflict.")}
+                **({"retry_after_sec": primary["retry_after_sec"]} if "retry_after_sec" in primary else {}),
+                **({"next_action": primary.get("next_action", "Resolve the reported dependency conflict.")}
                    if issues else {})}
 
     def apply(self, preview: dict[str, Any], *, confirmed_delete: list[dict[str, Any]],
@@ -325,6 +337,11 @@ class CleanupService:
                 record.update(status="preview_changed", preview=fresh, new_delete_dispatched=False,
                               progress=budget.progress(), next_action="No new delete was dispatched in this operation. "
                               "This says nothing about an older operation's unknown effect; reconcile its own receipt.")
+                if fresh["code"] == "rate_limited":
+                    record["code"] = fresh["code"]
+                    record["next_action"] += " " + fresh["next_action"]
+                    if "retry_after_sec" in fresh:
+                        record["retry_after_sec"] = fresh["retry_after_sec"]
                 return self.store.put(record)
             record["observed_objects"] = fresh["observed_objects"]
             self.store.put(record)

@@ -111,7 +111,11 @@ function prepareTime(data, date, recipe) {
     throw new Error('date.mode must be auto, calendar, temporal or ordinal');
   }
   const grains = ['day', 'week', 'month', 'quarter', 'year'];
-  let granularity = date.granularity || (grains.includes(data.grain) ? data.grain : null);
+  // Шаг наблюдений задает источник. Первое число само по себе не означает итог месяца.
+  const sourceGrain = !kpi && date.source_grain;
+  const periods = sourceGrain && sourceGrain !== 'day';
+  let granularity = date.granularity || sourceGrain ||
+    (grains.includes(data.grain) ? data.grain : null);
   // Общий параметр меняет только серии, которым разрешена календарная агрегация.
   const shared = !kpi && Boolean(date.step_parameter);
   if (shared) {
@@ -140,14 +144,14 @@ function prepareTime(data, date, recipe) {
   }
   // Один момент может попадать в разные дни календаря проекта и UTC.
   const auto = granularity === 'auto';
-  const regroup = auto || shared;
+  const regroup = auto || shared || Boolean(sourceGrain);
   const localDay = date.time_zone && (regroup || mode !== 'temporal') ?
     projectDay(date.time_zone) : null;
   const labels = localDay ? sourceDates.map(localDay) : sourceDates;
   const timestamps = labels.map(timestampOf);
   const chronological = localDay && regroup ? sourceDates.map(timestampOf) : timestamps;
   if (timestamps.some(value => !Number.isFinite(value))) {
-    if (mode !== 'auto' || date.granularity || shared || date.cumulative) {
+    if (mode !== 'auto' || date.granularity || shared || sourceGrain || date.cumulative) {
       throw new Error('calendar dates must be ISO dates or timestamps');
     }
     return {
@@ -165,7 +169,10 @@ function prepareTime(data, date, recipe) {
     const first = timestamps[indices[0]];
     const last = timestamps[indices[indices.length - 1]];
     const days = Math.floor(last / dayMs) - Math.floor(first / dayMs) + 1;
-    granularity = days <= 14 ? 'day' : days <= 60 ? 'week' : 'month';
+    granularity = periods ? sourceGrain : days <= 14 ? 'day' : days <= 60 ? 'week' : 'month';
+  }
+  if (sourceGrain && !date.source_steps.includes(granularity)) {
+    throw new Error('Selected calendar step splits source periods');
   }
 
   // В автоматическом режиме границы недель идут по понедельникам, месяцев по первому дню.
@@ -188,15 +195,15 @@ function prepareTime(data, date, recipe) {
   let grid = Array.from(groups.keys());
 
   // Добавляем месяцы, а не фиксированное число дней. Это учитывает високосные годы.
-  function next(time) {
-    if (granularity === 'day') return time + dayMs;
-    if (granularity === 'week') return time + 7 * dayMs;
+  function next(time, grain = granularity) {
+    if (grain === 'day') return time + dayMs;
+    if (grain === 'week') return time + 7 * dayMs;
     const d = new Date(time);
     const step = {
       month: 1,
       quarter: 3,
       year: 12
-    } [granularity];
+    } [grain];
     if (d.getUTCDate() !== 1 || d.getUTCMonth() % step) {
       throw new Error('Calendar grid requires dates at the start of the selected period');
     }
@@ -272,6 +279,21 @@ function prepareTime(data, date, recipe) {
 
   // Готовые подписи периода сохраняем. Для меток времени нужен календарь проекта.
   const edge = value => localDay && /^\d{4}-\d{2}-\d{2}T/.test(value) ? localDay(value) : value;
+  // Дата месячного итога обозначает весь месяц. Явные границы имеют приоритет.
+  function coverage(source, explicit) {
+    if (!periods || !Array.isArray(source)) return explicit || source;
+    return source.map((label, i) => {
+      if (label == null || String(label).includes(' — ')) return explicit?.[i] || label;
+      const start = String(edge(label)).slice(0, 10);
+      const time = timestampOf(start);
+      if (!Number.isFinite(time) || (sourceGrain === 'week' && new Date(time).getUTCDay() !==
+          1)) {
+        throw new Error('Expected the first calendar day of a source period');
+      }
+      const end = new Date(next(time, sourceGrain) - dayMs).toISOString().slice(0, 10);
+      return explicit?.[i] || start + ' — ' + end;
+    });
+  }
   // Сдвигаем текущий и сопоставимый ряды вместе с их подписями.
   function ranges(source) {
     return grid.map(time => {
@@ -314,12 +336,12 @@ function prepareTime(data, date, recipe) {
     categories: dates,
     series
   };
-  if (regroup) {
-    result.currentRanges = ranges(labels);
-    if (data.comparisonCategories) result.comparisonRanges = ranges(data.comparisonCategories);
-  }
-  for (const key of ['comparisonCategories', 'currentRanges', 'comparisonRanges']) {
-    if (Array.isArray(data[key])) result[key] = ranges(data[key]);
+  const current = coverage(regroup ? labels : null, data.currentRanges);
+  const previous = coverage(regroup ? data.comparisonCategories : null, data.comparisonRanges);
+  if (Array.isArray(current)) result.currentRanges = ranges(current);
+  if (Array.isArray(previous)) result.comparisonRanges = ranges(previous);
+  if (Array.isArray(data.comparisonCategories)) {
+    result.comparisonCategories = ranges(data.comparisonCategories);
   }
   return result;
 }

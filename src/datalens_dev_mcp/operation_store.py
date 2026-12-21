@@ -519,7 +519,7 @@ def compact_operation(record: dict[str, Any]) -> dict[str, Any]:
                     "auth_scope", "provider_scope", "ordered_delete_digest", "preserve_roots", "dependency_fingerprint",
                     "preview_digest", "progress", "new_delete_dispatched", "observed_objects", "runtime",
                     "store_version", "repeat_of", "task_complete", "semantic_contract", "owner_active",
-                    "readback_verified", "effect_outcome", "code")
+                    "readback_verified", "effect_outcome", "code", "retry_after_sec")
         if key in record
     }
     compact_items = []

@@ -8,6 +8,7 @@ Recipe output is accepted only when the named consumer applies the property. A v
 | Dataset `row_fields` | Saved field readback, projected Sources and Prepare | Required roles resolve by GUID and title. Unknown and missing roles fail before a write. |
 | `calendar_window` | Independent daily KPI calculation | Compare selected and prior ranges, leap days, ISO week-years and incomplete coverage. |
 | `date.step_parameter` | Shared selector and time-series aggregation | Change the step once and verify each bound chart, its unit and totals. |
+| `date.source_grain` | Calendar coverage and allowed selector options | Compare both period ends in the tooltip and export. Keep supplied partial ranges and reject steps that split totals. |
 | Source timestamps | `source_status` | Keep the business cutoff separate from the verified time and kind of update. |
 | Object name | SDK create/update metadata | Saved object metadata contains the requested name. |
 | Visible title and owner | Dashboard widget, Wizard title, or Editor renderer | The title appears exactly once at the selected owner. |

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.2
+
+- Render contribution columns with markup accepted by DataLens Cloud. Flag unsupported `data-role` attributes in custom Editor code. Keep numeric labels readable over native table bars and remove redundant percent headings.
+- Distinguish dated observations from calendar totals with `date.source_grain`. Show the inclusive end of each source period in tooltips and exports, retain supplied partial ranges and check the shared selector against each chart.
+- Stop cleanup discovery on HTTP 429. Report unread dependencies and the observed retry delay, including when a preflight recheck stops before deletion.
+
 ## 1.11.1
 
 - Keep every compiled chart and its renderer in a separate private folder, even when multiple callers share the same output directory. Return the file digest with the path so validation, creation and updates can detect changes between steps.

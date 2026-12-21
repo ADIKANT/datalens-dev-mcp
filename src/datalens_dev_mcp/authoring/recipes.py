@@ -16,6 +16,7 @@ from datalens_dev_mcp.authoring.colors import wizard_colors
 from datalens_dev_mcp.authoring.models import DraftBundle
 from datalens_dev_mcp.authoring.profiles import _deep_merge, get_authoring_defaults
 from datalens_dev_mcp.authoring.template_bindings import (
+    SOURCE_STEPS,
     check_template_inputs,
     control_params,
     editor_examples,
@@ -99,6 +100,12 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
             schema["required"] = ["metric"]
             schema["anyOf"] = [{"required": ["rows", "columns"]}, {"required": ["template"]}]
         if recipe_id == "period_series":
+            schema["properties"]["date"]["properties"]["source_grain"] = {
+                "enum": list(SOURCE_STEPS),
+                "description": "One source value per calendar period starting on its first day. "
+                               "Supply currentRanges and comparisonRanges for partial periods. "
+                               "Omit for dated observations.",
+            }
             schema["required"] = ["metric"]
             schema["anyOf"] = [{"required": ["date", "comparison"]}, {"required": ["template"]}]
         if recipe_id == "selector":
@@ -878,6 +885,8 @@ def _binding_tabs(
         if recipe_id == "period_series" or (recipe_id == "kpi_sparkline" and contract["kpi"]["sparkline"]):
             helpers.append(_packaged_js("temporal_prepare.js"))
             if recipe_id == "period_series":
+                if "source_grain" in date:
+                    date["source_steps"] = SOURCE_STEPS[date["source_grain"]]
                 date["template"] = bindings.get("template")
                 date["series_label"] = contract["visible_title"]["text"]
                 date["series_unit"] = contract["labels"]["unit"]

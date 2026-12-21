@@ -4,6 +4,8 @@ Apply this to new code and the requested part of an existing chart. Read the act
 
 ## Layout checks for custom Editor charts
 
+Use `data-id` for event targets in `Editor.generateHtml`. Cloud rejects `data-role` even on a plain `div`. Check `js_html_attribute` warnings and test the actual chart after saving. A local browser can display markup that Editor rejects.
+
 Keep the packaged renderer for a supported view. When adapting an existing custom widget, place the controls, individual legend keys and unit in the same wrapping flex row. The period template uses `seriesToolbar(controls, keys, unit)` inside its render function. Escape dynamic text before composing markup. Let each key wrap independently. Give the plot the remaining height. Test widths where the controls and the first key just fit. Keep each mode's question, dimension and unit consistent with the widget title.
 
 Allow a short sparkline to scale horizontally to its content width. Use an ordinary stroke, a full-width SVG and `preserveAspectRatio="none"` for sparklines. Omit `vector-effect` because the DataLens Cloud sanitizer rejects the whole chart. Verify stroke thickness and pointer targets inside DataLens even when the browser preview succeeds. Verify plotted endpoints against the value row. For a wide table keep the header and row label visible on scroll, expose column definitions through hover, and test both sorting and hover on the same header. Keep date, source and unit evidence in sync with the selected period.
