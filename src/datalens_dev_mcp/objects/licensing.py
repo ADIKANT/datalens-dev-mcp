@@ -1,6 +1,6 @@
 """Account-level cost exposure and user-specific license checks.
 
-The SDK 3.3.1 converter assumes creator licenses. Preserve viewer and quarantine fields as delivered
+The SDK 3.4.0 converter assumes creator licenses. Preserve viewer and quarantine fields as delivered
 by the verified edition-specific provider contract.
 """
 

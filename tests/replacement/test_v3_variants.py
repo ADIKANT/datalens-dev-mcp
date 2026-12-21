@@ -171,12 +171,13 @@ def test_self_managed_ydb_requires_explicit_tls():
         connection_parameters({"type": "ydb", "parameters": {}}, "example", caps.registry)
 
 
-def test_cloud_alternatives_keep_revision_and_content_separate():
+def _cloud_alternatives():
     doc = spec("yacloud", "createWizardChart", "getWizardChart", "updateWizardChart", "updateHtmlPage")
     definitions = doc["components"]["schemas"]
     charts = definitions["WizardV1ConfigSchema"]["properties"]["visualization"]["oneOf"]
-    for index in (3, 4):
-        charts[index]["properties"]["colors"]["properties"]["settings"]["properties"]["fill"] = {
+    layer = definitions["WizardV1CombinedChartLayerSchema"]["oneOf"][2]
+    for chart in (charts[3], charts[4], layer):
+        chart["properties"]["colors"]["properties"]["settings"]["properties"]["fill"] = {
             "type": "object", "required": ["type", "opacity"], "properties": {
                 "type": {"type": "string", "enum": ["solid", "gradient"]},
                 "opacity": {"type": "number", "minimum": 0, "maximum": 100},
@@ -186,6 +187,131 @@ def test_cloud_alternatives_keep_revision_and_content_separate():
     settings["comparisonType"]["enum"][2:2] = ["today-week-ago", "yesterday-week-ago"]
     for key in ("positiveColor", "negativeColor"):
         settings[key]["properties"]["color"]["pattern"] = r"^#(?:[\da-fA-F]{3}|[\da-fA-F]{6})$"
+    return doc
+
+
+@pytest.fixture
+def observed_cloud(monkeypatch):
+    from datalens_dev_mcp import server
+    from datalens_dev_mcp.api import catalog
+
+    caps = InstallationCapabilities(DataLensConfig(), automatic=False)
+    caps.apply(_cloud_alternatives())
+    assert not caps.incompatible
+    monkeypatch.setattr(catalog, "current_capabilities", lambda: caps)
+    monkeypatch.setattr(server, "current_capabilities", lambda: caps)
+    return caps
+
+
+@pytest.mark.parametrize("mode", ["today-week-ago", "yesterday-week-ago"])
+def test_cloud_daily_comparisons_require_observed_day_option(observed_cloud, tmp_path, mode):
+    import json
+
+    from test_native_wizard import DATE, draft
+
+    from datalens_dev_mcp.authoring.validation import validate_drafts
+    from datalens_dev_mcp.server import call_tool
+    from datalens_dev_mcp.wizard.native import validate_native_change
+
+    result = call_tool("dl_capabilities", {"visualization": "indicator"})["structuredContent"]
+    assert mode in result["visualization"]["settings"]["metricComparison.settings.comparisonType"]
+    settings = {"dateField": DATE, "comparisonType": mode, "period": "day",
+                "positiveColor": {"type": "custom", "color": "#31aB90"}}
+    obj = draft("indicator", metricComparison={"settings": settings})
+    assert not validate_drafts([obj])["ok"]
+    result = call_tool("dl_editor_validate", {"drafts": [obj], "destination": {"workbook_id": "synthetic"},
+                                             "output_dir": str(tmp_path)})["structuredContent"]
+    assert result["ok"], result
+    with open(result["items"][0]["prepared_request"]["artifact_path"], encoding="utf-8") as stream:
+        before = json.load(stream)
+    confirmed = before["data"]["visualization"]["metricComparison"]["settings"]
+    assert confirmed["comparisonType"] == mode and confirmed["period"] == "day"
+    after = deepcopy(before)
+    after["data"]["visualization"]["metricComparison"]["settings"]["period"] = "week"
+    with pytest.raises(ValueError, match="period=day"):
+        validate_native_change(before, after, observed_cloud.registry)
+    for interval in ("week", "quarter", None):
+        settings["period"] = interval
+        if interval is None:
+            del settings["period"]
+        result = call_tool("dl_editor_validate", {"drafts": [obj]})["structuredContent"]
+        assert not result["ok"] and "period=day" in str(result)
+
+
+@pytest.mark.parametrize("kind", ["area", "area_100p", "combined_chart"])
+def test_cloud_area_fill_requires_verified_visualization(observed_cloud, tmp_path, kind):
+    import json
+
+    from test_native_wizard import DATE, REVENUE, draft
+
+    from datalens_dev_mcp.authoring.validation import validate_drafts
+    from datalens_dev_mcp.server import call_tool
+    from datalens_dev_mcp.wizard.native import validate_native_change
+
+    fill = {"type": "gradient", "opacity": 35}
+    combined = kind == "combined_chart"
+    obj = (draft(kind, roles={"x": [DATE["guid"]]}, layers=[
+        {"type": "area", "y": REVENUE["guid"], "area_fill": fill},
+    ]) if combined else draft(kind, area_fill=fill))
+    assert not validate_drafts([obj])["ok"]
+    assert not validate_drafts([obj], installation="enterprise")["ok"]
+    result = call_tool("dl_editor_validate", {"drafts": [obj], "destination": {"workbook_id": "synthetic"},
+                                             "output_dir": str(tmp_path)})["structuredContent"]
+    assert result["ok"], result
+    with open(result["items"][0]["prepared_request"]["artifact_path"], encoding="utf-8") as stream:
+        before = json.load(stream)
+    after = deepcopy(before)
+    visual = after["data"]["visualization"]
+    if combined:
+        visual = visual["layers"][0]
+    else:
+        features = call_tool("dl_capabilities", {"visualization": kind})["structuredContent"]
+        assert features["visualization"]["settings"]["colors.settings.fill.type"] == ["solid", "gradient"]
+    actual = visual["colors"]["settings"]["fill"]
+    assert actual == fill
+    actual["opacity"] = 101
+    with pytest.raises(ValueError, match="colors.settings.fill"):
+        validate_native_change(before, after, observed_cloud.registry)
+    assert not validate_drafts([draft("line", area_fill=fill)], registry=observed_cloud.registry)["ok"]
+
+
+@pytest.mark.parametrize("fill", [
+    {"type": "other", "opacity": 33}, {"type": "solid", "opacity": -1},
+    {"type": "solid", "opacity": float("nan")}, {"type": "solid", "opacity": True},
+    {"type": "solid", "opacity": 24, "unexpected": 1}, {"type": "solid"},
+])
+def test_invalid_cloud_fill_rejected_locally(observed_cloud, fill):
+    from test_native_wizard import draft
+
+    from datalens_dev_mcp.authoring.validation import validate_drafts
+
+    assert not validate_drafts([draft("area", area_fill=fill)], registry=observed_cloud.registry)["ok"]
+
+
+def test_area_fill_and_measure_colors_survive_projection(observed_cloud, tmp_path):
+    import json
+
+    from test_native_wizard import DATE, REVENUE, SECOND, draft
+
+    from datalens_dev_mcp.authoring.validation import validate_drafts
+
+    fill = {"type": "solid", "opacity": 0}
+    colors = {REVENUE["guid"]: "#166B52", SECOND["guid"]: "#BC6800"}
+    obj = draft("area", roles={"x": [DATE["guid"]], "y": list(colors)}, measure_colors=colors, area_fill=fill)
+    result = validate_drafts([obj], registry=observed_cloud.registry,
+                             destination={"workbook_id": "synthetic"}, output_dir=str(tmp_path))
+    assert result["ok"], result
+    with open(result["items"][0]["prepared_request"]["artifact_path"], encoding="utf-8") as stream:
+        settings = json.load(stream)["data"]["visualization"]["colors"]["settings"]
+    assert settings["fill"] == fill
+    assert settings["mountedColors"] == {"Revenue": "#166B52", "Orders": "#BC6800"}
+
+
+def test_cloud_alternatives_keep_revision_and_content_separate():
+    doc = _cloud_alternatives()
+    definitions = doc["components"]["schemas"]
+    charts = definitions["WizardV1ConfigSchema"]["properties"]["visualization"]["oneOf"]
+    settings = charts[11]["properties"]["metricComparison"]["properties"]["settings"]["properties"]
     branches = definitions["UpdateHtmlPageArgs"]["anyOf"]
     branches.reverse()
     revision, content = [branch["properties"] for branch in branches]

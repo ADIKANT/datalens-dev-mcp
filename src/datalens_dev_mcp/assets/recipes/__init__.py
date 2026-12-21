@@ -1,7 +1,14 @@
 """Assemble the self-contained functions that DataLens serializes independently."""
 
+import json
 from importlib.resources import files
 from textwrap import indent
+
+# Unrated series share these swatches across Wizard and Editor.
+SERIES_PALETTE = (
+    "#2866B2", "#7554AB", "#128197", "#DD922A", "#A64F99", "#46A4BE",
+    "#6666C2", "#5799DF", "#A482D3", "#235078", "#D174A9", "#58677F",
+)
 
 
 def renderer_source(name: str) -> str:
@@ -30,7 +37,11 @@ def expand_fragments(template: str) -> str:
     for line in template.splitlines(keepends=True):
         if line.strip() in fragments:
             prefix = line[:len(line) - len(line.lstrip())]
-            sections.append(indent(root.joinpath(fragments[line.strip()]).read_text(encoding="utf-8"), prefix))
+            name = fragments[line.strip()]
+            source = root.joinpath(name).read_text(encoding="utf-8")
+            if name == "series_colors.js":
+                source = source.replace("__SERIES_PALETTE__", json.dumps(SERIES_PALETTE))
+            sections.append(indent(source, prefix))
         else:
             sections.append(line)
     return "".join(sections)

@@ -102,7 +102,7 @@ def test_read_auth_refresh_has_one_owner_and_one_retry() -> None:
 
 def test_operation_registry_records_real_sdk_coverage() -> None:
     registry = OperationRegistry.load()
-    assert SDK_VERSION == "3.3.1"
+    assert SDK_VERSION == "3.4.0"
     assert registry.get("createWizardChart")["backend"] == "official_sdk"
     assert registry.get("createEditorChart")["backend"] == "official_sdk"
     assert registry.get("createDashboard")["backend"] == "official_sdk"
@@ -117,7 +117,7 @@ def test_l02_tools_expose_auth_and_versioned_schema_without_generic_rpc() -> Non
     assert "dl_rpc_expert" not in names
     result = call_tool("dl_method_schema", {"method": "createWizardChart"})["structuredContent"]
     assert result["operation"]["backend"] == "official_sdk"
-    assert result["operation"]["verified"] == "sdk_3.3.1"
+    assert result["operation"]["verified"] == "sdk_3.4.0"
 
 
 def test_create_tool_describes_nested_typed_dataset_contract() -> None:
