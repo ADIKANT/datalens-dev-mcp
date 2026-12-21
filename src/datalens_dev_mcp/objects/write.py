@@ -891,6 +891,11 @@ class ObjectMutationService:
         desired = item.get("desired") or {}
         actual_intent = _readback_intent(target["object_type"], _recordable(payload, target["object_type"]))
         desired_intent = _readback_intent(target["object_type"], desired)
+        if target["object_type"] == "wizard_chart" and item.get("write_returned"):
+            imported = _wizard_workbook_import(desired_intent, item.get("intent") or {}, target["object_id"])
+            if imported is not None:
+                desired_intent = imported
+                actual_intent = actual_intent.get("entry", actual_intent)
         inline_created = False
         if target["object_type"] == "html_page":
             from datalens_dev_mcp.maintenance import html_semantic_content
@@ -1264,6 +1269,21 @@ def _usable_full_read(readback: dict[str, Any]) -> bool:
         and value.get("read_view", "full") == "full"
         for value in (readback, payload)
     )
+
+
+def _wizard_workbook_import(desired: dict, intent: dict, object_id: str) -> dict | None:
+    """A retained create receipt can contain the original Wizard response snapshot."""
+    workbook = intent.get("destination", {}).get("workbook_id")
+    if not workbook or not intent.get("name") or "snapshot" not in intent.get("content_fields", ()):
+        return None
+    source = desired.get("entry", desired)
+    if (not isinstance(source, dict) or not source.get("entryId") or not source.get("type")
+            or not isinstance(source.get("data"), dict)):
+        return None
+    # The raw converter takes the chart and annotation from the template.
+    # Identity, workbook and name must match the acknowledged destination.
+    result = {key: source[key] for key in ("data", "annotation", "type", "version") if key in source}
+    return dict(result, entryId=object_id, workbookId=workbook, name=intent["name"])
 
 
 def _readback_intent(object_type: str, desired: dict[str, Any]) -> dict[str, Any]:
