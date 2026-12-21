@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import sys
 import time
 from collections.abc import Callable
@@ -28,7 +27,8 @@ from datalens_dev_mcp.api.errors import (
 )
 from datalens_dev_mcp.api.runtime import get_runtime
 from datalens_dev_mcp.authoring.artifacts import (
-    default_recipe_artifact_dir,
+    artifact_reference,
+    default_recipe_artifact_root,
     resolve_artifact,
 )
 from datalens_dev_mcp.authoring.profiles import get_authoring_defaults
@@ -694,21 +694,11 @@ def dl_compile_recipe(
     project_root: str | None = None,
     reference: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    generated_dir = default_recipe_artifact_dir(recipe_id) if output_dir is None else None
-    materialize_dir = str(generated_dir) if generated_dir is not None else output_dir
-    try:
-        result = compile_recipe(
-            recipe_id,
-            bindings,
-            presentation,
-            materialize_dir,
-            project_root=project_root,
-            reference=reference,
-        )
-    except Exception:
-        if generated_dir is not None:
-            shutil.rmtree(generated_dir, ignore_errors=True)
-        raise
+    result = compile_recipe(
+        recipe_id, bindings, presentation,
+        default_recipe_artifact_root() if output_dir is None else output_dir,
+        project_root=project_root, reference=reference,
+    )
     # Issued drafts are resumable work products. A later compile cannot evict
     # them; users explicitly remove their own outputs when no longer needed.
     # The local consumer reads the same artifact. Do not make the model
@@ -725,7 +715,7 @@ def dl_compile_recipe(
         "warnings": result.get("warnings", []),
         "profile": {key: result["defaults"][key] for key in ("profile_version", "applied_sources", "conflicts")},
         "placement": result["draft"]["placement"],
-        "draft_reference": {"artifact_path": result["files"]["draft.json"]},
+        "draft_reference": artifact_reference(result["files"]["draft.json"]),
     }
 
 
@@ -1180,7 +1170,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "recipe_id": {"type": "string", "minLength": 1},
                 "bindings": {"type": "object", "description": "Set template from recipe_contract.templates. Supply saved Dataset fields with role mappings in row_fields or one explicit data route. source uses meta, sources_js, optional params and data-only prepare_js."},
                 "presentation": {"type": ["object", "null"]},
-                "output_dir": {"type": ["string", "null"]},
+                "output_dir": {"type": ["string", "null"],
+                               "description": "Parent for private per-call folders. Reuse the entire draft_reference including artifact_sha256."},
                 "project_root": {"type": ["string", "null"]},
                 "reference": {"type": ["object", "null"]},
             },

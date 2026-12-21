@@ -297,6 +297,7 @@ DRAFT = {
     "properties": {
         "object_type": STRING,
         "artifact_path": STRING,
+        "artifact_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
         "client_ref": STRING,
         "validation_scope": {
             "enum": ["complete_draft", "supplied_tabs"],
@@ -342,6 +343,7 @@ DRAFT = {
         },
     },
     "anyOf": [{"required": ["object_type"]}, {"required": ["artifact_path"]}],
+    "dependentRequired": {"artifact_sha256": ["artifact_path"]},
     "additionalProperties": True,
 }
 READ_VIEW = {"type": "string", "enum": ["full", "summary", "projection"], "default": "full"}

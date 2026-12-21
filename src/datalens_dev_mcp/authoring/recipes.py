@@ -197,10 +197,10 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
                                 "kpi_value_mode": "last or additive sum; periods requires aggregate and current selector; previous only when effective comparison is enabled",
                                 "kpi_needs": "Effective user/project/explicit presentation controls Sources: current total always, trend only for sparkline, previous total only for comparison. Date remains required for period filters."},
             "artifact_inputs": {
-                "create": {"tool": "dl_object_create", "input": "drafts: typed objects or {artifact_path}; client_ref and depends_on bind batch references"},
-                "static_editor": {"tool": "dl_editor_validate", "input": "draft: {variant, tabs: {filename: source}}; e.g. meta.json, sources.js, prepare.js. For a typed create/compiled artifact use drafts: [{artifact_path}]."},
-                "compiled_update": {"tool": "dl_object_update", "input": "changes: [{object_type, object_id, expected_revision, artifact_path}]",
-                                    "artifact": "Use dl_compile_recipe files.draft.json unchanged; recipe_id, bindings, effective config and tabs are validated together. Raw tabs are not a compiled artifact."},
+                "create": {"tool": "dl_object_create", "input": "Supply typed drafts or unchanged draft_reference objects in drafts. Assign each client_ref once and bind dependencies with depends_on."},
+                "static_editor": {"tool": "dl_editor_validate", "input": "Use draft for a variant with filename-keyed tabs. Send compiled draft_reference objects together in drafts."},
+                "compiled_update": {"tool": "dl_object_update", "input": "changes: [{object_type, object_id, expected_revision, artifact_path, artifact_sha256}]",
+                                    "artifact": "Reuse both fields of draft_reference from dl_compile_recipe. The recipe, bindings, effective config and tabs are checked together."},
             }}
 
 
@@ -406,19 +406,11 @@ def compile_recipe(
 
     file_map: dict[str, str] = {}
     if output_dir is not None:
-        from datalens_dev_mcp.authoring.artifacts import write_private_json
+        from datalens_dev_mcp.authoring.artifacts import write_recipe_bundle
         from datalens_dev_mcp.config import DataLensConfig
 
         draft["provider_scope"] = DataLensConfig.from_env().scope_id()
-        destination = Path(output_dir).expanduser().resolve()
-        destination.mkdir(parents=True, exist_ok=True)
-        bundle_path = destination / "draft.json"
-        write_private_json(bundle_path, draft)
-        file_map["draft.json"] = str(bundle_path)
-        if renderer_text:
-            renderer_path = destination / "renderer.js"
-            renderer_path.write_text(renderer_text, encoding="utf-8")
-            file_map["renderer.js"] = str(renderer_path)
+        file_map = write_recipe_bundle(Path(output_dir), recipe_id, draft, renderer_text)
     return {
         "ok": True,
         "recipe_id": recipe_id,
