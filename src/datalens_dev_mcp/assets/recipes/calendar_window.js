@@ -1,6 +1,7 @@
 // Для календарной карточки нужны дневные суммы и полная история обоих интервалов.
 // День без операций источник передает нулем. Пропуск нельзя подменять нулем.
-module.exports = function calendarWindow(data, windowSpec, locale) {
+function calendarWindow(data, windowSpec, locale, timeZone) {
+  // @include isoWeek
   const empty = {
     value: null,
     previous: null,
@@ -14,11 +15,12 @@ module.exports = function calendarWindow(data, windowSpec, locale) {
   if (!Array.isArray(data?.rows)) throw new Error('Expected daily rows');
   if (!data.rows.length) return empty;
   const oneDay = 86400000;
+  const localDay = timeZone ? projectDay(timeZone) : null;
   const iso = timestamp => new Date(timestamp).toISOString().slice(0, 10);
 
   // Сравнение с исходной датой отсекает несуществующие дни.
   function timestamp(date) {
-    const day = String(date).slice(0, 10);
+    const day = localDay ? localDay(date) : String(date).slice(0, 10);
     const t = Date.parse(day);
     if (!Number.isFinite(t) || iso(t) !== day) throw new Error('Invalid daily date');
     return t;
@@ -118,4 +120,4 @@ module.exports = function calendarWindow(data, windowSpec, locale) {
     current_period: caption(from, to),
     previous_period: caption(previousFrom, previousTo)
   };
-};
+}

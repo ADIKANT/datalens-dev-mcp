@@ -56,8 +56,8 @@ module.exports = function renderWeeklyTotals(data, config) {
         const period = Number(widths.period) > 0 ? Number(widths.period) : 82;
         const last = Number(widths.total) > 0 ? Number(widths.total) : 96;
         const labels = presentation.labels;
-        const format = labels.unit === '%' ? 'percent' : 'decimal' + (labels.precision ||
-          0);
+        const format = labels.value_scale || (labels.unit === '%' ? 'percent' :
+          'decimal' + (labels.precision || 0));
         const number = value => displayNumber(value, presentation, format);
         const en = presentation.locale === 'en';
         const totalLabel = en ? 'TOTAL' : 'ИТОГО';
@@ -118,10 +118,11 @@ module.exports = function renderWeeklyTotals(data, config) {
         function weekHeading(week) {
           if (week.label && week.label !== week.key) return week.label;
           const number = isoWeek(week.date_from, en) || week.label || week.key;
-          const bounds = [week.observed_from || week.date_from, week.observed_to || week
-            .date_to
-          ];
-          const days = [...new Set(bounds.filter(Boolean))].map(day =>
+          const bounds = weekDates(week);
+          if (bounds.length === 2 && bounds[0].slice(0, 4) !== bounds[1].slice(0, 4)) {
+            return number + ' ' + shortRange(bounds.join(' — '));
+          }
+          const days = bounds.map(day =>
             String(day).slice(8, 10) + '.' + String(day).slice(5, 7));
           return [number, days.join('–')].filter(Boolean).join(' ');
         }
@@ -167,6 +168,7 @@ module.exports = function renderWeeklyTotals(data, config) {
         args: [prepared, config, rows.some(row => row.total !== undefined)],
         fn: function(event, prepared, presentation, sourceTotals) {
           // @include displayNumber
+          // @include isoWeek
           // Экранируем текст из источника до вставки в разметку.
           const escape = value => String(value ?? '').replace(/&/g, '&amp;')
             .replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -186,10 +188,7 @@ module.exports = function renderWeeklyTotals(data, config) {
                 (en ? 'Sum of the available weekly values.' :
                   'Сумма значений за недели с данными.');
             } else if (week) {
-              const dates = [week.observed_from || week.date_from, week.observed_to || week
-                .date_to
-              ];
-              const range = [...new Set(dates.filter(Boolean))].join(' – ');
+              const range = weekDates(week).join(' – ');
               const label = week.hint || week.label || week.key || (en ? 'Week' : 'Неделя');
               details = [label, range].filter(Boolean).join(' · ');
             } else return '';
@@ -205,10 +204,7 @@ module.exports = function renderWeeklyTotals(data, config) {
           let content = '<strong>' + escape(row.label) + '</strong>';
           if (match[1] === 'cell') {
             const week = prepared.weeks[Number(match[3])];
-            // @include isoWeek
-            const range = [week.observed_from || week.date_from, week.observed_to || week
-              .date_to
-            ];
+            const range = weekDates(week);
             const label = week.label || isoWeek(week.date_from, presentation.locale ===
               'en');
             const days = [...new Set(range.filter(Boolean))].join('–');
@@ -219,7 +215,7 @@ module.exports = function renderWeeklyTotals(data, config) {
             const value = match[1] === 'cell' ? row.values[Number(match[3])] : row.total;
             const labels = presentation.labels;
             const unit = ['from_field', 'count'].includes(labels.unit) ? '' : labels.unit;
-            const format = 'decimal' + (labels.precision || 0);
+            const format = labels.value_scale || 'decimal' + (labels.precision || 0);
             content += '<div>' + escape(displayNumber(value, presentation, format, unit)) +
               '</div>';
           }

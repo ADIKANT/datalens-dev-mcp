@@ -63,10 +63,11 @@ EVIDENCE_TOOLS = [
           "permission_check": BOOL, "include_features": BOOL, "refresh": BOOL,
           "page_size": {"type": "integer", "minimum": 1, "maximum": 200}, "offset": {"type": "integer", "minimum": 0}}),
     tool("dl_chart_data", "Execute a saved Wizard, QL or Editor chart on its source. Keep per-table order and rawData. "
+         "Use timing_only=true for request timing without returning values or saving a result file. "
          "Choose branch or revision_id. Historical Editor and QL may require elevated source access.",
          {"chart_id": STR, **REVISION, "params": {"type": "object", "additionalProperties": {
              "anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}},
-          "max_rows": {"type": "integer", "minimum": 1, "maximum": 100000}},
+          "max_rows": {"type": "integer", "minimum": 1, "maximum": 100000}, "timing_only": BOOL},
          ("chart_id",), rules={"not": {"required": ["branch", "revision_id"]}}),
     tool("dl_screenshot", "Render a private chart or dashboard image. S3 delivery requires explicit upload authority. "
          "A screenshot cannot prove interactive behavior.",

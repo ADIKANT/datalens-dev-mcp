@@ -9,6 +9,7 @@ import os
 import re
 import tempfile
 from pathlib import Path
+from time import perf_counter_ns
 from typing import Any
 
 from datalens_dev_mcp.api.discovery import unavailable
@@ -62,7 +63,7 @@ def _invalid(method: str, reason: str) -> DataLensApiError:
 
 
 def chart_data(runtime: Any, chart_id: str, branch: str | None = None, revision_id: str | None = None,
-               params: dict | None = None, max_rows: int = 500) -> dict:
+               params: dict | None = None, max_rows: int = 500, timing_only: bool = False) -> dict:
     method = "getChartData"
     registry = contracts_for(runtime, method)
     selection = revision_fields(registry, method, branch, revision_id)
@@ -70,7 +71,9 @@ def chart_data(runtime: Any, chart_id: str, branch: str | None = None, revision_
     if params is not None:
         request["params"] = params
     registry.validate(method, request)
+    start = perf_counter_ns() if timing_only else 0
     data = runtime.api.read(method, request)
+    elapsed = perf_counter_ns() - start if timing_only else 0
     registry.validate(method, data, response=True)
     tables = data["results"]
     if len(tables) > 1000:
@@ -92,6 +95,12 @@ def chart_data(runtime: Any, chart_id: str, branch: str | None = None, revision_
         totals["columns"] += columns
         if max(totals[key] for key in ("rows", "cells", "columns")) > 100000:
             raise _invalid(method, "provider row, column or cell limit exceeded")
+    if timing_only:
+        # Keep the normal validation boundary, then discard all provider data
+        # before sampling, serializing a response or creating a private file.
+        return {"ok": True, "chart_id": chart_id, "branch": branch, "revision_id": revision_id,
+                "evidence": "chart_request_timing", "elapsed_ms": round(elapsed / 1_000_000, 3),
+                "visual_verified": False, "values_verified": False}
     out = {"ok": True, "chart_id": chart_id, "branch": branch, "revision_id": revision_id,
            "chart_type": data["chartType"], "statistics": totals, "visual_verified": False,
            "evidence": "chart_query", "pagination": "chart_parameters", "complete": True}

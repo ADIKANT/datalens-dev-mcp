@@ -69,6 +69,50 @@ def test_editor_raw_and_multiple_results(fake):
     assert not result["visual_verified"] and calls[0][1]["branch"] == "saved"
 
 
+def test_chart_timing_only_never_returns_a_sample_or_writes_an_artifact(fake, monkeypatch):
+    calls, replies, _ = fake
+    replies.append({"chartType": "editor", "results": [
+        {"schema": [{"name": "private-heading"}], "rows": [["private-value"], [0]]},
+        {"rawData": {"data": {"private-series": ["raw-value"]}}},
+    ]})
+    monkeypatch.setattr(server.evidence, "scoped_result", lambda *_: pytest.fail("timing wrote an artifact"))
+    ticks = iter([1_000_000, 25_500_000])
+    monkeypatch.setattr(server.evidence, "perf_counter_ns", lambda: next(ticks), raising=False)
+    result = server.call_tool("dl_chart_data", {"chart_id": "test", "revision_id": "r1",
+                              "params": {"group": "private-slice"}, "timing_only": True, "max_rows": 1})
+    assert not result["isError"], result
+    assert result["structuredContent"] == {"ok": True, "chart_id": "test", "revision_id": "r1", "branch": None,
+                                           "evidence": "chart_request_timing", "elapsed_ms": 24.5,
+                                           "visual_verified": False, "values_verified": False}
+    assert "private-" not in str(result) and "raw-value" not in str(result)
+    assert calls == [("getChartData", {"chartId": "test", "revId": "r1", "params": {"group": "private-slice"}})]
+
+
+def test_timing_only_keeps_response_validation_and_rejects_invalid_flags(fake):
+    calls, replies, _ = fake
+    assert server.call_tool("dl_chart_data", {"chart_id": "test", "timing_only": "false"})["isError"]
+    assert not calls
+    replies.append({"chartType": "editor", "results": [{"schema": [{"name": "x"}], "rows": [[1, 2]]}]})
+    assert server.call_tool("dl_chart_data", {"chart_id": "test", "timing_only": True})["isError"]
+    assert len(calls) == 1
+
+
+def test_timing_failure_suppresses_result_values_in_errors_but_keeps_retry_evidence(fake, monkeypatch):
+    from datalens_dev_mcp.api.errors import DataLensApiError
+
+    def denied(*_):
+        raise DataLensApiError("private-row from selection", method="getChartData", http_status=429,
+                               remote_code="private-provider", retry_after_sec=9, response_received=True,
+                               provider_diagnostics={"text": "private-filter"})
+
+    monkeypatch.setattr(server.get_runtime().api, "read", denied)
+    reply = server.call_tool("dl_chart_data", {"chart_id": "sample", "timing_only": True})
+    result = reply["structuredContent"]
+    assert reply["isError"] and result["code"] == "rate_limited"
+    assert result["retry_after_sec"] == 9 and result["http_status"] == 429
+    assert "private-" not in str(reply) and "elapsed_ms" not in result
+
+
 @pytest.mark.parametrize("chart_type", ["ql", "wizard"])
 def test_chart_samples_keep_exact_artifact(fake, chart_type):
     _, replies, _ = fake

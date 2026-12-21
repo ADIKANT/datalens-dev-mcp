@@ -97,6 +97,17 @@ DASHBOARD_PATCH = {
     "additionalProperties": False,
 }
 
+PUBLISH_TARGET = {
+    "type": "object",
+    "properties": {
+        "object_type": STRING,
+        "object_id": STRING,
+        "branch": {"const": "saved"},
+        "expected_saved_revision": {**STRING, "description": "Revision ID verified on a fresh saved read."},
+    },
+    "required": ["object_type", "object_id"],
+    "additionalProperties": False,
+}
 TARGET = {
     "type": "object",
     "properties": {

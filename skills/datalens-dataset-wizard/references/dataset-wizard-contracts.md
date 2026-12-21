@@ -118,6 +118,8 @@ The compiler adds a field to the chart's source updates. It leaves the underlyin
 
 ## Native visualization settings
 
+For Wizard recipes bind `metric.number_kind` to `count`, `volume` or `unit_price` when known. Their default native precision is 0, 0 and 2 respectively. For a fraction use `metric.value_scale="fraction"` with native percentage formatting. For numbers already expressed as percentages use `"percent"` with a percent postfix. Check 0.8 and 80 independently. Both should display 80%. Review explicit `native.formats` first. Wizard precision is fixed per format. Preserve hand-tuned formats and choose enough digits to reveal a material difference. See [metric examples](../../datalens-editor/references/metric-examples.md) for comparison arithmetic.
+
 Check `dl_capabilities(visualization="indicator")` or the exact family and the observed edition. Put native options on `wizard` in a typed draft. Preserve its actual `dataset_fields`. The following indicator compares a measure with the previous week.
 
 ```json

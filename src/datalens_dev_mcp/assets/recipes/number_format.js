@@ -23,6 +23,8 @@ function displayNumber(value, options, format, unit = '', digits) {
 
   // Небольшая ненулевая стоимость или задержка не должна стать визуальным нулем.
   const magnitude = Math.abs(numeric);
+  if (percent && options.labels?.adaptive_percent && digits == null && magnitude > 0 &&
+    magnitude < 0.1) places = Math.max(places, 2);
   if (magnitude > 0 && Number(magnitude.toFixed(places)) === 0) {
     places = Math.min(15, Math.ceil(-Math.log10(magnitude)) + 1);
   }
@@ -39,6 +41,11 @@ function displayNumber(value, options, format, unit = '', digits) {
 // Единица уже задана в миллионах. Для крупных сумм округляем только видимую подпись.
 // Сохраняем точность малых сумм, пороговых сравнений, процентов и немонетарных величин.
 function compactAmount(value, options, format, unit, suffix, original) {
+  if (options.labels?.compact_volume && Number.isFinite(value) &&
+    format !== 'fraction' && format !== 'percent') {
+    const digits = Math.abs(value) >= 100 || Number.isInteger(value) ? 0 : 1;
+    return displayNumber(value, options, format, suffix, digits);
+  }
   if (!options.labels?.compact_millions || !Number.isFinite(value) ||
     format === 'fraction' || format === 'percent' || (value !== 0 && Math.abs(value) < 100)) {
     return original;

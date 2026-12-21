@@ -82,6 +82,24 @@ def test_explicit_calendar_control_normalizes_only_selected_filter(value, expect
     assert source["params"]["period"] == []
 
 
+def test_project_dates_keep_plain_dates_and_apply_dst_only_to_instants():
+    bindings = _dataset_bindings()
+    field = {"param_name": "period", "field_guid": "region", "operation": "BETWEEN",
+             "empty_selection": "all", "date_input": "project_calendar_date"}
+    bindings["selectors"] = [field]
+    with pytest.raises(ValueError, match="time_zone"):
+        matrix_dataset_source(bindings)
+    field["time_zone"] = "America/New_York"
+    source = matrix_dataset_source(bindings)
+    values = ["2026-02-01T04:00:00Z", "2026-08-01T04:00:00Z"]
+    assert _run_sources(source, {"period": values})["where"][0]["values"] == ["2026-01-31", "2026-08-01"]
+    days = ["2026-02-01", "2026-08-01"]
+    assert _run_sources(source, {"period": days})["where"][0]["values"] == days
+    field["date_input"] = "utc_calendar_date"
+    with pytest.raises(ValueError, match="time_zone"):
+        matrix_dataset_source(bindings)
+
+
 def test_native_interval_delegates_to_editor_and_keeps_instant_timezone():
     bindings = _dataset_bindings()
     bindings["selectors"] = [{"param_name": "period", "field_guid": "region", "operation": "BETWEEN",

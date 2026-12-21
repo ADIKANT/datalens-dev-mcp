@@ -28,16 +28,18 @@
     "period_selector": {
       "type": "object", "required": ["param_name", "default"],
       "properties": {"param_name": {"type": "string", "minLength": 1},
-                     "date_input": {"enum": ["utc_calendar_date", "iso_datetime"]},
+                     "date_input": {"enum": ["utc_calendar_date", "project_calendar_date", "iso_datetime"]},
+                     "time_zone": {"type": "string", "minLength": 1, "description": "IANA zone for project_calendar_date."},
                      "default": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "string"}}}
     },
     "dataset_selector": {
       "type": "object", "required": ["param_name", "field_guid", "empty_selection"],
       "properties": {"param_name": {"type": "string", "minLength": 1}, "field_guid": {"type": "string", "minLength": 1},
                      "empty_selection": {"enum": ["all", "none", "error"]}, "operation": {"type": "string"}, "default": {},
-                     "date_input": {"enum": ["utc_calendar_date", "iso_datetime"], "description": "Explicit native date control adapter; UTC calendar conversion only when selected. BETWEEN is inclusive. ISO datetime retains its timezone."},
+                     "date_input": {"enum": ["utc_calendar_date", "project_calendar_date", "iso_datetime"], "description": "Choose UTC, a named time zone or the original timestamp. BETWEEN is inclusive."},
+                     "time_zone": {"type": "string", "minLength": 1, "description": "IANA zone for project_calendar_date."},
                      "window": {"type": "object", "additionalProperties": false, "required": ["days"],
-                                "description": "Inclusive UTC calendar-day window ending at the selected range end plus offset_days. Requires BETWEEN and empty_selection=error.",
+                                "description": "Inclusive calendar-day window after date normalization. Requires BETWEEN and empty_selection=error.",
                                 "properties": {"days": {"type": "integer", "minimum": 1}, "offset_days": {"type": "integer"}}}}
     },
     "direct_source": {
@@ -68,7 +70,9 @@
       "type": ["object", "string"],
       "description": "Dataset routes require an object with field_guid; prepared-data routes may use a label string.",
       "properties": {"field_guid": {"type": "string", "minLength": 1}, "label": {"type": "string"},
-                     "unit": {"type": "string"}, "additive": {"type": "boolean"}}
+                     "unit": {"type": "string"}, "additive": {"type": "boolean"},
+                     "number_kind": {"enum": ["count", "volume", "unit_price"], "description": "Metric display defaults. Use value_scale for rates. Explicit precision takes precedence."},
+                     "value_scale": {"enum": ["fraction", "percent", null], "description": "0.25 as a fraction and 25 as a percent both mean 25%."}}
     },
     "dataset_field_binding": {
       "allOf": [{"$ref": "#/$defs/field_binding"}],
@@ -265,8 +269,10 @@
       "object_type": "advanced-chart_node",
       "renderer": "part_to_whole_renderer.js",
       "required_bindings": ["view", "metric"],
-      "binding_properties": {"view": {"enum": ["pie", "donut", "treemap"]}},
+      "binding_properties": {"view": {"enum": ["pie", "donut", "treemap", "share_bars", "share_column"]}},
       "row_shapes": {
+        "share_bars": {"required": ["label", "value", "total"], "optional": [], "description": "Disjoint amounts and their common denominator. Compute total before applying the category or Top N filter."},
+        "share_column": {"required": ["label", "value", "total"], "optional": [], "description": "One proportional column with an adjacent list of amounts. Supply nonnegative disjoint amounts and the same source total before category selection."},
         "pie": {"required": ["label", "value"], "optional": []},
         "donut": {"required": ["label", "value"], "optional": []},
         "treemap": {"required": ["label", "value"], "optional": []}
@@ -331,6 +337,14 @@
               "key": {"type": "string", "minLength": 1, "pattern": "\\S"},
               "label": {"type": "string", "minLength": 1, "pattern": "\\S"},
               "kind": {"enum": ["text", "number", "percent", "fraction", "delta", "status"]},
+              "data_bar": {"type": "boolean", "description": "Show a native indicator over a shared numeric column scale."},
+              "link": {
+                "type": "object", "additionalProperties": false, "required": ["template"],
+                "properties": {
+                  "template": {"type": "string", "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]+)?/[^\\s{}\\\\]*\\{value\\}[^\\s{}\\\\]*$", "description": "HTTPS URL with a fixed host and one {value} for the encoded record key."},
+                  "field": {"type": "string", "minLength": 1, "pattern": "\\S"}
+                }
+              },
               "precision": {"type": "integer", "minimum": 0, "maximum": 10},
               "direction": {"enum": ["higher_is_better", "lower_is_better", "neutral"]},
               "width": {"type": "integer", "minimum": 40, "maximum": 1200},

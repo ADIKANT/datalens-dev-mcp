@@ -16,7 +16,7 @@ from datalens_dev_mcp.authoring.artifacts import resolve_artifact
 from datalens_dev_mcp.authoring.models import ValidationResult
 from datalens_dev_mcp.dashboard.composition import object_references, validate_dashboard_contract
 from datalens_dev_mcp.dataset.contracts import TECHNICAL_MEASURES, extract_dataset_fields, validate_dataset_fields
-from datalens_dev_mcp.editor.analysis import exported_parameters
+from datalens_dev_mcp.editor.analysis import exported_parameters, parameter_reads
 from datalens_dev_mcp.editor.validation import validate_editor_draft
 from datalens_dev_mcp.wizard.native import NATIVE_SETTINGS, WIRE_TYPES, apply_native
 
@@ -280,6 +280,7 @@ def _static_defaults(draft: Mapping[str, Any]) -> dict | None:
 
 
 def _validate_selector_consumers(resolved: list[dict[str, Any] | None], items: list[dict[str, Any]]) -> None:
+    readers: dict[str, set[str] | None] = {}
     by_ref = {
         str(draft["client_ref"]): draft
         for draft in resolved
@@ -317,15 +318,16 @@ def _validate_selector_consumers(resolved: list[dict[str, Any] | None], items: l
             bindings = by_ref[consumer_ref].get("bindings") or {}
             source = bindings.get("source") if isinstance(bindings, Mapping) else None
             params = source.get("params") if isinstance(source, Mapping) else None
-            literal = None
-            if by_ref[consumer_ref].get("recipe_id"):
-                literal = _static_defaults(by_ref[consumer_ref])
-                if literal is not None:
-                    params = literal
-                else:
-                    items[index]["warnings"].append(_error(
-                        "js_dynamic_params_unverified", path,
-                        "Динамический экспорт параметров требует проверки на данных потребителя."))
+            literal = _static_defaults(by_ref[consumer_ref])
+            tabs = by_ref[consumer_ref].get("tabs")
+            if literal is not None:
+                params = literal
+            elif isinstance(tabs, Mapping) and tabs.get("params.js"):
+                items[index]["warnings"].append(_error(
+                    "js_dynamic_params_unverified", path,
+                    "Проверьте на данных, что потребитель принимает параметры селектора."))
+                if consumer_parameter == param_name:
+                    continue
             missing = [k for k in names if not isinstance(params, Mapping) or k not in params]
             if consumer_parameter != param_name or missing:
                 items[index]["errors"].append(
@@ -344,6 +346,15 @@ def _validate_selector_consumers(resolved: list[dict[str, Any] | None], items: l
                     "selector_default_mismatch", path,
                     f"Match date.default_step on {consumer_ref} to the selector default for {param_name}.",
                 ))
+            elif literal is not None and not by_ref[consumer_ref].get("recipe_id"):
+                if consumer_ref not in readers:
+                    readers[consumer_ref] = parameter_reads(tabs)
+                read = readers[consumer_ref]
+                if read is not None and (unused := [k for k in names if k not in read]):
+                    items[index]["warnings"].append(_error(
+                        "selector_consumer_read_missing", path,
+                        f"В коде {consumer_ref} не найдено прямое чтение {', '.join(unused)}. "
+                        "Проверьте отбор при выборе значения и после сброса."))
 
 
 def _validate_client_refs(resolved: list[dict[str, Any] | None], items: list[dict[str, Any]]) -> None:

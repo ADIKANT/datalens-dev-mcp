@@ -139,6 +139,29 @@ def test_runtime_fingerprint_reports_active_identity_without_cwd_git(tmp_path, m
     assert first["build"]["commit_status"] == "unknown"
 
 
+def test_public_contract_separates_publish_from_export_and_inline_from_artifact_diff(monkeypatch):
+    from jsonschema import Draft202012Validator
+
+    inputs = {item["name"]: Draft202012Validator(item["inputSchema"]) for item in server.list_tools()}
+    target = {"object_type": "dashboard", "object_id": "synthetic"}
+    publish = inputs["dl_object_publish"]
+    publish.validate({"targets": [{**target, "branch": "saved", "expected_saved_revision": "r1"}]})
+    monkeypatch.setattr(server, "default_mutation_service", lambda: pytest.fail("dispatched invalid target"))
+    for fields in ({"revision_id": "r1"}, {"branch": "published"}):
+        args = {"targets": [{**target, **fields}]}
+        inputs["dl_backup_export"].validate({**args, "output_dir": "local"})
+        assert not publish.is_valid(args)
+        result = server.call_tool("dl_object_publish", args)
+        assert result["isError"] and "expected_saved_revision" in result["structuredContent"]["message"]
+    preview = inputs["dl_object_diff"]
+    patch = {**target, "patch": {"name": "Title"}}
+    preview.validate(patch)
+    assert not preview.is_valid({**patch, "expected_revision": "r1"})
+    preview.validate({**target, "artifact_path": "chart.json", "artifact_sha256": "0" * 64, "expected_revision": "r1"})
+    invalid = server.call_tool("dl_object_diff", {"artifact_path": "chart.json", "expected_revision": "r1"})
+    assert "does not accept expected_revision" not in invalid["structuredContent"].get("message", "")
+
+
 def test_method_lookup_distinguishes_tool_input_from_provider_metadata():
     result = server.dl_method_schema("dl_object_update")
     assert result["status"] == "wrong_contract_level"
@@ -148,7 +171,7 @@ def test_method_lookup_distinguishes_tool_input_from_provider_metadata():
     result = server.call_tool("dl_object_diff", {"object_type": "dashboard", "object_id": "synthetic",
                                                 "patch": {"name": "x"}, "expected_revision": "r1"})
     assert result["structuredContent"]["code"] == "input_error"
-    assert "require artifact_path" in result["structuredContent"]["error"]
+    assert "require artifact_path" in result["structuredContent"]["message"]
     provider = server.dl_method_schema("updateDashboard")
     assert provider["ok"] and provider["operation"]["authorization_scope"] == "write"
 

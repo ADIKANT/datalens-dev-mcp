@@ -135,12 +135,11 @@ def validate_editor_draft(draft: Mapping[str, Any], *, registry: Any = None) -> 
 def validate_editor_source(tabs: Mapping[str, Any]) -> list[dict[str, str]]:
     """Validate supplied source fragments without requiring/re-authoring other tabs."""
     issues: list[dict[str, str]] = []
-    from datalens_dev_mcp.editor.analysis import tree
+    from datalens_dev_mcp.editor.analysis import syntax_error, tree
 
     for filename, value in tabs.items():
-        if str(filename).endswith(".js") and isinstance(value, str) and tree(value).has_error:
-            issues.append({"code": "js_syntax_invalid", "path": f"tabs/{filename}",
-                           "message": "Invalid or unsupported JavaScript syntax"})
+        if str(filename).endswith(".js") and isinstance(value, str) and (error := syntax_error(tree(value), value)):
+            issues.append({"code": "js_syntax_invalid", "path": f"tabs/{filename}", "message": error})
     source_text = "\n".join(str(value) for value in tabs.values())
     # Skip comments and unrelated literals before recognizing an actual import.
     tokens = re.findall(r"//[^\n]*|/\*[\s\S]*?\*/|'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`|[A-Za-z_$][\w$]*|[^\s]", source_text)

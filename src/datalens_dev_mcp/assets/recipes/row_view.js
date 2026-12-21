@@ -21,7 +21,9 @@ const dot = color => '<span style="display:inline-block;flex:none;border-radius:
 function frame(body) {
   const legend = model.legend.map(item =>
     '<span style="display:flex;align-items:center;gap:6px;min-width:0">' +
-    dot(item.color) + '<span>' + esc(item.label) + '</span></span>').join('');
+    (item.marker ? '<span style="height:15px;border-left:3px solid ' +
+      esc(item.color) + '"></span>' : dot(item.color)) +
+    '<span>' + esc(item.label) + '</span></span>').join('');
   const legendStyle = 'display:flex;flex-wrap:wrap;gap:5px 15px;align-items:center;' +
     'font-size:12px;margin-bottom:10px';
   const style = 'box-sizing:border-box;height:100%;width:100%;overflow:auto;' +

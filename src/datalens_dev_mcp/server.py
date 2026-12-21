@@ -92,6 +92,7 @@ from datalens_dev_mcp.schemas.tool_inputs import (
     FIELD,
     FILTER,
     PARAM,
+    PUBLISH_TARGET,
     READ_FIELDS,
     READ_VIEW,
     REPORT_PATCH,
@@ -251,7 +252,16 @@ def dl_html_page_preview(entry_id: str, branch: str | None = None, revision_id: 
 
 
 def dl_chart_data(**arguments: Any) -> dict:
-    return evidence.chart_data(get_runtime(), **arguments)
+    try:
+        return evidence.chart_data(get_runtime(), **arguments)
+    except Exception as exc:
+        if arguments.get("timing_only") is not True:
+            raise
+        # Keep retry evidence without echoing provider diagnostics or query values.
+        failure = error_response(exc)
+        fields = ("ok", "status", "code", "next_action", "dispatch_state", "response_received",
+                  "http_status", "retry_after_sec", "request_id", "trace_id")
+        return {key: failure[key] for key in fields if key in failure}
 
 
 def dl_screenshot(**arguments: Any) -> dict:
@@ -1203,7 +1213,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_object_diff",
-        "description": "Read one saved object and return a compact diff without mutation. Supply patch or, for native dashboard tabs, dashboard_patch with addressed items/layout/connections. Set include_proposed=true only when the full merged snapshot is needed.",
+        "description": "Preview one saved object by object_type and object_id. For inline patch or dashboard_patch omit expected_revision. For a custom Editor artifact supply artifact_path, artifact_sha256 and expected_revision. Use include_proposed only for a full proposed snapshot.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1218,6 +1228,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "expected_revision": STRING,
             },
             "required": ["object_type", "object_id"],
+            "dependentRequired": {"expected_revision": ["artifact_path"], "artifact_sha256": ["artifact_path"]},
             "oneOf": [{"required": ["patch"]}, {"required": ["artifact_path"]},
                       {"required": ["restore"]},
                       {"required": ["report_patch"], "properties": {"object_type": {"const": "report"}}},
@@ -1270,11 +1281,11 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_object_publish",
-        "description": "Publish chart or dashboard objects only from a fresh verified saved revision, then read the published branch.",
+        "description": "Publish a chart or dashboard from a fresh verified saved revision. Use targets[].expected_saved_revision. Read the published branch afterward.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "targets": {"type": "array", "minItems": 1, "items": TARGET},
+                "targets": {"type": "array", "minItems": 1, "items": PUBLISH_TARGET},
                 "operation_id": {"type": ["string", "null"]},
             },
             "required": ["targets"],
@@ -1448,11 +1459,16 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
     if invalid is not None:
         # Do not echo the offending payload: it may contain source or credentials.
         result = _argument_error(invalid)
-        if name == "dl_object_diff" and "expected_revision" in supplied:
+        if name == "dl_object_diff" and "artifact_path" not in supplied and (
+                "expected_revision" in supplied or "artifact_sha256" in supplied):
             result["message"] = (
-                "dl_object_diff is a read-only preview and does not accept expected_revision. "
-                "Remove it for preview; dl_object_update takes changes[].expected_revision for a saved write. "
-                "Use the respective MCP tools/list inputSchema; no mutation was dispatched.")
+                "In dl_object_diff, expected_revision and artifact_sha256 require artifact_path. "
+                "Omit both for inline previews. Use changes[].expected_revision in dl_object_update.")
+        if name == "dl_object_publish" and isinstance(supplied.get("targets"), list) and any(
+                isinstance(t, dict) and ("revision_id" in t or t.get("branch", "saved") != "saved")
+                for t in supplied["targets"]):
+            result["message"] = ("Use targets[].expected_saved_revision from the verified saved read. "
+                                 "Omit revision_id and the published branch. No write was sent.")
     else:
         try:
             ordinary_read, mutation = _delivery_budget(name, supplied)

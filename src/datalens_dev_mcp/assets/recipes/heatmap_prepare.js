@@ -1,5 +1,5 @@
 // Раскладываем записи по координатам. Ноль остается наблюдением, пропуск остается пустым.
-module.exports = function prepareMatrix(data) {
+function prepareMatrix(data) {
   if (!Array.isArray(data?.rows)) return data;
   const rows = new Map();
   const columns = new Set();
@@ -25,9 +25,10 @@ module.exports = function prepareMatrix(data) {
   return {
     state: data.state,
     grain: data.grain,
+    column_ranges: data.column_ranges,
     format: data.format,
     row_labels: Array.from(rows.keys()),
     column_labels: labels,
     values: Array.from(rows.values(), values => labels.map(key => values.get(key) ?? null))
   };
-};
+}

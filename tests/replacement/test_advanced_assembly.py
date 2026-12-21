@@ -28,6 +28,27 @@ def test_editor_formatting_rejects_changed_automatic_semicolon_insertion():
         format_editor_source('function value(){return\n{amount:42}}module.exports=value();')
 
 
+@pytest.mark.parametrize("quote,break_text", [('"', "\n"), ("'", "\r\n"), ('"', "\\\\\n"), ("'", "\r")])
+def test_sources_rejects_physical_line_break_inside_quoted_sql(quote, break_text):
+    source = 'const rows = [\n  "SELECT 1",\n  ' + quote + ")," + break_text + quote + "\n];"
+    assert subprocess.run(["node", "--check", "-"], input=source, text=True, capture_output=True, check=False).returncode
+    draft = {"variant": "advanced-chart_node", "validation_scope": "supplied_tabs", "tabs": {"sources.js": source}}
+    result = validate_editor_draft(draft)
+    assert not result["ok"]
+    issue, = result["issues"]
+    assert (issue["code"], issue["path"]) == ("js_syntax_invalid", "tabs/sources.js")
+    assert "line 3" in issue["message"] and "SELECT" not in issue["message"]
+    with pytest.raises(ValueError, match="line 3"):
+        format_editor_source(source)
+
+
+def test_sql_strings_allow_escapes_continuations_and_templates():
+    source = "module.exports = [\"ok\\n\", 'a\\\nb', 'a\\\r\nb', " + "`x\ny`];"
+    subprocess.run(["node", "--check", "-"], input=source, text=True, check=True)
+    assert validate_editor_draft({"variant": "advanced-chart_node", "validation_scope": "supplied_tabs",
+                                  "tabs": {"sources.js": source}})["ok"]
+
+
 def test_assembled_prepare_calls_renderer_without_unsupported_config_tab(tmp_path):
     draft = compile_recipe(
         "comparison_matrix",

@@ -244,6 +244,20 @@
     }
   },
   "part_to_whole": {
+    "share-column": {
+      "layout": {"view": "share_column", "presentation": {"geometry": {"width": 12, "height": 8}}},
+      "example": {
+        "metric": {"label": "Вклад групп", "number_kind": "volume", "unit": "кг"},
+        "prepared_data": {"rows": [{"label": "Север", "value": 460, "total": 1000}, {"label": "Запад", "value": 400, "total": 1000}, {"label": "Юг", "value": 20, "total": 1000}]}
+      }
+    },
+    "share-bars": {
+      "layout": {"view": "share_bars", "presentation": {"geometry": {"height": 5}}},
+      "example": {
+        "metric": {"label": "Объем", "number_kind": "volume", "unit": "кг"},
+        "prepared_data": {"rows": [{"label": "Север", "value": 140, "total": 400}, {"label": "Юг", "value": 95, "total": 400}]}
+      }
+    },
     "pie": {
       "layout": {"view": "pie"},
       "example": {

@@ -17,6 +17,7 @@ from pathlib import Path
 REQUIRED_RUNTIME = ("server.py", "api/sdk_adapter.py", "assets/recipes/registry.json",
                     "assets/recipes/templates.json", "authoring/template_bindings.py",
                     "assets/recipes/iso_week.js", "assets/recipes/calendar_window.js",
+                    "assets/recipes/project_day.js", "assets/recipes/bar_columns.js", "assets/recipes/legend_focus.js",
                     "assets/recipes/row_model.js", "assets/recipes/row_view.js", "assets/recipes/series_colors.js",
                     "assets/recipes/heatmap_prepare.js", "assets/recipes/category_chart_renderer.js",
                     "assets/recipes/distribution_renderer.js", "assets/recipes/part_to_whole_renderer.js",

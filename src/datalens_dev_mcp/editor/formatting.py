@@ -8,7 +8,7 @@ from typing import Any
 import jsbeautifier
 
 from datalens_dev_mcp.api.errors import InputContractError
-from datalens_dev_mcp.editor.analysis import tree
+from datalens_dev_mcp.editor.analysis import syntax_error, tree
 from datalens_dev_mcp.editor.validation import TAB_FIELDS
 
 EDITOR_TYPES = frozenset({"editor_chart", "advanced_chart", "advanced-chart_node", "table_node",
@@ -18,8 +18,8 @@ _JS_FIELDS = frozenset(TAB_FIELDS.values()) - {"meta"}
 
 def _syntax(source: str) -> list[tuple[str, int, bytes | None]]:
     root = tree(source)
-    if root.has_error:
-        raise InputContractError("Cannot safely format Editor JavaScript: syntax is invalid or unsupported")
+    if error := syntax_error(root, source):
+        raise InputContractError(f"Cannot safely format Editor JavaScript: {error}")
     result = []
     pending = [root]
     while pending:

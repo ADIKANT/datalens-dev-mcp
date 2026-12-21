@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from importlib.resources import files
 from typing import Any
 
 from datalens_dev_mcp.editor.analysis import comment_value, sql_literal
@@ -70,8 +71,14 @@ def _dataset_query(
             raise ValueError(f"unsupported Dataset filter operation: {operation}")
         window = selector.get("window")
         date_input = selector.get("date_input")
-        if date_input is not None and date_input not in {"utc_calendar_date", "iso_datetime"}:
-            raise ValueError("date_input must be utc_calendar_date or iso_datetime")
+        if date_input is not None and date_input not in {"utc_calendar_date", "iso_datetime", "project_calendar_date"}:
+            raise ValueError("date_input must be utc_calendar_date, project_calendar_date or iso_datetime")
+        zone = selector.get("time_zone")
+        if date_input == "project_calendar_date":
+            if not isinstance(zone, str) or not zone.strip():
+                raise ValueError("project_calendar_date requires time_zone")
+        elif zone is not None:
+            raise ValueError("time_zone requires date_input=project_calendar_date")
         if window is not None and date_input == "iso_datetime":
             raise ValueError("rolling windows require UTC calendar dates; use date_input=utc_calendar_date")
         if window is not None and (not isinstance(window, Mapping) or operation != "BETWEEN" or empty != "error"
@@ -91,6 +98,7 @@ def _dataset_query(
                 "empty_selection": empty,
                 **({"window": dict(window)} if window is not None else {}),
                 **({"date_input": date_input} if date_input is not None else {}),
+                **({"time_zone": zone} if zone is not None else {}),
             }
         )
     dataset_parameters = bindings.get("dataset_parameters") or []
@@ -122,9 +130,12 @@ def _dataset_query(
     sources += "const {buildSource} = require('libs/dataset/v2');\n"
     sources += "const params = Editor.getParams();\nconst where = " + json.dumps(filters, ensure_ascii=False) + ";\n"
     sources += "const selectorContracts = " + json.dumps(selector_contracts, ensure_ascii=False) + ";\n"
+    if any(selector.get("time_zone") for selector in selector_contracts):
+        sources += files("datalens_dev_mcp.assets.recipes").joinpath("project_day.js").read_text(encoding="utf-8")
     if any(selector.get("date_input") for selector in selector_contracts):
-        sources += r"""// Сохраняем календарную дату UTC и порядок границ интервала.
+        sources += r"""// Приводим обе границы к выбранному календарю и проверяем порядок дат.
 const normalizeDateInput = (values, selector) => {
+  const localDay = selector.time_zone ? projectDay(selector.time_zone) : null;
   const fail = () => { throw new Error('Date control ' + selector.param_name +
     ' expects YYYY-MM-DD, ISO datetime with timezone, or one native __interval_ value; mode=' + selector.date_input); };
   if (values.length === 1 && values[0].startsWith('__interval_')) {
@@ -141,6 +152,7 @@ const normalizeDateInput = (values, selector) => {
     if ((!day && !instant) || !Number.isFinite(Date.parse(value))) fail();
     const datePart = value.slice(0, 10);
     if (new Date(datePart).toISOString().slice(0, 10) !== datePart) fail();
+    if (localDay) return localDay(value);
     return selector.date_input === 'utc_calendar_date' ? new Date(value).toISOString().slice(0, 10) : value;
   });
   if (selector.operation === 'BETWEEN' && values.length &&

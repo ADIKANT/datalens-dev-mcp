@@ -1,10 +1,11 @@
 // Версии и статусы передаются текстом. Округляем только числовые меры сравнения.
 module.exports = function renderVersionMatrix(data, config) {
   // @include displayNumber
+  // @include comparisonFormat
   const en = config.locale === 'en';
   const labels = config.labels;
   const precision = Number.isInteger(labels.precision) ? labels.precision : 0;
-  const format = labels.unit === '%' ? 'percent' : 'decimal' + precision;
+  const format = labels.value_scale || (labels.unit === '%' ? 'percent' : 'decimal' + precision);
   const missing = en ? 'Missing comparison' : 'Нет базы сравнения';
   const zero = en ? 'Undefined: previous = 0' : 'База равна нулю';
   const columns = [{
@@ -32,6 +33,10 @@ module.exports = function renderVersionMatrix(data, config) {
   function comparison(row) {
     const valid = Number.isFinite(row.current) && Number.isFinite(row.previous);
     const delta = valid ? row.current - row.previous : null;
+    const [current, previous] = comparisonValues(row.current, row.previous, config, format);
+    const gap = valid && labels.value_scale ?
+      displayChange(format === 'fraction' ? 100 * delta : delta, config,
+        'decimal1', en ? 'pp' : 'п. п.') : displayNumber(delta, config, format);
     const relative = !valid ? missing : row.previous === 0 ? zero :
       displayNumber(delta / Math.abs(row.previous) * 100, config, 'percent');
     const status = delta === null ? 'missing' :
@@ -39,13 +44,13 @@ module.exports = function renderVersionMatrix(data, config) {
     return {
       label: row.label,
       cells: [{
-        value: displayNumber(row.current, config, format),
+        value: current,
         status: 'unchanged'
       }, {
-        value: displayNumber(row.previous, config, format),
+        value: previous,
         status: 'unchanged'
       }, {
-        value: displayNumber(delta, config, format),
+        value: gap,
         status
       }, {
         value: relative,

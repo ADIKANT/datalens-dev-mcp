@@ -9,6 +9,45 @@ module.exports = function editorTable(data, config) {
   }
   const dimension = column => !column.kind || ['text', 'status'].includes(column.kind);
   const first = columns[0];
+  // Шкалу задаем на всю колонку. Пропуски и итоговая строка в расчет не входят.
+  function scale(column) {
+    if (!column.data_bar) return {};
+    let min = 0;
+    let max = column.kind === 'fraction' ? 1 : column.kind === 'percent' ? 100 : 0;
+    for (const row of facts) {
+      const value = row[column.key];
+      if (value == null || String(value).trim() === '') continue;
+      min = Math.min(min, Number(value));
+      max = Math.max(max, Number(value));
+    }
+    if (max === min) return {};
+    return {
+      type: 'bar',
+      ...(min < 0 ? {
+        min
+      } : {}),
+      ...(max > 0 ? {
+        max
+      } : {}),
+      showLabel: true,
+      barHeight: 6
+    };
+  }
+  // Адрес и домен задает автор. Из записи берем только ключ для перехода.
+  function destination(column, row) {
+    const link = column.link;
+    if (!link || row[column.key] == null) return {};
+    const id = row[link.field || column.key];
+    if (!['string', 'number'].includes(typeof id)) return {};
+    const value = String(id).trim();
+    if (!value || value === '.' || value === '..') return {};
+    return {
+      link: {
+        href: link.template.replace('{value}', encodeURIComponent(value)),
+        newWindow: true
+      }
+    };
+  }
   // В повторяющемся разрезе с дочерними строками группируем первую колонку.
   const grouped = dimension(first) && columns.length > 1 && dimension(columns[1]) &&
     facts.some((row, i) => i > 0 && row[first.key] != null && row[first.key] === facts[i - 1][
@@ -19,7 +58,8 @@ module.exports = function editorTable(data, config) {
     name: column.label,
     type: dimension(column) ? 'text' : 'number',
     pinned: i === 0,
-    group: column.group ?? (i === 0 && grouped),
+    group: column.group ?? (i === 0 && grouped && !column.link),
+    ...scale(column),
     width: column.width || (dimension(column) ? 160 : 120),
     css: {
       'text-align': dimension(column) ? 'left' : 'right',
@@ -31,7 +71,7 @@ module.exports = function editorTable(data, config) {
     } : {})
   }));
   // Сортировка использует число до форматирования. Знак дельты не заменяется цветом.
-  function cell(row, column) {
+  function cell(row, column, index, footer) {
     const raw = row[column.key];
     if (dimension(column)) {
       const value = raw == null ? '–' : String(raw);
@@ -52,6 +92,7 @@ module.exports = function editorTable(data, config) {
       return {
         value,
         type: 'text',
+        ...(!footer ? destination(column, row) : {}),
         css
       };
     }
@@ -75,7 +116,9 @@ module.exports = function editorTable(data, config) {
       ...config,
       labels: {
         ...config.labels,
-        percent_precision: column.precision ?? 1
+        percent_precision: column.precision ?? 1,
+        small_percent: false,
+        adaptive_percent: column.precision == null
       }
     } : config;
     let formattedValue = displayNumber(number, opts, format, column.unit || '');
@@ -93,16 +136,19 @@ module.exports = function editorTable(data, config) {
     return {
       value: number,
       formattedValue,
-      type: 'number',
+      type: footer ? 'number' : head[index].type,
+      ...(!footer && head[index].type === 'bar' ? {
+        barColor: '#719BD0'
+      } : {}),
       css
     };
   }
-  const build = row => ({
-    cells: columns.map(column => cell(row, column))
+  const build = (row, footer = false) => ({
+    cells: columns.map((column, index) => cell(row, column, index, footer))
   });
   return {
     head,
-    rows: facts.map(build),
-    footer: data.total ? [build(data.total)] : []
+    rows: facts.map(row => build(row)),
+    footer: data.total ? [build(data.total, true)] : []
   };
 };

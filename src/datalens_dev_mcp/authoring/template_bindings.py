@@ -16,6 +16,7 @@ _RENDER_KEYS = {"renderer", "renderer_js", "render", "tooltip_js", "tabs", "cont
                 "activities_js", "prepare_js", "sources_js", "params_js"}
 _DIRECTIONS = ("higher_is_better", "lower_is_better", "neutral")
 _AGGREGATIONS = ("sum", "first", "last", "min", "max")
+_STEPS = ("auto", "day", "week", "month", "quarter", "year")
 
 
 def _catalog() -> dict[str, dict]:
@@ -85,22 +86,22 @@ def select_template(family: str, supplied: Mapping, locale: str) -> tuple[dict, 
         parameter.setdefault("label", "Time step" if en else "Шаг")
         parameter.setdefault("default", "auto")
         titles = ("Auto", "Day", "Week", "Month") if en else ("Авто", "День", "Неделя", "Месяц")
-        steps = ("auto", "day", "week", "month")
+        steps = _STEPS[:4]
         bindings.setdefault("options", [{"title": t, "value": v} for t, v in zip(titles, steps, strict=True)])
         options = bindings["options"]
-        if not isinstance(options, list) or [o.get("value") if isinstance(o, Mapping) else o
-                                            for o in options] != list(steps):
-            raise InputContractError("/bindings/options: expected auto, day, week, month")
+        choices = tuple(o.get("value") if isinstance(o, Mapping) else o for o in options) if isinstance(options, list) else ()
+        if choices[:4] != steps or choices[4:] not in ((), ("quarter",), ("year",), ("quarter", "year")):
+            raise InputContractError("/bindings/options: expected auto, day, week, month, optional quarter and year")
     return bindings, layout
 
 
 def _check_data_code(code: str, path: str) -> None:
     """Catch accidental renderer code and broken fragments. This is a static check, not a sandbox."""
-    from datalens_dev_mcp.editor.analysis import tree
+    from datalens_dev_mcp.editor.analysis import syntax_error, tree
 
     root = tree(code)
-    if root.has_error:
-        raise InputContractError(f"{path}: supply a complete JavaScript data transform")
+    if error := syntax_error(root, code):
+        raise InputContractError(f"{path}: supply a complete JavaScript data transform. {error}")
     forbidden = {b"wrapFn", b"generateHtml", b"setRawData", b"generateMarkdown"}
     pending = [root]
     while pending:
@@ -135,7 +136,11 @@ def row_roles(recipe: Mapping, bindings: Mapping) -> set[str]:
             raise InputContractError("/bindings/columns: duplicate column key")
         if any("signals" in col and col.get("kind") != "status" for col in columns):
             raise InputContractError("/bindings/columns: signals only apply to status columns")
-        return set(names)
+        if any(col.get("data_bar") and col.get("kind", "text") in {"text", "status"} for col in columns):
+            raise InputContractError("/bindings/columns: data_bar requires a numeric column")
+        if any("link" in col and col.get("kind", "text") != "text" for col in columns):
+            raise InputContractError("/bindings/columns: link requires a text column")
+        return set(names) | {col["link"]["field"] for col in columns if "field" in col.get("link", {})}
     if family == "selector_group":
         controls = bindings["controls"]
         names = set()
@@ -222,7 +227,7 @@ def check_template_inputs(recipe: Mapping, bindings: Mapping, layout: Mapping, c
     if family == "period_series" and isinstance(date, Mapping):
         if "step_parameter" in date and (
                 not isinstance(date["step_parameter"], str) or not date["step_parameter"].strip()
-                    or date.get("default_step", "auto") not in ("auto", "day", "week", "month")
+                    or date.get("default_step", "auto") not in _STEPS
                     or date.get("aggregation") not in _AGGREGATIONS or date.get("mode") == "ordinal"):
             raise InputContractError("/bindings/date/step_parameter needs a calendar, supported default_step and aggregation")
         if type(date.get("cumulative", False)) is not bool:

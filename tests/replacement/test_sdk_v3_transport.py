@@ -1,8 +1,10 @@
 """Public handlers using the installed SDK; only HTTP and configuration are synthetic."""
 
 import json
+import runpy
 from copy import deepcopy
 from io import BytesIO
+from pathlib import Path
 
 import datalens_sdk
 import httpx
@@ -561,6 +563,27 @@ def dashboard_state(version=2):
         entry = DashboardConverter.from_domain_create(builder.to_spec()).to_payload()["entry"]
     entry.update(entryId="synthetic-dashboard", revId="S2", savedId="S2", publishedId="P1", version=version)
     return {"entry": entry}
+
+
+@pytest.mark.parametrize("installation", ["yacloud", "enterprise"])
+def test_packaged_publish_example_previews_checks_scope_and_reuses_completed_revision(install_runtime, tmp_path, installation):
+    guide = Path(__file__).parents[2] / "skills/datalens-maintenance/references/portable-handoff.md"
+    script = guide.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
+    path = tmp_path / "publish_saved.py"
+    path.write_text(script, encoding="utf-8")
+    publish = runpy.run_path(str(path))["publish_saved"]
+    provider = Provider(dashboard_state())
+    install_runtime(provider, installation)
+    target = {"object_id": "synthetic-dashboard", "workbook_id": "synthetic-workbook",
+              "expected_saved_revision": "S2", "operation_id": "publish-once"}
+    for bad in ({"expected_saved_revision": "old"}, {"workbook_id": "other"}):
+        with pytest.raises(RuntimeError, match="Target or revision changed"):
+            publish({**target, **bad}, True)
+    assert publish(target) == "Saved revision verified"
+    assert not provider.writes
+    assert publish(target, True) == "Published revision verified"
+    assert publish(target, True) == "Published revision verified"
+    assert len(provider.writes) == 1 and provider.writes[0][1]["mode"] == "publish"
 
 
 def test_public_dashboard_v2_geometry_unchanged(install_runtime):
