@@ -63,7 +63,7 @@ EVIDENCE_TOOLS = [
           "permission_check": BOOL, "include_features": BOOL, "refresh": BOOL,
           "page_size": {"type": "integer", "minimum": 1, "maximum": 200}, "offset": {"type": "integer", "minimum": 0}}),
     tool("dl_chart_data", "Execute a saved Wizard, QL or Editor chart on its source. Keep per-table order and rawData. "
-         "Use timing_only=true for request timing without returning values or saving a result file. "
+         "Use timing_only=true for elapsed_ms on success or failed_after_ms on a timed failure, without values or files. "
          "Choose branch or revision_id. Historical Editor and QL may require elevated source access.",
          {"chart_id": STR, **REVISION, "params": {"type": "object", "additionalProperties": {
              "anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}},

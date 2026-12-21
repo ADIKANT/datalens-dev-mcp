@@ -189,7 +189,7 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
     elif isinstance(error, DataLensApiError) and status == 504 and error.method == "getChartData":
         code = "provider_error"
         action = (
-            "getChartData timed out at the gateway. Keep the request ID. Verify the selected revision, "
+            "getChartData timed out at the gateway. Keep any available request or trace ID. Verify the selected revision, "
             "parameters and Editor.setRawData output. Try a narrower range only if it answers the question. "
             "Use dl_dataset_preview or a matching native table to check source data separately. "
             "This does not verify the Editor result. Avoid repeating the unchanged query."

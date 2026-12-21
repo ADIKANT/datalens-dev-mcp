@@ -257,11 +257,7 @@ def dl_chart_data(**arguments: Any) -> dict:
     except Exception as exc:
         if arguments.get("timing_only") is not True:
             raise
-        # Keep retry evidence without echoing provider diagnostics or query values.
-        failure = error_response(exc)
-        fields = ("ok", "status", "code", "next_action", "dispatch_state", "response_received",
-                  "http_status", "retry_after_sec", "request_id", "trace_id")
-        return {key: failure[key] for key in fields if key in failure}
+        return evidence.chart_timing_failure(exc)
 
 
 def dl_screenshot(**arguments: Any) -> dict:

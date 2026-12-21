@@ -93,24 +93,59 @@ def test_timing_only_keeps_response_validation_and_rejects_invalid_flags(fake):
     assert server.call_tool("dl_chart_data", {"chart_id": "test", "timing_only": "false"})["isError"]
     assert not calls
     replies.append({"chartType": "editor", "results": [{"schema": [{"name": "x"}], "rows": [[1, 2]]}]})
-    assert server.call_tool("dl_chart_data", {"chart_id": "test", "timing_only": True})["isError"]
-    assert len(calls) == 1
+    error = server.call_tool("dl_chart_data", {"chart_id": "test", "timing_only": True})
+    assert error["isError"] and len(calls) == 1
+    assert "elapsed_ms" not in error["structuredContent"]
 
 
-def test_timing_failure_suppresses_result_values_in_errors_but_keeps_retry_evidence(fake, monkeypatch):
+@pytest.mark.parametrize("kind,status,received", [
+    ("gateway", 504, True), ("timeout", None, False), ("throttled", 429, True),
+])
+def test_failed_chart_waits_never_count_as_successful_timings(fake, monkeypatch, kind, status, received):
     from datalens_dev_mcp.api.errors import DataLensApiError
 
-    def denied(*_):
-        raise DataLensApiError("private-row from selection", method="getChartData", http_status=429,
-                               remote_code="private-provider", retry_after_sec=9, response_received=True,
-                               provider_diagnostics={"text": "private-filter"})
+    calls = []
+    ticks = iter((9_500_000, 120_019_750_000))
+    monkeypatch.setattr(server.evidence, "perf_counter_ns", lambda: next(ticks))
 
-    monkeypatch.setattr(server.get_runtime().api, "read", denied)
-    reply = server.call_tool("dl_chart_data", {"chart_id": "sample", "timing_only": True})
-    result = reply["structuredContent"]
-    assert reply["isError"] and result["code"] == "rate_limited"
-    assert result["retry_after_sec"] == 9 and result["http_status"] == 429
-    assert "private-" not in str(reply) and "elapsed_ms" not in result
+    def failure(method, _):
+        calls.append(method)
+        raise DataLensApiError("private-explanation", method=method, http_status=status, response_received=received,
+                               remote_code="chart_request_timeout" if kind == "timeout" else "private-code",
+                               request_id="sample-429" if status == 429 else None,
+                               retry_after_sec=8 if status == 429 else None,
+                               provider_diagnostics={"reason": "private-source"})
+
+    monkeypatch.setattr(server.get_runtime().api, "read", failure)
+    monkeypatch.setattr(server.evidence, "scoped_result", lambda *_: pytest.fail("unexpected file"))
+    reply = server.call_tool("dl_chart_data", {"chart_id": "sample", "branch": "published",
+                             "timing_only": True, "params": {"country": "private-selection"}})
+    info = reply["structuredContent"]
+    assert reply["isError"] and info["ok"] is False and calls == ["getChartData"]
+    assert info["failed_after_ms"] == 120010.25
+    assert info["response_received"] is received and info.get("http_status") == status
+    assert not {"elapsed_ms", "results", "statistics", "artifact", "provider_diagnostics"}.intersection(info)
+    assert "private-" not in str(reply)
+    if status == 429:
+        assert info["code"] == "rate_limited"
+        assert info["request_id"] == "sample-429" and info["retry_after_sec"] == 8
+    if status == 504:
+        assert info["code"] == "provider_error" and info.get("request_id") is None
+    if kind == "timeout":
+        assert info["code"] == "chart_request_timeout"
+
+
+def test_unstarted_chart_read_never_contributes_a_duration(fake, monkeypatch):
+    from datalens_dev_mcp.api.errors import DataLensApiError
+
+    def unavailable(*_):
+        raise DataLensApiError("private-check", method="getChartData", dispatch_state="not_dispatched",
+                               stage="compatibility")
+
+    monkeypatch.setattr(server.get_runtime().api, "read", unavailable)
+    result = server.call_tool("dl_chart_data", {"chart_id": "test", "timing_only": True})
+    assert result["isError"] and "private-check" not in str(result)
+    assert not {"elapsed_ms", "failed_after_ms"}.intersection(result["structuredContent"])
 
 
 @pytest.mark.parametrize("chart_type", ["ql", "wizard"])
