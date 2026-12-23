@@ -87,6 +87,7 @@ jobs:
           tests/replacement/test_dataset_parent_read.py
           tests/replacement/test_enterprise_api_v3.py
           tests/replacement/test_enterprise_permissions.py
+          tests/replacement/test_enterprise_connection_read.py
           tests/replacement/test_enterprise_check.py
           tests/replacement/test_edition_evidence.py
           tests/replacement/test_sdk_v3_transport.py::test_default_dataset_preview_keeps_safe_source_hints

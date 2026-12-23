@@ -139,10 +139,7 @@ def test_empty_workbook_cleanup_rechecks_effective_rights_and_independent_absenc
     assert site.calls[-1][0] == "getWorkbooksByIds" and set(books) == {"second", "keep"}
 
 
-@pytest.mark.parametrize("case", ["both", "source_limited", "target_limited", "only_limited_binding", "no_update",
-                                  "missing", "hidden", "incomplete", "changed"])
-def test_shared_connection_binding_requires_full_visibility_and_explicit_rights(wire, case):
-    site = wire
+def shared_workbook_plan(site, case="both"):
     assert site.invoke("auth_check")["ok"]
     site.calls.clear()
     source = {"limitedView": True, "view": case != "source_limited",
@@ -166,6 +163,15 @@ def test_shared_connection_binding_requires_full_visibility_and_explicit_rights(
                        getSharedEntryDelegation={**pair, "isDelegated": False}, createSharedEntryBinding=bind)
     plan = site.invoke("shared_preview", action="create", delegation=False, source_id="source", target_id="target",
                        target_type="workbook")
+    return plan, claims, bindings
+
+
+@pytest.mark.parametrize("case", ["both", "source_limited", "target_limited", "only_limited_binding", "no_update",
+                                  "missing", "hidden", "incomplete", "changed"])
+def test_shared_connection_binding_requires_full_visibility_and_explicit_rights(wire, case):
+    site = wire
+    plan, claims, bindings = shared_workbook_plan(site, case)
+    pair = {"sourceId": "source", "targetId": "target"}
     if case not in {"both", "changed"}:
         assert not plan["ok"] and not bindings["items"] and all(k.startswith("get") for k, _ in site.calls)
         return

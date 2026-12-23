@@ -34,15 +34,29 @@ def period_dataset():
     return draft
 
 
-def parameter_validation(body):
+def _split_parameters(body):
     data = deepcopy(body["data"])
-    actions = data.pop("updates")
+    params = data["dataset"]["result_schema"]
+    data["dataset"]["result_schema"] = []
+    actions = data["updates"]
     data["updates"] = [a for a in actions if a.get("field", {}).get("calc_mode") != "parameter"]
+    tagged = [a["field"] for a in actions if a.get("field", {}).get("calc_mode") == "parameter"]
+    assert bool(params) != bool(tagged)
+    return data, params or tagged, bool(params)
+
+
+def parameter_validation(body):
+    data, params, native = _split_parameters(body)
     result = _dataset_validation({"data": data})
-    field, = [a["field"] for a in actions if a.get("field", {}).get("calc_mode") == "parameter"]
-    assert field["cast"] == "string" and field["default_value"] == {"type": "string", "value": "full"}
+    field, = params
+    assert field["cast"] == "string"
+    assert field["default_value"] == ("full" if native else {"type": "string", "value": "full"})
     assert field["template_enabled"] is True and field["value_constraint"] == WINDOW["value_constraint"]
-    assert {"action": "update_setting", "setting": {"name": "template_enabled", "value": True}} in actions
+    setting = {"action": "update_setting", "setting": {"name": "template_enabled", "value": True}}
+    if native:
+        assert data["dataset"]["template_enabled"] is True and setting not in data["updates"]
+    else:
+        assert setting in data["updates"] and not data["dataset"].get("template_enabled")
     result["dataset"]["template_enabled"] = True
     result["dataset"]["result_schema"].append(dict(
         field, default_value="full", data_type="string", type="DIMENSION", valid=True,
@@ -63,11 +77,17 @@ def dated_dataset():
 
 def dated_validation(body):
     data = deepcopy(body["data"])
-    date_op, = [a for a in data["updates"] if a.get("field", {}).get("guid") == "report_date"]
-    value = date_op["field"]
-    assert value["default_value"] == {"type": "date", "value": "2024-02-29"}
-    assert value["cast"] == "date" and value["template_enabled"] is True and "value_constraint" not in value
-    data["updates"].remove(date_op)
+    params = data["dataset"]["result_schema"]
+    if params:
+        value = params.pop(0)
+        assert value["default_value"] == "2024-02-29"
+    else:
+        date_op, = [a for a in data["updates"] if a.get("field", {}).get("guid") == "report_date"]
+        value = date_op["field"]
+        assert value["default_value"] == {"type": "date", "value": "2024-02-29"}
+        data["updates"].remove(date_op)
+    assert value["guid"] == "report_date" and value["cast"] == "date"
+    assert value["template_enabled"] is True and "value_constraint" not in value
     result = parameter_validation({"data": data})
     result["dataset"]["result_schema"].append(dict(
         value, default_value="2024-02-29", data_type="date", type="DIMENSION", valid=True,
@@ -187,7 +207,18 @@ def test_typed_source_keeps_both_opt_ins_default_and_closed_constraint(profile, 
     assert created["ok"] and created["results"][0]["write_verified"], created
     assert draft == period_dataset()
     payload = deepcopy(dict(profile.calls)["validateDataset"])
-    op, = [a for a in payload["data"]["updates"] if a.get("field", {}).get("calc_mode") == "parameter"]
+    data = payload["data"]
+    if profile.config.installation == "enterprise":
+        field, = data["dataset"]["result_schema"]
+        assert field["default_value"] == "full" and field["guid"] == "period"
+        assert all(a.get("field", {}).get("calc_mode") != "parameter" for a in data["updates"])
+        data["dataset"]["result_schema"] = []
+        op = {"action": "add_field", "field": field}
+        data["updates"].append(op)
+    else:
+        assert data["dataset"]["result_schema"] == []
+        op, = [a for a in data["updates"] if a.get("field", {}).get("calc_mode") == "parameter"]
+        assert op["field"]["default_value"] == {"type": "string", "value": "full"}
     for bad in ("full", {"value": "full"}, {"type": "integer", "value": "full"},
                 {"type": "string"}, {"type": "other", "value": "full"}):
         op["field"]["default_value"] = bad
@@ -250,14 +281,17 @@ def test_parameter_defaults_stay_typed_and_source_access_stays_off(profile, monk
     ]
 
     def validate(body):
-        data = deepcopy(body["data"])
-        actions = data["updates"]
-        data["updates"] = [a for a in actions if a.get("field", {}).get("calc_mode") != "parameter"]
+        data, fields, native = _split_parameters(body)
+        assert native == (profile.config.installation == "enterprise")
+        assert not data["dataset"].get("template_enabled")
+        assert any(op["action"] == "refresh_source" for op in data["updates"])
         reply = _dataset_validation({"data": data})
-        fields = [a["field"] for a in actions if a.get("field", {}).get("calc_mode") == "parameter"]
         for f, (kind, value, observed) in zip(fields, defaults, strict=True):
-            assert f["default_value"] == {"type": kind, "value": value}
-            assert type(f["default_value"]["value"]) is type(value)
+            if native:
+                assert f["default_value"] == observed
+            else:
+                assert f["default_value"] == {"type": kind, "value": value}
+                assert type(f["default_value"]["value"]) is type(value)
             assert "value_constraint" not in f and not f.get("template_enabled")
             reply["dataset"]["result_schema"].append(dict(f, type="DIMENSION", valid=True,
                                                           default_value=observed, data_type=kind))

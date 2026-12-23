@@ -115,12 +115,50 @@ def bind_parameter_actions(actions: list, parameters: list[dict]) -> None:
         raise InputContractError("Dataset parameter omitted during compilation")
 
 
+def _native_default(field: dict) -> str:
+    value = field["default_value"]["value"]
+    return str(value).lower() if type(value) is bool else str(value)
+
+
+def parameters_in_result_schema(payload: dict) -> dict:
+    """Prepare Enterprise source parameters before add_source. Keep the original actions as evidence."""
+    request = deepcopy(payload)
+    data = request["data"]
+    dataset = data["dataset"]
+    actions = data["updates"]
+    source_ids = {op["source"]["id"] for op in actions if op["action"] == "add_source"}
+    template = any(op["action"] == "update_setting" and op["setting"] == {"name": "template_enabled", "value": True}
+                   for op in actions)
+    if template:
+        # Probes start at add_source, before a later update_setting would take effect.
+        dataset.update(template_enabled=True, load_preview_by_default=False)
+        if dataset.get("source_features") == {}:
+            del dataset["source_features"]
+    updates = []
+    for op in actions:
+        if op["action"] == "add_field" and op["field"].get("calc_mode") == "parameter":
+            field = op["field"]
+            field["default_value"] = _native_default(field)
+            dataset["result_schema"].append(field)
+            continue
+        if template:
+            if op["action"] == "update_setting" and op["setting"]["name"] == "template_enabled":
+                continue
+            # The typed builder supplies every field. Auto-generation would duplicate their titles.
+            if op["action"] == "add_source_avatar" and op["source_avatar"]["source_id"] in source_ids:
+                op["disable_fields_update"] = True
+            if (op["action"] == "refresh_source" and op["source"]["id"] in source_ids
+                    and op["source"].get("force_update_fields") is True):
+                continue
+        updates.append(op)
+    data["updates"] = updates
+    return request
+
+
 def check_parameter_result(expected: dict, actual: dict) -> None:
     """The provider returns a string default in a result_schema parameter."""
-    value = expected["default_value"]["value"]
-    observed = actual.get("default_value")
-    default = str(value).lower() if type(value) is bool else str(value)
-    if observed != default or actual.get("data_type", expected["cast"]) != expected["cast"]:
+    if (actual.get("default_value") != _native_default(expected)
+            or actual.get("data_type", expected["cast"]) != expected["cast"]):
         raise InputContractError("validateDataset changed a parameter type or default")
     if expected.get("template_enabled", False) is not actual.get("template_enabled", False):
         raise InputContractError("validateDataset changed a parameter's source permission")

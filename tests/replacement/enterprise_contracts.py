@@ -2,6 +2,7 @@
 
 import json
 import time
+from copy import deepcopy
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
@@ -27,6 +28,55 @@ WORKBOOK_METHODS = (
 )
 
 
+def _connection_read(doc):
+    """Match the full v3 read union without changing the synthetic connector write variants."""
+    doc["components"]["securitySchemes"]["Access token"]["bearerFormat"] = "JWT"
+    get = doc["paths"]["/rpc/getConnection"]["post"]
+    get["parameters"] = [p for p in get["parameters"] if p["name"] != "x-dl-audit-mode"]
+    schemas = doc["components"]["schemas"]
+    union = schemas["ConnectionRead"]
+    mapping = union["discriminator"]["mapping"]
+    public = OperationRegistry.load("yacloud").schemas
+    for kind in ("appmetrica_api", "chyt", "greenplum", "json_api", "metrika_api", "mssql", "oracle", "promql"):
+        key = kind + "1"
+        schemas[key] = deepcopy(public[key])
+        mapping[kind] = "#/components/schemas/" + key
+    for key in ("mdb_cluster_id", "mdb_folder_id"):
+        del schemas["greenplum1"]["properties"][key]
+    union["oneOf"] = [{"$ref": mapping[kind]} for kind in sorted(mapping)]
+
+
+def _dataset_validation_contract(doc):
+    """Match the Enterprise 26.10 validation union, including connector and source catalogs."""
+    schemas = doc["components"]["schemas"]
+    public = OperationRegistry.load("yacloud").schemas
+    for key in ("Avatars", "AvatarsSourceListItem", "CHYTTableListParameters", "CHYTTableRangeParameters",
+                "CacheInvalidationField", "FormulaCalculationSpec", "SQLParameters", "SchematizedParameters",
+                "SimpleParameters", "SourceListing", "Sources", "SourcesSourceListItem", "SubselectParameters"):
+        schemas[key] = deepcopy(public[key])
+    kinds = (
+        "APPMETRICA_API", "CHYT_YTSAURUS_TABLE", "CHYT_YTSAURUS_TABLE_LIST", "CHYT_YTSAURUS_TABLE_RANGE",
+        "CHYT_YTSAURUS_SUBSELECT", "CH_TABLE", "CH_SUBSELECT", "GP_TABLE", "GP_SUBSELECT", "JSON_API",
+        "METRIKA_API", "MSSQL_TABLE", "MSSQL_SUBSELECT", "MYSQL_TABLE", "MYSQL_SUBSELECT", "ORACLE_TABLE",
+        "ORACLE_SUBSELECT", "PG_TABLE", "PG_SUBSELECT", "PROMQL", "STARROCKS_TABLE", "STARROCKS_SUBSELECT",
+        "TRINO_TABLE", "TRINO_SUBSELECT", "YDB_TABLE", "YDB_SUBSELECT",
+    )
+    for name, suffix in (("DataSource", "1"), ("DataSourceStrict", "")):
+        mapping = {k: "#/components/schemas/" + k + suffix for k in kinds}
+        schemas[name]["discriminator"]["mapping"] = mapping
+        schemas[name]["oneOf"] = [{"$ref": ref} for ref in mapping.values()]
+        for kind in kinds:
+            key = kind + suffix
+            if kind == "STARROCKS_SUBSELECT":
+                schemas[key] = deepcopy(schemas["CH_SUBSELECT" + suffix])
+                schemas[key]["properties"]["source_type"]["const"] = kind
+            elif kind != "STARROCKS_TABLE":
+                schemas[key] = deepcopy(public[key])
+    connectors = schemas["ConnectionRead"]["discriminator"]["mapping"]
+    schemas["CompatConnectionTypeListItem"]["properties"]["conn_type"]["enum"] = sorted([*connectors, "unknown"])
+    schemas["CompatSourceTypeListItem"]["properties"]["source_type"]["enum"] = sorted(kinds)
+
+
 @lru_cache
 def modern_doc(path):
     if path:
@@ -45,6 +95,8 @@ def modern_doc(path):
         for key, schema in part["components"]["schemas"].items():
             if default.get(key) != schema:
                 doc["components"]["schemas"][key] = schema
+    _connection_read(doc)
+    _dataset_validation_contract(doc)
     args = doc["components"]["schemas"]["GetChartDataArgs"]["properties"]
     for key in ("branch", "revId"):
         args.pop(key, None)

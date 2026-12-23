@@ -39,7 +39,11 @@ SOURCE_ACTIONS = {
         "The execution estimate exceeds the source limit. Inspect the plan before retrying. "
         "The estimate does not measure elapsed time."
     ),
-    "memory_limit": "Inspect the query plan and memory use with the source owner before retrying.",
+    "memory_limit": (
+        "The source reported a memory limit. The cause is unconfirmed. Ask the source owner to compare the query's "
+        "peak memory and plan with concurrent requests and background work at the same time. "
+        "Keep server limits unchanged and investigate before retrying."
+    ),
     "join_using_unsupported": (
         "ClickHouse rejected multiple JOIN clauses with USING in one SELECT. Review explicit ON conditions "
         "and verify the keys, row counts and totals before retrying."

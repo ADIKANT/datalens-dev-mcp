@@ -18,6 +18,11 @@ from datalens_dev_mcp.api.v3_variants import local_connector
 JSON = dict[str, Any]
 # Cloud v3 omits links on getEntries unless includeLinks is true.
 _CLOUD_ENTRIES_V3 = "74b8d70150bd6634efdcb4e4894a89e54e231c0ae87d55168664659d1f4d80ec"
+# Enterprise 26.10 returns these three fixed values outside the closed ClickHouse read schema.
+_ENTERPRISE_CONNECTION_READ_V3 = "c75db9fe14ddcf56f3ece210ccfd68d762008b095381cd466630d40e8746f60c"
+_CLICKHOUSE_READ_METADATA = {"db_type": "clickhouse", "connection_request_limits": None, "allow_extracts": "off"}
+# This v3 validator accepts scalar parameter defaults on the base schema only.
+_ENTERPRISE_DATASET_VALIDATION_V3 = "1d6be40c0488542a23cd1dd8607d56f224f64df75d4201c710f0a86e9135e5d7"
 # Exact Enterprise SDK V3 and the pinned V2 snapshot, including nested schemas.
 _UPDATE_CONNECTION_NAME_CONFLICT = frozenset({
     "4b02b2b3c7b9c3e1e042bbd9eda8cac48d9fd279533e5ad9f29f55c832595597",
@@ -319,6 +324,13 @@ class OperationRegistry:
         return branch
 
     @property
+    def validates_parameters_in_result_schema(self) -> bool:
+        operation = self._operations.get("validateDataset", {})
+        return (self.metadata.get("installation_verified") is True
+                and operation.get("installation") == "enterprise" and operation.get("api_version") == "3"
+                and operation.get("schema_digest") == _ENTERPRISE_DATASET_VALIDATION_V3)
+
+    @property
     def omits_legacy_dataset_rls(self) -> bool:
         """Only the reviewed Enterprise v3 variant installs this request-only guard."""
         key = "DatasetContentInternal"
@@ -344,6 +356,20 @@ class OperationRegistry:
         """Validate live envelopes. The strict schema and evidence gate stay unchanged."""
         operation = self._operations[method]
         schema = operation["response_schema"]
+        if (method == "getConnection" and operation.get("schema_digest") == _ENTERPRISE_CONNECTION_READ_V3
+                and self.metadata.get("installation_verified") is True
+                and operation["installation"] == "enterprise" and operation["api_version"] == "3"
+                and isinstance(value, dict) and ("type" not in value or value["type"] == "clickhouse")
+                and request is not None and request.get("connectionId") and value.get("id") == request["connectionId"]
+                and all(k in value and value[k] == v for k, v in _CLICKHOUSE_READ_METADATA.items())):
+            # The SDK reads db_type when type is absent. Never inject a tag to resolve an ambiguous union.
+            # The unmodified projection must match exactly one branch and that branch must be ClickHouse.
+            projected = {k: v for k, v in value.items() if k not in _CLICKHOUSE_READ_METADATA}
+            checks = [schema, {"$ref": REF + "clickhouse1"}]
+            validator = ProviderValidator({"components": {"schemas": self.schemas}, "allOf": checks})
+            if error := next(validator.iter_errors(projected), None):
+                raise _response_mismatch(method, error)
+            return
         if (method == "getEntries" and (operation.get("schema_digest") == _CLOUD_ENTRIES_V3
                 or self._verified_enterprise_entries(operation))
                 and request is not None and request.get("includeLinks", False) is False
