@@ -240,7 +240,7 @@ class HttpJsonTransport:
             shape = {"type": "object"}
         allowed = shape.get("type")
         if "oneOf" in shape or "anyOf" in shape or "allOf" in shape:
-            registry.validate_response(method, result)
+            registry.validate_response(method, result, request=payload)
         elif not ((allowed == "array" and isinstance(result, list))
                   or (allowed == "object" and isinstance(result, dict))
                   or (allowed == "null" and result is None)

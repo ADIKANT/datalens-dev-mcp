@@ -168,5 +168,8 @@ def validate_dataset_source(connection, source_type: str, registry: OperationReg
     features = connector_features(kind, registry)
     if not isinstance(source_type, str) or source_type.upper() not in features.get("sources", ()):
         raise InputContractError("The dataset source type is unavailable for this connector")
-    if source_type.upper().endswith("_SUBSELECT") and getattr(connection, "raw", {}).get("raw_sql_level") == "off":
+    raw = getattr(connection, "raw", {})
+    if raw.get("options", {}).get("allow_dataset_usage") is False:
+        raise InputContractError("connection.options.allow_dataset_usage disables Dataset creation")
+    if source_type.upper().endswith("_SUBSELECT") and raw.get("raw_sql_level") == "off":
         raise InputContractError("connection.raw_sql_level disables subqueries")

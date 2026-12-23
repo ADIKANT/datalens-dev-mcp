@@ -2,6 +2,7 @@
 
 import json
 import time
+from copy import deepcopy
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
@@ -27,6 +28,24 @@ WORKBOOK_METHODS = (
 )
 
 
+def _connection_read(doc):
+    """Match the full v3 read union without changing the synthetic connector write variants."""
+    doc["components"]["securitySchemes"]["Access token"]["bearerFormat"] = "JWT"
+    get = doc["paths"]["/rpc/getConnection"]["post"]
+    get["parameters"] = [p for p in get["parameters"] if p["name"] != "x-dl-audit-mode"]
+    schemas = doc["components"]["schemas"]
+    union = schemas["ConnectionRead"]
+    mapping = union["discriminator"]["mapping"]
+    public = OperationRegistry.load("yacloud").schemas
+    for kind in ("appmetrica_api", "chyt", "greenplum", "json_api", "metrika_api", "mssql", "oracle", "promql"):
+        key = kind + "1"
+        schemas[key] = deepcopy(public[key])
+        mapping[kind] = "#/components/schemas/" + key
+    for key in ("mdb_cluster_id", "mdb_folder_id"):
+        del schemas["greenplum1"]["properties"][key]
+    union["oneOf"] = [{"$ref": mapping[kind]} for kind in sorted(mapping)]
+
+
 @lru_cache
 def modern_doc(path):
     if path:
@@ -45,6 +64,7 @@ def modern_doc(path):
         for key, schema in part["components"]["schemas"].items():
             if default.get(key) != schema:
                 doc["components"]["schemas"][key] = schema
+    _connection_read(doc)
     args = doc["components"]["schemas"]["GetChartDataArgs"]["properties"]
     for key in ("branch", "revId"):
         args.pop(key, None)

@@ -74,6 +74,8 @@ Before changing a formula or relative-date filter, read the exact field GUIDs an
 
 First inspect the [active contract](../../datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract) for the selected installation. Confirm that the connection supports [source parameters](https://yandex.cloud/ru/docs/tutorials/datalens/data-from-ch-dataset-parametrization) and that the source settings are authorized. A chart can reuse an existing parameter without a change to the Dataset.
 
+For a shared ClickHouse connection, verify the binding to the destination workbook. Keep the existing delegation setting. A successful local draft check does not read the connection. During typed creation, the server reads it before `validateDataset` and sends the destination workbook ID with validation and creation. If `options.allow_dataset_usage` is false or `raw_sql_level` disables subqueries, report the restriction without changing the connection. If `getConnection` returns `invalid_response`, check the active schema and the operation receipt. Keep provider metadata out of write requests and diagnostic messages. Do not switch to a snapshot to bypass the failed read.
+
 For typed creation, place ordinary parameters in `dataset.parameters`. Give each a unique name, type, scalar default and, for a stable binding, a unique GUID. Keep direct and calculated columns in `dataset.fields`. The server checks types, including zero and false, then prepares the tagged default for validation. Compare the saved native parameter by GUID, cast and default.
 
 Enable `template_enabled` on the Dataset and on each parameter used by an authorized SQL source. Leave other fields out of source substitution. The typed draft supports two forms.

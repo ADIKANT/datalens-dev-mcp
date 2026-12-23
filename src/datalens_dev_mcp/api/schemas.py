@@ -18,6 +18,9 @@ from datalens_dev_mcp.api.v3_variants import local_connector
 JSON = dict[str, Any]
 # Cloud v3 omits links on getEntries unless includeLinks is true.
 _CLOUD_ENTRIES_V3 = "74b8d70150bd6634efdcb4e4894a89e54e231c0ae87d55168664659d1f4d80ec"
+# Enterprise 26.10 returns these three fixed values outside the closed ClickHouse read schema.
+_ENTERPRISE_CONNECTION_READ_V3 = "c75db9fe14ddcf56f3ece210ccfd68d762008b095381cd466630d40e8746f60c"
+_CLICKHOUSE_READ_METADATA = {"db_type": "clickhouse", "connection_request_limits": None, "allow_extracts": "off"}
 # Exact Enterprise SDK V3 and the pinned V2 snapshot, including nested schemas.
 _UPDATE_CONNECTION_NAME_CONFLICT = frozenset({
     "4b02b2b3c7b9c3e1e042bbd9eda8cac48d9fd279533e5ad9f29f55c832595597",
@@ -344,6 +347,14 @@ class OperationRegistry:
         """Validate live envelopes. The strict schema and evidence gate stay unchanged."""
         operation = self._operations[method]
         schema = operation["response_schema"]
+        if (method == "getConnection" and operation.get("schema_digest") == _ENTERPRISE_CONNECTION_READ_V3
+                and self.metadata.get("installation_verified") is True
+                and operation["installation"] == "enterprise" and operation["api_version"] == "3"
+                and isinstance(value, dict) and value.get("type") == "clickhouse"
+                and request is not None and request.get("connectionId") and value.get("id") == request["connectionId"]
+                and all(k in value and value[k] == v for k, v in _CLICKHOUSE_READ_METADATA.items())):
+            # Validate the complete union on a copy. Neither the SDK result nor the write schemas change.
+            value = {k: v for k, v in value.items() if k not in _CLICKHOUSE_READ_METADATA}
         if (method == "getEntries" and (operation.get("schema_digest") == _CLOUD_ENTRIES_V3
                 or self._verified_enterprise_entries(operation))
                 and request is not None and request.get("includeLinks", False) is False
