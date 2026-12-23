@@ -510,12 +510,54 @@ def apply_native(specification: Mapping, registry: OperationRegistry, visual: JS
         else:
             parent[key] = value
     changed = bool(options)
+    # SDK 3.4 emits a placeholder even when the installation has no comparison section.
+    # Use the raw converter for this projection so the builder cannot reinsert it.
+    if visual.get("metricComparison") == {"items": []} and _metric_without_comparison(visual, registry):
+        del visual["metricComparison"]
+        changed = True
     if kind == "combined-chart":
         for index, item in enumerate(specification.get("layers", [])):
             target = visual["layers"][index] if "layers" in visual else {"type": item["type"]}
             layer_spec = {**item, "roles": {"y": [item["y"]]} if "y" in item else {}}
             changed |= apply_native(layer_spec, registry, target, fields=fields, layer=True)
     return changed
+
+
+def _metric_without_comparison(visual: JSON, registry: OperationRegistry) -> bool:
+    if visual.get("type") != "metric":
+        return False
+    measures = visual.get("measures")
+    items = measures.get("items") if isinstance(measures, dict) else None
+    schema = _branch(registry, "metric")
+    return (isinstance(items, list) and len(items) == 1 and bool(schema)
+            and "metricComparison" not in schema.get("properties", {}))
+
+
+def compare_metric_default(actual: JSON, expected: JSON, registry: OperationRegistry) -> tuple[list[JSON], list[JSON]]:
+    """Compare only the SDK placeholder on private copies. Other fields use normal readback checks."""
+    path = ""
+    keys = ("entry", "data", "visualization") if "entry" in expected else ("data", "visualization")
+    for key in keys:
+        actual, expected = actual.get(key), expected.get(key)
+        if not isinstance(actual, dict) or not isinstance(expected, dict):
+            return [], []
+        path += "/" + key
+    field = "metricComparison"
+    empty = {"items": []}
+    if (actual.get("type") != "metric" or expected.get(field, empty) != empty
+            or not _metric_without_comparison(expected, registry)):
+        return [], []
+    path += "/" + field
+    if field in actual and actual[field] != empty:
+        # Subset matching alone would accept unexpected settings alongside items=[].
+        expected.pop(field, None)
+        return [], [{"path": path, "expected": empty, "observed": "unexpected_comparison",
+                     "classification": "content_mismatch"}]
+    if field in expected and field not in actual:
+        return [{"path": path, "expected": expected.pop(field), "observed": None,
+                 "classification": "omitted_empty_metric_comparison",
+                 "next_action": "Keep the saved metric. The installation omits the empty SDK comparison."}], []
+    return [], []
 
 
 def _check_mode_update(

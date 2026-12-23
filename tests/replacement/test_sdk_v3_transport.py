@@ -1487,8 +1487,9 @@ def test_raw_dataset_create_checks_payload_not_template_identity(install_runtime
     def created(p):
         method, payload = p.writes[-1]
         if method == 'createDataset':
+            assert payload["workbook_id"] == "synthetic-workbook"
             p.state = {'id': 'created-dataset', 'name': payload['name'], 'revId': 'C1',
-                       'dataset': deepcopy(payload['dataset'])}
+                       'workbook_id': payload['workbook_id'], 'dataset': deepcopy(payload['dataset'])}
     provider.after_write = created
     install_runtime(provider)
     result = call_tool('dl_object_create', {
@@ -1508,8 +1509,9 @@ def test_acknowledged_dataset_create_can_resolve_changed_provider_state(install_
     def created(p):
         method, payload = p.writes[-1]
         if method == 'createDataset':
+            assert payload["workbook_id"] == "synthetic-workbook"
             p.state = {'id': 'created-dataset', 'name': payload['name'], 'revId': 'C1',
-                       'dataset': deepcopy(payload['dataset'])}
+                       'workbook_id': payload['workbook_id'], 'dataset': deepcopy(payload['dataset'])}
             p.state['dataset']['description'] = 'Provider normalized content'
     provider.after_write = created
     install_runtime(provider)

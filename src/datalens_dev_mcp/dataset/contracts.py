@@ -61,6 +61,23 @@ def validation_failure(exc: DataLensApiError) -> dict[str, Any]:
             "persisted": False, "provider_writes": 0}
 
 
+def dataset_workbook_context(registry: Any, method: str, workbook_id: str | None) -> dict[str, str]:
+    """Never infer the Dataset parent from a source connection or silently drop it."""
+    if workbook_id is None:
+        return {}
+    from datalens_dev_mcp.api.schemas import resolve
+
+    if not isinstance(workbook_id, str) or not workbook_id.strip():
+        raise InputContractError("Dataset workbook identity is invalid")
+    request = resolve(registry.get(method)["request_schema"], registry.schemas)
+    if "workbookId" not in request.get("properties", {}):
+        from datalens_dev_mcp.api.discovery import unavailable
+
+        raise unavailable("schema_mismatch", f"{method} cannot preserve the Dataset workbook context", method,
+                          diagnostic={"reason": "missing_workbook_context", "path": "/request_schema/properties/workbookId"})
+    return {"workbookId": workbook_id}
+
+
 def dataset_request_content(api: Any, method: str, dataset: dict[str, Any], *,
                             observed: dict[str, Any] | None = None) -> dict[str, Any]:
     """Project a provider read for validation or replacement. Keep the original and its revisions intact."""
@@ -95,7 +112,14 @@ def validate_provider_dataset(api: Any, readback: dict[str, Any], *, refresh_sou
     if refresh_source_ids:
         data["updates"] = [{"action": "refresh_source", "source": {"id": value, "force_update_fields": False}}
                            for value in refresh_source_ids]
-    response = api.read("validateDataset", {"datasetId": identity["object_id"], "data": data})
+    request = {"datasetId": identity["object_id"], "data": data}
+    if snapshot.get("workbook_id") is not None:
+        caps = getattr(api, "capabilities", None)
+        if caps:
+            caps.require("validateDataset")
+        registry = caps.registry if caps else api.operation_registry
+        request.update(dataset_workbook_context(registry, "validateDataset", snapshot["workbook_id"]))
+    response = api.read("validateDataset", request)
     state = response.get("dataset") if isinstance(response, Mapping) else None
     if not isinstance(state, dict):
         raise DataLensApiError("validateDataset response.dataset must be an object", method="validateDataset",

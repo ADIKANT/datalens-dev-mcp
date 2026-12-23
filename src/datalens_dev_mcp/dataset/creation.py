@@ -8,7 +8,7 @@ from datalens_sdk.converter.dataset import DatasetConverter
 from datalens_sdk.domain.specs.raw_resource import RawCreateSpec
 
 from datalens_dev_mcp.api.errors import InputContractError
-from datalens_dev_mcp.dataset.contracts import dataset_validation_summary
+from datalens_dev_mcp.dataset.contracts import dataset_validation_summary, dataset_workbook_context
 
 
 def _index(state: dict, key: str, identifier: str) -> dict:
@@ -88,6 +88,8 @@ def validated_dataset_builder(client, builder, api, validation_registry, create_
         refresh_sources=True,
         actions=spec.actions,
     )
+    workbook_id = spec.location.value if spec.location.kind == "workbook" else None
+    payload.update(dataset_workbook_context(validation_registry, "validateDataset", workbook_id))
     validation_registry.validate("validateDataset", payload)
     reply = api.read("validateDataset", payload)
     validation_registry.validate("validateDataset", reply, response=True)
@@ -101,5 +103,7 @@ def validated_dataset_builder(client, builder, api, validation_registry, create_
     snapshot = {"id": "validated-template", "dataset": state}
     args = {"response_snapshot": snapshot, "name": spec.name, "location": spec.location}
     body = DatasetConverter.from_raw_create(RawCreateSpec(**args)).to_payload()
+    if body.get("workbook_id") != workbook_id:
+        raise InputContractError("Validated and created Dataset destinations must match")
     create_registry.validate("createDataset", body)
     return client.raw.create.dataset(**args), {"name": spec.name, "dataset": body["dataset"]}
