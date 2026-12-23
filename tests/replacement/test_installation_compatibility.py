@@ -88,3 +88,61 @@ def test_pinned_v2_catalog(edition, expected):
         assert op["implemented"] and op["requires_installation_check"]
         assert op["backend"] == "legacy_document_adapter"
     assert registry.get("getDashboard")["backend"] == "legacy_read_adapter"
+
+
+@pytest.mark.parametrize("edition,version", [
+    ("enterprise", "3"), ("yacloud", "3"), ("enterprise", "2"), ("yacloud", "2"),
+])
+def test_known_disabled_commands_are_not_dispatchable_even_when_the_contract_matches(installation, edition, version):
+    from datalens_dev_mcp import server
+
+    site = installation(edition, api_version=version)
+    reference = OperationRegistry.load(edition, version)
+    denied = {name for name, op in reference.catalog()["operations"].items() if op["provider_mcp_disabled"]}
+    assert {"createQLChart", "updateQLChart"} <= denied
+    site.verify_export([*sorted(denied), "getQLChart"])
+    caps = site.runtime.capabilities
+    assert not caps.incompatible
+    assert caps.info()["available_operations"] == 1
+    assert caps.info()["provider_disabled_operations"] == len(denied)
+    assert caps.require("getQLChart")["readonly"]
+    for method in denied:
+        assert caps.state(method) == "provider_mcp_disabled"
+        assert method not in caps.registry.catalog()["operations"]
+        assert not server.dl_capabilities(method=method, available=True)["operations"]
+        detail = server.dl_method_schema(method)["operation"]
+        assert detail["execution_blocked"] and detail["provider_mcp_disabled"] and detail["tool"] is None
+        assert not detail.get("credential_provider_only") and detail["installation_available"] is False
+        with pytest.raises(DataLensApiError) as caught:
+            site.runtime.api.write(method, {})
+        result = error_response(caught.value)
+        assert result["code"] == "provider_mcp_disabled" and result["dispatch_state"] == "not_dispatched"
+        assert "dl_auth_check" not in result["next_action"]
+    assert not site.calls
+
+
+@pytest.mark.parametrize("marker", [False, "false", 1])
+def test_changed_or_malformed_policy_never_enables_a_blocked_command(marker):
+    doc = spec("enterprise", "createQLChart", "getQLChart")
+    doc["paths"]["/rpc/createQLChart"]["post"]["x-mcp-disabled"] = marker
+    caps = InstallationCapabilities(DataLensConfig(installation="enterprise", base_url="https://example.invalid"),
+                                    automatic=False)
+    caps.apply(doc)
+    with pytest.raises(DataLensApiError) as error:
+        caps.require("createQLChart")
+    assert error.value.compatibility == {"reason": "mcp_policy_changed", "path": "/x-mcp-disabled"}
+    assert caps.state("getQLChart") == "available"
+
+
+def test_unavailable_swagger_cannot_enable_a_disabled_cloud_write(monkeypatch):
+    caps = InstallationCapabilities(DataLensConfig())
+
+    def offline():
+        raise OSError("offline")
+
+    monkeypatch.setattr(caps, "_load", offline)
+    with pytest.raises(DataLensApiError) as caught:
+        caps.require("createQLChart")
+    assert caps.status == "unavailable" and caught.value.remote_code == "provider_mcp_disabled"
+    assert caught.value.dispatch_state == "not_dispatched"
+    assert caps.require("getQLChart")["readonly"]

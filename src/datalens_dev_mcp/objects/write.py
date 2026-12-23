@@ -501,6 +501,12 @@ class ObjectMutationService:
                     changes=semantic_diff(_recordable(current["object"], object_type), _recordable(proposed, object_type)),
                     delivery_mode=delivery_mode,
                 )
+                if object_type == "dataset" and isinstance(proposed.get("dataset"), dict):
+                    # A description-only edit still replaces every row policy. Verify the
+                    # full rules without copying them into a compact receipt or its diff.
+                    item["dataset_policy_digests"] = {
+                        key: _digest(proposed["dataset"][key]) for key in ("rls", "rls2") if key in proposed["dataset"]
+                    }
                 if change.get("artifact_sha256"):
                     item["artifact_sha256"] = change["artifact_sha256"]
                 if delivery_mode == "save" and _json_equal(current["object"], proposed):
@@ -891,6 +897,10 @@ class ObjectMutationService:
         desired = item.get("desired") or {}
         actual_intent = _readback_intent(target["object_type"], _recordable(payload, target["object_type"]))
         desired_intent = _readback_intent(target["object_type"], desired)
+        if target["object_type"] == "dataset":
+            caps = getattr(self.backend, "capabilities", None)
+            _compare_dataset_policies(actual_intent, desired_intent, item.get("dataset_policy_digests", {}),
+                                      omit_empty=bool(caps and caps.registry.omits_legacy_dataset_rls))
         if target["object_type"] == "wizard_chart" and item.get("write_returned"):
             imported = _wizard_workbook_import(desired_intent, item.get("intent") or {}, target["object_id"])
             if imported is not None:
@@ -1326,6 +1336,30 @@ def _readback_intent(object_type: str, desired: dict[str, Any]) -> dict[str, Any
                 if isinstance(source, dict):
                     source.pop("parameter_hash", None)
     return intent
+
+
+def _compare_dataset_policies(actual: dict, desired: dict, policies: dict, *, omit_empty: bool) -> None:
+    """Check exact rule sets, even for partial edits. Keep policy contents out of diagnostic diffs."""
+    state = actual.get("dataset")
+    if not isinstance(state, dict):
+        return
+    expected = desired.get("dataset", {})
+    if not isinstance(expected, dict):
+        return
+    if omit_empty and "rls" in state and "rls" not in expected:
+        # An unexpected nonempty legacy policy is also drift when the original
+        # provider read did not include the placeholder.
+        policies = {"rls": _digest({}), **policies}
+    for key in ("rls", "rls2"):
+        if key not in policies and key not in expected:
+            continue
+        digest = policies[key] if key in policies else _digest(expected[key])
+        if key == "rls" and omit_empty and key not in state and digest == _digest({}):
+            expected.pop(key, None)
+            continue
+        matches = key in state and _digest(state[key]) == digest
+        desired.setdefault("dataset", {})[key] = "matching_policy"
+        state[key] = "matching_policy" if matches else "different_or_missing_policy"
 
 
 def _compact_readback_diff(changes: list[dict[str, Any]]) -> list[dict[str, Any]]:

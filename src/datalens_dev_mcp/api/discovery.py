@@ -88,9 +88,9 @@ def _envelope_mismatch(prior: dict, found: dict, spec: dict, schemas: dict, *, e
     # The credential exchange is owned by EnterpriseCredential only. Some
     # documents label the bootstrap operation with the privileged Bearer policy.
     credential = reviewed and prior["method"] == _EXCHANGE and prior.get("backend") == "enterprise_credentials"
+    if type(operation.get("x-mcp-disabled", False)) is not bool:
+        return "mcp_policy_changed", "/x-mcp-disabled"
     if credential:
-        if type(operation.get("x-mcp-disabled", False)) is not bool:
-            return "mcp_policy_changed", "/x-mcp-disabled"
         for part in ("parameters", "request_formats", "response_formats", "request_required"):
             if digest(found[part]) != digest(prior[part]):
                 return "exact_contract_required", "/" + part
@@ -182,7 +182,9 @@ class InstallationCapabilities:
         self.available: set[str] | None = None
         self.changed: set[str] = set()
         self.incompatible: set[str] = set()
-        self.disabled: set[str] = set()
+        self._packaged_disabled = {name for name, op in self.packaged.catalog()["operations"].items()
+                                   if op["provider_mcp_disabled"]}
+        self.disabled: set[str] = set(self._packaged_disabled)
         self.diagnostics: dict[str, dict[str, str]] = {}
         self.new: set[str] = set()
         self.warnings: set[str] = set()
@@ -250,7 +252,8 @@ class InstallationCapabilities:
                 return
             self.available = None
             self.registry = self.packaged
-            self.new, self.changed, self.incompatible, self.disabled = set(), set(), set(), set()
+            self.new, self.changed, self.incompatible = set(), set(), set()
+            self.disabled = set(self._packaged_disabled)
             self.diagnostics = {}
             self.source, self.status = "bundled", "unverified"
             self.newer_comparison = None
@@ -359,8 +362,8 @@ class InstallationCapabilities:
                 self.incompatible.add(name)
                 self.diagnostics[name] = _diagnostic(*issue)
                 continue
-            if name == _EXCHANGE and found["provider_mcp_disabled"]:
-                # Only the credential provider uses this reviewed wire. Never register it for dispatch.
+            if found["provider_mcp_disabled"]:
+                # A matching policy flag still prohibits dispatch, including through typed SDK adapters.
                 self.disabled.add(name)
                 continue
             if extension:

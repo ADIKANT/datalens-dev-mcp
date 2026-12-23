@@ -24,6 +24,8 @@ For a workbook-only Enterprise contract supply the workbook and a name. Inspect 
 
 ## Authentication recovery
 
+Check the exact method in `dl_capabilities` before relying on a write. `provider_mcp_disabled` blocks dispatch even when a read of the same object succeeds. Report the method and restriction. Keep the existing technology and do not try another account or a raw request to bypass the block.
+
 Confirm the edition first. When `exchangeServiceAccountToken` reports `provider_mcp_disabled` and `credential_provider_only=true`, use `dl_auth_check` to test the configured profile. Direct exchange is unavailable. An `enterprise_auth` error concerns sign-in. A `provider_response` error on `getWorkbooksList` concerns the access probe. An existing authorized Public API token in `DATALENS_TOKEN` can authenticate Enterprise without a separate key. Keep browser cookies out of MCP. Where supported, a configured Enterprise service account renews access through the installation's token exchange. Use `dl_auth_refresh` for an explicit renewal. Static tokens require replacement in the protected profile. Check system time, key rotation, account status and licensing where relevant. Enterprise never calls YC. See [one active installation](../../datalens-maintenance/references/boundaries.md#one-active-installation) for Swagger, CA and profile selection.
 
 ### Cloud only

@@ -331,6 +331,179 @@ def _parameter_dataset():
     return row
 
 
+def _secured_dataset():
+    row = _parameter_dataset()
+    row["dataset"].update(rls={}, rls2={"field": [
+        {"subject": {"subject_id": "private-group", "subject_type": "group"}, "allowed_value": "private-rule"}
+    ]})
+    return row
+
+
+def test_verified_dataset_round_trip_preserves_policies_and_both_revisions(installation, tmp_path):
+    from datalens_dev_mcp.api.errors import InputContractError
+    from datalens_dev_mcp.dataset.contracts import validate_provider_dataset
+
+    site = _active_site(installation, tmp_path, _data_doc())
+    row = site.routes["getDataset"] = _secured_dataset()
+    original = deepcopy(row)
+    with pytest.raises(InputContractError):
+        site.registry.validate("validateDataset", {"datasetId": row["id"], "data": {"dataset": row["dataset"]}})
+    expected = deepcopy(row["dataset"])
+    del expected["rls"]
+    site.routes["validateDataset"] = deepcopy(row)
+    read = site.invoke("object_get", object_type="dataset", object_id="dataset")
+    assert read["object"] == original
+    checked = site.invoke("dataset_validate", dataset_id="dataset", provider=True, include_provider_state=True)
+    assert checked["ok"] and checked["validated_dataset"] == original["dataset"]
+    assert dict(site.calls)["validateDataset"] == {"datasetId": "dataset", "data": {"dataset": expected}}
+    candidate = {"identity": read["identity"], "object": {"dataset": checked["validated_dataset"]}}
+    repeated = validate_provider_dataset(site.runtime.api, candidate, refresh_source_ids=["source"])
+    assert repeated["ok"] and "private-" not in str(repeated)
+    assert site.calls[-1][1]["data"] == {
+        "dataset": expected, "updates": [{"action": "refresh_source", "source": {"id": "source", "force_update_fields": False}}],
+    }
+    assert checked["validated_dataset"] == original["dataset"] and row == original
+
+    def update(payload):
+        data = payload["data"]
+        row["dataset"] = deepcopy(data["dataset"])
+        row["dataset"]["revision_id"] = "inner-" + data["mode"]
+        row["savedId"] = row["revId"] = "outer-" + data["mode"]
+        if data["mode"] == "publish":
+            row["publishedId"] = row["revId"]
+            row["dataset"]["rls"] = {}
+        return row
+
+    site.routes["updateDataset"] = update
+    for mode in ("save", "publish"):
+        # One read returns the empty placeholder, another omits it.
+        revision = row["savedId"]
+        expected["revision_id"] = row["dataset"]["revision_id"]
+        expected["description"] = mode
+        patch = {**checked["validated_dataset"], "description": mode} if mode == "save" else {"description": mode}
+        result = site.invoke("object_update", delivery_mode=mode, operation_id=mode, changes=[{
+            "object_type": "dataset", "object_id": row["id"], "expected_revision": revision, "patch": {"dataset": patch},
+        }])
+        assert result["ok"] and result["results"][0]["write_verified"], result
+        assert dict(site.calls)["updateDataset"] == {"datasetId": "dataset", "data": {"mode": mode, "dataset": expected}}
+        assert result["results"][0]["observed_revision"] == "outer-" + mode
+        if mode == "save":
+            assert row["publishedId"] == "published"
+            row["dataset"]["rls"] = {}
+    assert row["publishedId"] == "outer-publish"
+    assert [m for m, _ in site.calls].count("updateDataset") == 2
+
+
+@pytest.mark.parametrize("legacy", [{"field": "private-policy"}, None, False, [], ""])
+def test_unknown_legacy_policy_stops_before_validation_or_write(installation, tmp_path, legacy):
+    site = _active_site(installation, tmp_path, _data_doc())
+    row = site.routes["getDataset"] = _secured_dataset()
+    row["dataset"]["rls"] = deepcopy(legacy)
+    validation = site.invoke("dataset_validate", dataset_id="dataset", provider=True)
+    assert not validation["ok"] and validation["dispatch_state"] == "not_dispatched"
+    assert "private-" not in str(validation) and "rls" in validation["error"]
+    result = site.invoke("object_update", delivery_mode="publish", operation_id="publish", changes=[{
+        "object_type": "dataset", "object_id": "dataset", "expected_revision": "saved",
+        "patch": {"dataset": {"description": "Changed"}},
+    }])
+    item = result["results"][0]
+    assert not result["ok"] and item["dispatch_state"] == "not_dispatched"
+    assert "private-" not in item["error"] and "rls" in item["error"]
+    assert row["dataset"]["rls"] == legacy and {m for m, _ in site.calls} == {"getDataset"}
+
+
+@pytest.mark.parametrize("changed", ["missing", "extended", "legacy"])
+def test_dataset_publish_detects_rule_drift_after_a_description_edit(installation, tmp_path, changed):
+    site = _active_site(installation, tmp_path, _data_doc())
+    row = site.routes["getDataset"] = _secured_dataset()
+    if changed == "legacy":
+        del row["dataset"]["rls"]
+
+    def publish(payload):
+        row["savedId"] = row["publishedId"] = row["revId"] = "next"
+        row["dataset"] = deepcopy(payload["data"]["dataset"])
+        if changed == "missing":
+            del row["dataset"]["rls2"]
+        elif changed == "extended":
+            row["dataset"]["rls2"]["extra"] = deepcopy(row["dataset"]["rls2"]["field"])
+        else:
+            row["dataset"]["rls"] = {"field": "private-rule"}
+        return row
+
+    site.routes["updateDataset"] = publish
+    result = site.invoke("object_update", delivery_mode="publish", operation_id="publish", changes=[{
+        "object_type": "dataset", "object_id": "dataset", "expected_revision": "saved",
+        "patch": {"dataset": {"description": "Changed"}},
+    }])
+    item = result["results"][0]
+    assert not result["ok"] and item["code"] == "readback_mismatch"
+    assert item["verification_checks"]["revision"] and not item["verification_checks"]["content"]
+    field = "rls" if changed == "legacy" else "rls2"
+    assert item["readback_diff"][0]["path"] == f"/dataset/{field}"
+    assert "private-" not in str(result) and [m for m, _ in site.calls].count("updateDataset") == 1
+
+
+def test_new_legacy_rules_on_fresh_fetch_cannot_be_replaced_with_empty_state(installation, tmp_path):
+    site = _active_site(installation, tmp_path, _data_doc())
+    row = _secured_dataset()
+    fresh = deepcopy(row)
+    fresh["dataset"]["rls"] = {"field": "private-policy"}
+    reads = iter([row, fresh])
+    site.routes["getDataset"] = lambda payload: next(reads)
+    result = site.invoke("object_update", operation_id="save", changes=[{
+        "object_type": "dataset", "object_id": "dataset", "expected_revision": "saved",
+        "patch": {"dataset": {"description": "Changed"}},
+    }])
+    assert not result["ok"] and result["results"][0]["dispatch_state"] == "not_dispatched"
+    assert [m for m, _ in site.calls] == ["getDataset", "getDataset"] and "private-" not in str(result)
+
+
+def test_declared_legacy_policy_is_still_sent_unchanged(installation, tmp_path):
+    site = _active_site(installation, tmp_path, enterprise_spec("getDataset", "validateDataset"))
+    row = site.routes["getDataset"] = site.routes["validateDataset"] = _secured_dataset()
+    for policy in ({}, {"field": "private-policy"}):
+        row["dataset"]["rls"] = deepcopy(policy)
+        result = site.invoke("dataset_validate", dataset_id="dataset", provider=True)
+        assert result["ok"] and "private-" not in str(result)
+        assert site.calls[-1][1]["data"]["dataset"]["rls"] == policy
+
+
+@pytest.mark.parametrize("typed", [True, False])
+def test_dataset_creation_does_not_discard_legacy_rules(installation, tmp_path, monkeypatch, typed):
+    from test_public_provider_writes import _draft, _stub
+
+    site = _active_site(installation, tmp_path, _data_doc())
+    _stub(site, "Dataset", True, monkeypatch)
+    validate = site.routes["validateDataset"]
+    rules = _secured_dataset()["dataset"]["rls2"]
+
+    def with_rules(payload):
+        row = validate(payload)
+        row["dataset"].update(rls=deepcopy(legacy), rls2=deepcopy(rules))
+        return row
+
+    site.routes["validateDataset"] = with_rules
+    for operation, legacy in [("blocked", {"field": "private-policy"}), ("permitted", {})]:
+        site.calls.clear()
+        draft = _draft("Dataset")
+        if not typed:
+            del draft["dataset"]
+            draft["snapshot"] = _secured_dataset()
+            draft["snapshot"]["dataset"]["rls"] = deepcopy(legacy)
+        drafts = [draft]
+        if legacy and not typed:
+            # Preflight an unsafe import before creating even an earlier valid draft.
+            drafts.insert(0, {**_draft("Dataset"), "client_ref": "first", "name": "First"})
+        result = site.invoke("object_create", drafts=drafts, destination={"workbook_id": "book"}, operation_id=operation)
+        if legacy:
+            assert not result["ok"] and "createDataset" not in dict(site.calls)
+            assert "private-" not in result["results"][-1]["error"]
+        else:
+            assert result["ok"], result
+            content = dict(site.calls)["createDataset"]["dataset"]
+            assert content["rls2"] == rules and "rls" not in content and "revision_id" not in content
+
+
 def test_validate_parameter_dataset_separates_invalid_from_missing_evidence(installation, tmp_path):
     from datalens_dev_mcp.server import call_tool
 

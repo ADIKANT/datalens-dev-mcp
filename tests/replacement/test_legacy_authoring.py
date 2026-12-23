@@ -17,7 +17,8 @@ def legacy_site(installation, edition, family, *, drift=None):
     if family == "WizardChart":
         routes.append("getDataset")
         site.routes["getDataset"] = _dataset()
-    site.verify_export(routes, drift=drift)
+    writes = ("createWizardChart", "updateWizardChart") if family == "WizardChart" else ()
+    site.verify_export(routes, drift=drift, reviewed_writes=writes)
     return site
 
 

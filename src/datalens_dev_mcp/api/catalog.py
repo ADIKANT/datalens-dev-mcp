@@ -69,6 +69,8 @@ def dl_capabilities(installation: str | None = None, api_version: str | None = N
         row = registry.get(name) if name in registry.catalog()["operations"] else packaged.get(name)
         row["availability"] = caps.state(name) if selected else "unverified"
         row["available"] = (row["availability"] == "available" if selected and caps.available is not None else None)
+        if row["availability"] == "provider_mcp_disabled":
+            row.update(available=False, tool=None)
         row["changed"] = name in caps.changed if selected else False
         row["permission_check"] = row["permission_verified"] is not True
         filters = {"group": group, "object_type": object_type, "effect": effect, "experimental": experimental,
@@ -80,8 +82,6 @@ def dl_capabilities(installation: str | None = None, api_version: str | None = N
                                          "experimental", "deprecated", "changed")})
         if selected:
             rows[-1].update(caps.comparison(name))
-            if rows[-1].get("credential_provider_only"):
-                rows[-1]["tool"] = None
     end = offset + page_size
     details = {}
     if connector_type:

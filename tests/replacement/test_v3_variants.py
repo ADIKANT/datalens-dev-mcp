@@ -78,6 +78,13 @@ def test_local_variants_use_real_sdk_and_saved_readback(installation, monkeypatc
             del change["expected_revision"]
         result = site.invoke("object_update", operation_id="edit", changes=[change])
     method = ("create" if create else "update") + family
+    if family == "QLChart":
+        error = result["results"][0]
+        assert not result["ok"] and error["code"] == "provider_mcp_disabled"
+        assert error["dispatch_state"] == "not_dispatched" and error["effect_outcome"] == "not_applied"
+        assert caps.state("getQLChart") == "available"
+        assert all(name.startswith("get") for name, _ in site.calls)
+        return
     _assert_success(site, result, method)
     names = [name for name, _ in site.calls]
     assert "get" + family in names[names.index(method) + 1:]
