@@ -350,11 +350,17 @@ class OperationRegistry:
         if (method == "getConnection" and operation.get("schema_digest") == _ENTERPRISE_CONNECTION_READ_V3
                 and self.metadata.get("installation_verified") is True
                 and operation["installation"] == "enterprise" and operation["api_version"] == "3"
-                and isinstance(value, dict) and value.get("type") == "clickhouse"
+                and isinstance(value, dict) and ("type" not in value or value["type"] == "clickhouse")
                 and request is not None and request.get("connectionId") and value.get("id") == request["connectionId"]
                 and all(k in value and value[k] == v for k, v in _CLICKHOUSE_READ_METADATA.items())):
-            # Validate the complete union on a copy. Neither the SDK result nor the write schemas change.
-            value = {k: v for k, v in value.items() if k not in _CLICKHOUSE_READ_METADATA}
+            # The SDK reads db_type when type is absent. Never inject a tag to resolve an ambiguous union.
+            # The unmodified projection must match exactly one branch and that branch must be ClickHouse.
+            projected = {k: v for k, v in value.items() if k not in _CLICKHOUSE_READ_METADATA}
+            checks = [schema, {"$ref": REF + "clickhouse1"}]
+            validator = ProviderValidator({"components": {"schemas": self.schemas}, "allOf": checks})
+            if error := next(validator.iter_errors(projected), None):
+                raise _response_mismatch(method, error)
+            return
         if (method == "getEntries" and (operation.get("schema_digest") == _CLOUD_ENTRIES_V3
                 or self._verified_enterprise_entries(operation))
                 and request is not None and request.get("includeLinks", False) is False

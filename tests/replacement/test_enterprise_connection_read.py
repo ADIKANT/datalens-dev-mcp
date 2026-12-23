@@ -18,6 +18,14 @@ from datalens_dev_mcp.api.schemas import OperationRegistry, example
 METADATA = {"db_type": "clickhouse", "connection_request_limits": None, "allow_extracts": "off"}
 
 
+def untagged_clickhouse():
+    # Provider JSON before SDK decoding. No type field is added to the response.
+    return {**METADATA, "id": "source", "name": "Shared source", "host": "example.invalid", "port": 8443,
+            "username": "reader", "password": "*****", "secure": "on", "raw_sql_level": "template",
+            "collection_id": "catalog", "workbook_id": None,
+            "options": {"allow_dataset_usage": True, "allow_dashsql_usage": False}}
+
+
 def test_shared_clickhouse_typed_source_survives_validation_and_creation(wire, monkeypatch):
     site = wire
     draft = dated_dataset()
@@ -30,9 +38,7 @@ def test_shared_clickhouse_typed_source_survives_validation_and_creation(wire, m
     row = _stub(site, "Dataset", True, monkeypatch)
     row["workbook_id"] = "target"
     _restricted(site, row)
-    connection = site.routes["getConnection"]
-    connection.update(METADATA, id="source", raw_sql_level="template", workbook_id=None,
-                      options={"allow_dataset_usage": True, "allow_dashsql_usage": False})
+    connection = site.routes["getConnection"] = untagged_clickhouse()
     original = deepcopy(connection)
 
     def validate(body):
@@ -62,10 +68,14 @@ def test_shared_clickhouse_typed_source_survives_validation_and_creation(wire, m
     assert fields["period"]["default_value"] == "full" and fields["period"]["cast"] == "string"
     for method in ("validateDataset", "createDataset"):
         assert not any(key in str(requests[method]) for key in (*METADATA, "password", "example.invalid"))
+    model = site.runtime.sdk._get_domain("connection", "source")
+    assert model.type == "clickhouse" and model.id == "source"
+    assert model.workbook_id is None and model.collection_id == "catalog"
+    assert model.raw == model.response_snapshot == original and "type" not in model.raw
     assert site.runtime.api.read("getConnection", {"connectionId": "source"}) == original
     read = site.invoke("object_get", object_type="connection", object_id="source")
     assert read["ok"] and "password" not in read["object"] and "*****" not in str(read)
-    assert all(read["object"][k] == v for k, v in METADATA.items())
+    assert read["object"] == {k: v for k, v in original.items() if k != "password"}
     assert connection == original
 
 
@@ -76,7 +86,7 @@ def test_shared_clickhouse_typed_source_survives_validation_and_creation(wire, m
 def test_invalid_or_disabled_sql_connection_stops_before_validation(enterprise_26_10, monkeypatch, change):
     site = enterprise_26_10
     _stub(site, "Dataset", True, monkeypatch)
-    site.routes["getConnection"].update(METADATA, **change)
+    site.routes["getConnection"] = {**untagged_clickhouse(), "id": "connection", **change}
     site.routes["validateDataset"] = dated_validation
     result = site.invoke("object_create", drafts=[dated_dataset()], destination={"workbook_id": "book"},
                          operation_id="rejected")
@@ -92,7 +102,7 @@ def test_provider_denial_after_connection_read_cannot_authorize_creation(wire, m
     site = wire
     assert site.invoke("auth_check")["ok"]
     _stub(site, "Dataset", True, monkeypatch)
-    site.routes["getConnection"].update(METADATA)
+    site.routes["getConnection"] = {**untagged_clickhouse(), "id": "connection"}
 
     def denied(body):
         assert body["workbookId"] == "book"
@@ -125,7 +135,7 @@ def test_only_the_reviewed_reply_passes_without_widening_either_write(enterprise
         dict(other, **METADATA), dict(observed, db_type="mysql"), dict(observed, connection_request_limits={}),
         dict(observed, allow_extracts="on"), dict(observed, port="8443"), dict(observed, options={"invalid": 1}),
         dict(observed, mdb_cluster_id="private-example"), dict(observed, type="unknown"),
-        *({k: v for k, v in observed.items() if k != missing} for missing in (*METADATA, "type", "options", "id")),
+        *({k: v for k, v in observed.items() if k != missing} for missing in (*METADATA, "options", "id")),
     ]:
         with pytest.raises(DataLensApiError) as refused:
             registry.validate_response("getConnection", bad, request=request)
@@ -139,6 +149,37 @@ def test_only_the_reviewed_reply_passes_without_widening_either_write(enterprise
             registry.validate("createConnection", {**create, key: value})
         with pytest.raises(InputContractError):
             registry.validate("updateConnection", {**request, "data": {key: value}}, connector_type="clickhouse")
+
+
+def test_untagged_workbook_connection_keeps_its_location_and_sql_level(enterprise_26_10):
+    site = enterprise_26_10
+    row = dict(untagged_clickhouse(), workbook_id="book", collection_id=None, raw_sql_level="subselect")
+    site.routes["getConnection"] = deepcopy(row)
+    model = site.runtime.sdk._get_domain("connection", "source")
+    assert (model.id, model.type, model.workbook_id, model.collection_id) == ("source", "clickhouse", "book", None)
+    assert model.raw["raw_sql_level"] == "subselect" and model.raw == model.response_snapshot == row
+    assert site.calls == [("getConnection", {"connectionId": "source"})]
+
+
+def test_untagged_clickhouse_requires_a_unique_matching_read_branch(enterprise_26_10):
+    registry = enterprise_26_10.registry
+    request = {"connectionId": "source"}
+    observed = untagged_clickhouse()
+    projected = {k: v for k, v in observed.items() if k not in METADATA}
+    registry.validate("getConnection", projected, response=True)
+    registry.validate_response("getConnection", observed, request=request)
+    assert observed == untagged_clickhouse()
+
+    other = dict(example(registry.schemas["chyt1"], registry.schemas), id="source")
+    assert "type" not in other
+    registry.validate("getConnection", other, response=True)
+    ambiguous = {k: v for k, v in observed.items() if k != "secure"}
+    for rejected in (other | METADATA, ambiguous, dict(observed, type="mysql"), dict(observed, type=None),
+                     dict(observed, type=""), dict(observed, db_type="postgres"), dict(observed, raw_sql_level="future"),
+                     dict(observed, options={"allow_dataset_usage": "yes"}), dict(observed, workbook_id=1)):
+        with pytest.raises(DataLensApiError) as exc:
+            registry.validate_response("getConnection", rejected, request=request)
+        assert exc.value.remote_code == "invalid_response"
 
 
 def test_metadata_is_not_a_general_connection_extension(enterprise_26_10):
