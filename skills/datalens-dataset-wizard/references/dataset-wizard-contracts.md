@@ -76,9 +76,14 @@ First inspect the [active contract](../../datalens-inspect/references/installati
 
 For typed creation, place ordinary parameters in `dataset.parameters`. Give each a unique name, type, scalar default and, for a stable binding, a unique GUID. Keep direct and calculated columns in `dataset.fields`. The server checks types, including zero and false, then prepares the tagged default for validation. Compare the saved native parameter by GUID, cast and default.
 
-Only opt in to SQL substitution when the request requires it. For a bounded period code, enable templating on the Dataset and on that string parameter, and use a closed list of literal codes in a regex. Typed creation accepts anchored alternatives of letters, digits and underscores, such as `^(full|day|week)$`. Include the default. Never interpolate user SQL, accept arbitrary input or broaden an existing constraint. Retain an existing native `snapshot.dataset` and its `result_schema` when that route is required, including field constraints, source identities and row policies.
+Enable `template_enabled` on the Dataset and on each parameter used by an authorized SQL source. Leave other fields out of source substitution. The typed draft supports two forms.
 
-This synthetic draft exposes the received code so a test can detect a lost override. Its one-row result checks routing only. Run `dl_editor_validate(drafts=[dataset_draft])` without a destination. Prepare the separate Dashboard request with `dl_editor_validate(drafts=[dashboard_draft], destination={"workbook_id":"verified-id"}, output_dir="private-directory")` using a verified workbook and an absolute private directory. Neither static check executes a source query.
+- A native `date` takes an actual calendar date in `YYYY-MM-DD` format, without `value_constraint`. For example, `2024-02-29` is valid. A timestamp, an incomplete date or a date that does not exist fails validation. Keep the date typed when changing the reporting day.
+- A `string` takes an anchored list such as `^(full|day|week)$`. Each literal uses ASCII letters, digits or underscores. Include the default. Never pass free text, interpolate user SQL or widen an existing pattern.
+
+These limits apply to typed creation. [DataLens source parameters](https://yandex.cloud/ru-kz/docs/datalens/dataset/parametrization) also depend on the connection and installation. For an existing list containing Cyrillic letters or spaces, keep the provider's native `snapshot.dataset` and complete `result_schema`. Preserve the exact pattern, defaults, identifiers, SQL and row policies. Read the requested revision and compare it after the change. Do not transliterate values or remove restrictions to make a typed draft pass. When a compatible snapshot is unavailable, report that limit before writing.
+
+This synthetic draft returns the received code and date so you can detect a lost override. Its one-row result checks routing only. Run `dl_editor_validate(drafts=[dataset_draft])` without a destination. Prepare the separate Dashboard request with `dl_editor_validate(drafts=[dashboard_draft], destination={"workbook_id":"verified-id"}, output_dir="private-directory")` using a verified workbook and an absolute private directory. Neither static check executes a source query.
 
 ```json
 {
@@ -99,6 +104,13 @@ This synthetic draft exposes the received code so a test can detect a lost overr
           "type": "regex",
           "pattern": "^(full|day|week|month|quarter|ytd|year)$"
         }
+      },
+      {
+        "name": "as_of",
+        "guid": "as_of",
+        "type": "date",
+        "default": "2024-02-29",
+        "template_enabled": true
       }
     ],
     "source": {
@@ -106,7 +118,7 @@ This synthetic draft exposes the received code so a test can detect a lost overr
       "source_type": "CH_SUBSELECT",
       "parameters": {
         "manual": true,
-        "subsql": "SELECT '{{window_code}}' AS period_name, 1 AS amount"
+        "subsql": "SELECT '{{window_code}}' AS period_name, toDate('{{as_of}}') AS report_day, 1 AS amount"
       }
     },
     "fields": [
@@ -115,6 +127,12 @@ This synthetic draft exposes the received code so a test can detect a lost overr
         "title": "Period",
         "kind": "dimension",
         "source": "period_name"
+      },
+      {
+        "guid": "report-day",
+        "title": "Report day",
+        "kind": "dimension",
+        "source": "report_day"
       },
       {
         "guid": "amount",
@@ -128,7 +146,7 @@ This synthetic draft exposes the received code so a test can detect a lost overr
 }
 ```
 
-Check [each widget view](../../datalens-dashboard/references/composition.md#parameters-in-a-group-of-charts) on the actual report. Verify that the source receives the selected code and applies the expected date bounds. A successful save or a smaller query result cannot prove that a scan became cheaper. For an existing snapshot compare the native default, `template_enabled` flags, `value_constraint`, source query and `rls2` before and after a narrow edit.
+Check [each widget view](../../datalens-dashboard/references/composition.md#parameters-in-a-group-of-charts) on the actual report. Change only the date, then only the period code, then both. Reset each control and wait for all consumers. Verify that the source receives the intended date and code and applies the expected date bounds. Compare zero, null and no matching rows separately. A successful save or a smaller query result cannot prove that a scan became cheaper. For an existing snapshot compare the native default, `template_enabled` flags, `value_constraint`, source query and `rls2` before and after a narrow edit.
 
 ## Current source readiness
 

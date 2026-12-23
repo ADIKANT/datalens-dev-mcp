@@ -85,7 +85,16 @@ def validate_editor_draft(draft: Mapping[str, Any], *, registry: Any = None) -> 
     if contract is not None:
         allowed = allowed_editor_fields(variant, registry)
         unknown = sorted(key for key in tabs if TAB_FIELDS.get(key) not in allowed)
-        if unknown:
+        if not allowed:
+            issues.append({
+                "code": "editor_contract_unavailable",
+                "path": "variant",
+                "message": (
+                    "The active schema does not establish supported tabs for this Editor variant. "
+                    "Check createEditorChart and editor_variant with dl_capabilities before changing the draft."
+                ),
+            })
+        elif unknown:
             issues.append(
                 {
                     "code": "editor_tabs_unsupported",

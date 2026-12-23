@@ -1231,7 +1231,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_object_create",
-        "description": "Create typed DataLens drafts or local JSON artifact references ({artifact_path: absolute path}) in dependency order, save, and read back. A typed Dataset uses top-level object_type/name/client_ref and nested dataset.connection_id/source/fields. For source period codes use dataset.template_enabled and dataset.parameters with explicit template_enabled, a scalar default and a closed regex value_constraint. References may override client_ref/depends_on only.",
+        "description": "Create typed DataLens drafts or local JSON artifact references ({artifact_path: absolute path}) in dependency order, save, and read back. A typed Dataset uses top-level object_type/name/client_ref and nested dataset.connection_id/source/fields. For source parameters enable template_enabled on dataset and each opted-in dataset.parameters entry. Use a native date with a YYYY-MM-DD default and no constraint, or a string with an anchored ASCII code list in value_constraint and a listed default. Preserve native snapshots for existing localized lists. References may override client_ref/depends_on only.",
         "inputSchema": {
             "type": "object",
             "properties": {

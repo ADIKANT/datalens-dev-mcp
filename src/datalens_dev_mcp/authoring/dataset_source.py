@@ -262,7 +262,8 @@ def matrix_dataset_source(bindings: Mapping[str, Any]) -> dict[str, Any]:
     )
     prepare += "const rows = Dataset.getDatasetRows({datasetName: 'source'});\n"
     prepare += _incomplete_guard(bindings, "rows", "rows: []")
-    prepare += """const number = value => value === null || value === undefined || value === '' ? null :
+    prepare += """// Пропуски и нечисловые значения остаются пустыми. Ноль участвует в сравнении.
+const number = value => value === null || value === undefined || value === '' ? null :
   (Number.isFinite(Number(value)) ? Number(value) : null);
 const preparedRows = rows.map(row => ({
   label: names.slice(0, -2).map(name => row[name] == null ? '—' : String(row[name])).join(' / '),
@@ -301,7 +302,8 @@ def kpi_dataset_source(bindings: Mapping[str, Any], presentation: Mapping[str, A
     source = {key: query[key] for key in ("meta", "sources_js", "params", "source_plan")}
     source["prepare_js"] = query["prepare_prelude"] + "const Dataset = require('libs/dataset/v2');\n"
     source["prepare_js"] += "const names = " + json.dumps(titles, ensure_ascii=False) + ";\n"
-    source["prepare_js"] += """const number = value => {
+    source["prepare_js"] += """// Пустое значение пропускаем. Ошибочный формат числа прерывает расчет.
+const number = value => {
   if (value === null || value === undefined || value === '') return null;
   if (!Number.isFinite(Number(value))) throw new Error('KPI metric must be numeric');
   return Number(value);
@@ -317,6 +319,7 @@ const sourceRows = Dataset.getDatasetRows({datasetName: 'source'});
     source["prepare_js"] += """if (rows.some(row => !Number.isFinite(row.timestamp))) throw new Error('KPI dates must be parseable dates');
 rows.sort((a, b) => a.timestamp - b.timestamp);
 if (new Set(rows.map(row => row.timestamp)).size !== rows.length) throw new Error('KPI requires one row per date');
+// В режиме last берем последнее наблюдение. Для суммы нужны значения во всех полученных строках.
 const summary = key => {
   if (!rows.length) return null;
   if (mode === 'last') return rows[rows.length - 1][key];
@@ -393,11 +396,13 @@ def _period_kpi_source(bindings: Mapping[str, Any], presentation: Mapping[str, A
     prepare += "const Dataset = require('libs/dataset/v2');\n"
     prepare += "const names = " + json.dumps(titles, ensure_ascii=False) + ";\n"
     prepare += "const periodParams = " + json.dumps([selectors[key]["param_name"] for key in required_periods]) + ";\n"
-    prepare += """const number = value => {
+    prepare += """// Пустое значение пропускаем. Ошибочный формат числа прерывает расчет.
+const number = value => {
   if (value === null || value === undefined || value === '') return null;
   if (!Number.isFinite(Number(value))) throw new Error('KPI metric must be numeric');
   return Number(value);
 };
+// Итог запрошен без группировки. Несколько строк означают, что источник вернул другой уровень детализации.
 const total = alias => {
   const rows = Dataset.getDatasetRows({datasetName: alias});
   if (rows.length > 1) throw new Error('KPI period total requires one aggregate row: ' + alias);
@@ -414,6 +419,7 @@ if (points.some(point => !Number.isFinite(Date.parse(point.date))) ||
   throw new Error('KPI requires one row per parseable date');
 """
     prepare += """const params = Editor.getParams();
+// В подпись попадает сам выбор периода, включая обе границы диапазона.
 const periodLabel = name => (Array.isArray(params[name]) ? params[name] : [params[name]]).join(' — ');
 const value = total('current_total');
 """
@@ -515,6 +521,7 @@ def weekly_dataset_source(bindings: Mapping[str, Any]) -> dict[str, Any]:
     prepare += "const sourceRows = Dataset.getDatasetRows({datasetName: 'source'});\n"
     prepare += _incomplete_guard(bindings, "sourceRows", "weeks: [], rows: [], total_values: [], grand_total: null")
     prepare += """const isoDate = date => date.toISOString().slice(0, 10);
+// В ISO-календаре неделя начинается в понедельник, а год недели определяется по четвергу.
 const isoWeek = value => {
   const date = new Date(value);
   if (value == null || !Number.isFinite(date.getTime())) throw new Error('weekly dates must be parseable dates');
@@ -550,6 +557,7 @@ for (const row of sourceRows) {
   const previous = values.has(week.key) ? values.get(week.key) : 0;
   values.set(week.key, previous === null || metric === null ? null : previous + metric);
 }
+// Если хотя бы одно слагаемое неизвестно, итог тоже неизвестен.
 const sum = values => values.some(value => value === null) ? null : values.reduce((total, value) => total + value, 0);
 const weeks = Array.from(weekByKey.values()).sort((a, b) => a.key.localeCompare(b.key));
 const rows = Array.from(valueByGroup.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([label, values]) => {
@@ -654,6 +662,7 @@ def row_dataset_source(bindings: Mapping[str, Any], *, selector: bool = False) -
         "const rows = Dataset.getDatasetRows({datasetName:'source'});\n"
         "const mapping = " + json.dumps(mapping, ensure_ascii=False) + ";\n"
         "if (!Array.isArray(rows)) throw new Error('Dataset rows missing');\n"
+        "// Проверяем наличие столбца отдельно от значения. Пустая ячейка допустима.\n"
         "const project = row => Object.fromEntries(mapping.map(([role, title]) => {\n"
         "  if (!Object.prototype.hasOwnProperty.call(row, title)) throw new Error('Missing column: ' + title);\n"
         "  return [role, row[title]];\n"

@@ -178,24 +178,24 @@ module.exports = function renderWeeklyTotals(data, config) {
             const en = presentation.locale === 'en';
             const week = prepared.weeks[Number(head[1])];
             const unit = presentation.labels.unit;
-            let details;
+            const lines = [];
             if (head[1] === 'total') {
               const provided = presentation.table.totals_additive === false || sourceTotals;
-              details = provided ? (en ?
+              lines.push(provided ? (en ?
                   'Total for the selected weeks. Source totals take precedence.' :
                   'Итог за выбранные недели. Если источник передает итог, показано его значение.'
                 ) :
                 (en ? 'Sum of the available weekly values.' :
-                  'Сумма значений за недели с данными.');
+                  'Сумма значений за недели с данными.'));
             } else if (week) {
               const range = weekDates(week).join(' – ');
               const label = week.hint || week.label || week.key || (en ? 'Week' : 'Неделя');
-              details = [label, range].filter(Boolean).join(' · ');
+              lines.push(label, range);
             } else return '';
-            const suffix = unit && !['from_field', 'count'].includes(unit) ? ' · ' + unit :
-              '';
-            return Editor.generateHtml('<div style="padding:10px;max-width:320px">' +
-              escape(details + suffix) + '</div>');
+            if (unit && !['from_field', 'count'].includes(unit)) lines.push(unit);
+            return Editor.generateHtml(
+              '<div style="padding:10px;max-width:320px;overflow-wrap:anywhere">' +
+              lines.filter(Boolean).map(escape).join('<br>') + '</div>');
           }
           const match = id.match(/^weekly-(row-label|row-total|cell)-(\d+)(?:-(\d+))?$/);
           if (!match) return '';

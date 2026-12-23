@@ -50,6 +50,105 @@ def parameter_validation(body):
     return result
 
 
+def dated_dataset():
+    draft = period_dataset()
+    draft["dataset"]["parameters"].insert(0, {
+        "name": "as_of", "guid": "report_date", "type": "date", "default": "2024-02-29", "template_enabled": True,
+    })
+    draft["dataset"]["source"]["parameters"]["subsql"] = (
+        "SELECT '{{window}}' AS region, 1 AS amount, 1 AS order_id, toDate('{{as_of}}') AS report_date"
+    )
+    return draft
+
+
+def dated_validation(body):
+    data = deepcopy(body["data"])
+    date_op, = [a for a in data["updates"] if a.get("field", {}).get("guid") == "report_date"]
+    value = date_op["field"]
+    assert value["default_value"] == {"type": "date", "value": "2024-02-29"}
+    assert value["cast"] == "date" and value["template_enabled"] is True and "value_constraint" not in value
+    data["updates"].remove(date_op)
+    result = parameter_validation({"data": data})
+    result["dataset"]["result_schema"].append(dict(
+        value, default_value="2024-02-29", data_type="date", type="DIMENSION", valid=True,
+    ))
+    return result
+
+
+def test_typed_date_and_constrained_window_share_one_source(profile, monkeypatch):
+    _stub(profile, "Dataset", True, monkeypatch)
+    profile.routes["validateDataset"] = dated_validation
+    draft = dated_dataset()
+    preflight = profile.invoke("editor_validate", drafts=[draft])
+    assert preflight["ok"] and not preflight["provider_writes"]
+    created = profile.invoke("object_create", drafts=[draft], destination={"workbook_id": "book"}, operation_id="dates")
+    assert created["ok"] and created["results"][0]["write_verified"], created
+    assert draft == dated_dataset()
+    dataset = dict(profile.calls)["createDataset"]["dataset"]
+    assert dataset["sources"][0]["parameters"]["subsql"] == draft["dataset"]["source"]["parameters"]["subsql"]
+    fields = {f["guid"]: f for f in dataset["result_schema"] if f.get("calc_mode") == "parameter"}
+    assert set(fields) == {"report_date", "period"} and dataset["template_enabled"] is True
+    assert fields["report_date"]["default_value"] == "2024-02-29" and fields["report_date"]["cast"] == "date"
+    assert "value_constraint" not in fields["report_date"] and fields["report_date"]["template_enabled"] is True
+    assert fields["period"]["value_constraint"] == WINDOW["value_constraint"] and fields["period"]["template_enabled"]
+    # This provider fixture now exposes the same saved revision as published.
+    profile.routes["getDataset"]["publishedId"] = "next"
+    for branch in ("saved", "published"):
+        read = profile.invoke("object_get", object_type="dataset", object_id="dataset", branch=branch)
+        assert read["ok"] and read["identity"]["revision_id"] == "next"
+        assert read["object"]["dataset"]["result_schema"] == dataset["result_schema"]
+    profile.routes["validateDataset"] = profile.routes["getDataset"]
+    check = profile.invoke("dataset_validate", dataset_id="dataset", provider=True)
+    assert check["ok"] and not check["provider_writes"] and check["validation"]["status"] == "valid"
+    repeated = dict(profile.calls)["validateDataset"]
+    assert repeated["workbookId"] == "book" and repeated["data"]["dataset"]["result_schema"] == dataset["result_schema"]
+    assert "2024-02-29" not in str(check)
+
+
+def test_invalid_or_unbounded_templates_never_reach_the_provider(profile):
+    for patch in ({"default": "2023-02-29"}, {"default": "2024-04-31"}, {"default": "20240229"},
+                  {"default": "2024-W09-4"}, {"default": "2024-02-29T00:00:00"}, {"default": "2024-02-29 "},
+                  {"default": "2024-02-29' private"}, {"default": 20240229}, {"default": None},
+                  {"value_constraint": WINDOW["value_constraint"]}, {"value_constraint": None},
+                  {"type": "datetime", "default": "2024-02-29T00:00:00"}, {"type": "integer", "default": 1},
+                  {"type": "string"}, {"type": "string", "default": "Весь период",
+                   "value_constraint": {"type": "regex", "pattern": "^(Весь период|День)$"}}):
+        draft = dated_dataset()
+        draft["dataset"]["parameters"][0].update(patch)
+        result = profile.invoke("editor_validate", drafts=[draft])
+        assert not result["ok"] and "private" not in str(result) and not result["provider_writes"]
+        issue, = result["items"][0]["errors"]
+        assert issue["code"] == "dataset_parameters_invalid"
+        if set(patch) == {"default"}:
+            assert "YYYY-MM-DD" in issue["message"]
+        if patch.get("type") == "string":
+            assert "native snapshot" in issue["message"]
+    draft = dated_dataset()
+    del draft["dataset"]["template_enabled"]
+    assert not profile.invoke("editor_validate", drafts=[draft])["ok"]
+    draft = dated_dataset()
+    del draft["dataset"]["parameters"][1]["value_constraint"]
+    assert not profile.invoke("editor_validate", drafts=[draft])["ok"]
+    assert not profile.calls
+
+
+@pytest.mark.parametrize("changed", [{"cast": "string"}, {"data_type": "datetime"}, {"default_value": "2024-03-01"},
+                                     {"template_enabled": False}, {"value_constraint": WINDOW["value_constraint"]}])
+def test_provider_date_drift_blocks_creation(enterprise_26_10, monkeypatch, changed):
+    site = enterprise_26_10
+    _stub(site, "Dataset", True, monkeypatch)
+
+    def drift(body):
+        result = dated_validation(body)
+        result["dataset"]["result_schema"][-1].update(changed)
+        return result
+
+    site.routes["validateDataset"] = drift
+    result = site.invoke("object_create", drafts=[dated_dataset()], destination={"workbook_id": "book"},
+                         operation_id="changed-date")
+    assert not result["ok"] and "validateDataset" in dict(site.calls) and "createDataset" not in dict(site.calls)
+
+
 def test_existing_native_parameter_snapshot_needs_no_conversion(profile, monkeypatch):
     from test_enterprise_26_10 import _secured_dataset
 
@@ -62,13 +161,19 @@ def test_existing_native_parameter_snapshot_needs_no_conversion(profile, monkeyp
     field = dataset["result_schema"][1]
     field.update(title="window", cast="string", template_enabled=True, default_value="full",
                  value_constraint=deepcopy(WINDOW["value_constraint"]))
+    dataset["result_schema"].extend([
+        dict(field, guid="scope", title="scope", default_value="Весь период",
+             value_constraint={"type": "regex", "pattern": "^(Весь период|День)$"}),
+        {"guid": "as_of", "title": "as_of", "type": "DIMENSION", "calc_mode": "parameter", "data_type": "date",
+         "cast": "date", "template_enabled": True, "default_value": "2024-02-29", "valid": True},
+    ])
     original = deepcopy(snapshot)
     result = profile.invoke("object_create", drafts=[draft], destination={"workbook_id": "book"},
                             operation_id="copy")
     assert result["ok"] and result["results"][0]["write_verified"], result
     assert snapshot == original and "validateDataset" not in dict(profile.calls)
     observed = profile.invoke("object_get", object_type="dataset", object_id="dataset")["object"]["dataset"]
-    assert observed["template_enabled"] is True and observed["result_schema"][1] == field
+    assert observed["template_enabled"] is True and observed["result_schema"] == original["dataset"]["result_schema"]
     assert observed["rls2"] == original["dataset"]["rls2"]
 
 
@@ -191,7 +296,9 @@ def test_guide_default_and_each_explicit_view_share_the_declared_parameter(profi
     artifact = preview["items"][0]["prepared_request"]
     body = json.loads(Path(artifact["artifact_path"]).read_text(encoding="utf-8"))
     profile.registry.validate("createDashboard", body)
-    param, = dataset["dataset"]["parameters"]
+    param, as_of = dataset["dataset"]["parameters"]
+    assert as_of["type"] == "date" and as_of["default"] == "2024-02-29" and as_of["template_enabled"]
+    assert "{{" + as_of["name"] + "}}" in dataset["dataset"]["source"]["parameters"]["subsql"]
     assert param["default"] == "full" and param["value_constraint"] == WINDOW["value_constraint"]
     assert "{{" + param["name"] + "}}" in dataset["dataset"]["source"]["parameters"]["subsql"]
     assert [v["params"] for v in views(body)] == [{param["guid"]: [code]} for code in WINDOWS]
@@ -283,13 +390,18 @@ def test_one_chart_six_periods_diff_one_view_and_reopen_published(profile):
 def test_chart_parameters_omission_explicit_value_empty_result_and_zero(profile):
     def chart(request):
         # Simulate only the provider response. Independently inspect every exact outgoing parameter below.
-        period = request.get("params", {}).get("period", ["full"])[0]
-        rows = {"full": [[45]], "day": [[0]], "month": []}[period]
+        supplied = request.get("params", {})
+        period = supplied.get("period", ["full"])[0]
+        day = supplied.get("report_date", ["2024-02-29"])[0]
+        rows = {"2024-02-29": {"full": [[45]], "day": [[0]], "month": []},
+                "2024-03-01": {"full": [[48]], "day": [[3]]}}[day][period]
         return {"chartType": "wizard", "results": [{"schema": [{"name": "Amount", "type": "integer"}], "rows": rows}]}
 
     profile.routes["getChartData"] = chart
-    payloads = [{}, {"params": {"period": ["day"]}}, {"params": {"period": ["month"]}}, {}]
-    for params, expected in zip(payloads, [[[45]], [[0]], [], [[45]]], strict=True):
+    payloads = [{}, {"params": {"report_date": ["2024-03-01"]}},
+                {"params": {"report_date": ["2024-03-01"], "period": ["day"]}},
+                {"params": {"period": ["day"]}}, {"params": {"period": ["month"]}}, {}]
+    for params, expected in zip(payloads, [[[45]], [[48]], [[3]], [[0]], [], [[45]]], strict=True):
         result = profile.invoke("chart_data", chart_id="volume", **params)
         assert result["ok"] and result["complete"] and result["statistics"]["rows"] == len(expected), result
         assert result["results"][0]["rows"] == expected

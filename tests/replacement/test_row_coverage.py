@@ -11,6 +11,13 @@ from datalens_dev_mcp.authoring.recipes import compile_recipe
 from datalens_dev_mcp.authoring.validation import validate_drafts
 
 
+def assert_source_quality(draft):
+    result = validate_drafts([draft])
+    assert result["ok"]
+    warnings = result["items"][0]["warnings"]
+    assert not [w for w in warnings if w["code"] in {"js_function_comment_missing", "widget_copy_separator"}]
+
+
 def table(limit):
     return {"object_name": "Orders", "dataset_id": "db", "source_limit": limit,
             "fields": [{"guid": "a", "title": "Group"}, {"guid": "b", "title": "Units"}],
@@ -22,7 +29,7 @@ def table(limit):
 def test_table_keeps_the_last_complete_row_and_never_exports_the_sentinel(locale):
     result = compile_recipe("editor_table", table(3), presentation={"locale": locale})
     draft = result["draft"]
-    assert validate_drafts([draft])["ok"]
+    assert_source_quality(draft)
     assert _run_sources(draft["tabs"], {})["limit"] == 4
     rows = [{"Group": "A", "Units": 0}, {"Group": "B", "Units": None}, {"Group": "C", "Units": 2}]
     full = runtime(draft, records=rows)
@@ -53,7 +60,7 @@ def test_incomplete_groups_never_become_full_totals_or_an_empty_period(name):
         spec["metric"]["additive"] = True
     result = compile_recipe(name, spec)
     draft = result["draft"]
-    assert validate_drafts([draft])["ok"]
+    assert_source_quality(draft)
     plan, = result["summary"]["source_plan"]["queries"]
     assert plan["output_limit"] == 2 and plan["limit"] == _run_sources(draft["tabs"], {})["limit"] == 3
     rows = [{"date": f"2026-02-0{i}", "current": i, "previous": 1} for i in range(1, 4)]
@@ -92,6 +99,7 @@ def test_separately_aggregated_kpi_keeps_the_total_but_omits_a_partial_trend():
     spec.pop("comparison")
     spec["metric"]["label"] = "Average"
     result = compile_recipe("kpi_sparkline", spec, presentation={"comparison": {"enabled": False}})
+    assert_source_quality(result["draft"])
     assert [(q["role"], q["limit"]) for q in result["summary"]["source_plan"]["queries"]] == [
         ("trend", 2), ("current_total", 2)]
     js = """const Editor={getParams:()=>({now:['2026-01-01','2026-01-03']}),

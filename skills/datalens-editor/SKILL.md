@@ -7,7 +7,7 @@ description: Use when authoring or diagnosing DataLens JavaScript Editor table, 
 
 Use [technology and source selection](../datalens-inspect/SKILL.md#technology-and-source-selection) first. For an existing chart, go directly to [targeted edits](#targeted-edits) unless the user requests a redesign.
 
-For a version-sensitive edit, check the [active contract](../datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract) for the actual Editor method and `editor_variant`. Use only supported tabs. A control can work without raw chart output. Keep its behavior and follow the [chart query checks](../datalens-inspect/references/direct-reads.md#installation-and-data-evidence).
+For a version-sensitive edit, check the [active contract](../datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract) for the actual Editor method and `editor_variant`. Use only supported tabs. If validation returns `editor_contract_unavailable`, check `dl_capabilities(method="createEditorChart", editor_variant=...)` and the selected schema before editing any tab. A control can work without raw chart output. Keep its behavior and follow the [chart query checks](../datalens-inspect/references/direct-reads.md#installation-and-data-evidence).
 
 ## New charts and redesigns
 

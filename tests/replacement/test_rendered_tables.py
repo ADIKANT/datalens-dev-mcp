@@ -42,6 +42,7 @@ def test_hover_describes_the_column_after_grouping_and_calendar_sort():
     result = _run_renderer("version_matrix_renderer.js", matrix, config, target_id="matrix-head-1-0")
     assert 'data-id="matrix-head-1-0"' in result["html"]
     assert "A &lt; B" in result["tooltip"] and "Other" not in result["tooltip"]
+    assert "Status<br>A" in result["tooltip"] and "\u00b7" not in result["tooltip"]
     assert 'data-id="matrix-head-0-0"' not in result["html"]  # The parent spans two different hints.
 
     numeric = {"rows": [{"label": "X", "previous": -5, "current": 0}]}
@@ -51,8 +52,12 @@ def test_hover_describes_the_column_after_grouping_and_calendar_sort():
     weekly = {"weeks": [{"date_from": "2026-01-05", "date_to": "2026-01-11"},
                         {"date_from": "2025-12-29", "date_to": "2026-01-04", "observed_from": "2026-01-01"}],
               "rows": [{"label": "X", "values": [20, 0]}]}
+    weekly["weeks"][1]["hint"] = "A < B"
     config = list_recipes()["weekly_totals_table"]["visual_contract"]
+    config["labels"]["unit"] = "kW\u00b7h"
     result = _run_renderer("weekly_totals_renderer.js", weekly, config, target_id="weekly-head-0")
+    assert "A &lt; B<br>" in result["tooltip"] and "<br>kW\u00b7h" in result["tooltip"]
+    assert " \u00b7 " not in result["tooltip"]
     assert 'data-id="weekly-head-0"' in result["html"]
     assert "2026-01-01" in result["tooltip"] and "2026-01-04" in result["tooltip"]
     assert "2026-01-05" not in result["tooltip"]

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.4
+
+- Accept a native calendar date alongside a constrained string in a typed Dataset source. Validate each default, preserve both template permissions and check the returned parameter definitions before creation. Document when to retain a native snapshot for localized choices.
+- Distinguish missing Editor tab contracts from unsupported filenames. Direct callers to check the selected installation before changing a valid chart.
+- Put matrix and weekly header details on separate lines. Keep source labels, units and escaping intact. Explain generated Dataset calculations, missing values and ISO weeks in Prepare.
+
 ## 1.13.3
 
 - Flag repeated JOIN clauses with USING in one SELECT on ClickHouse and in literal chart SQL. Distinguish the specific analyzer error from other source failures without returning provider text. Document how to check join keys, totals and query cost.
