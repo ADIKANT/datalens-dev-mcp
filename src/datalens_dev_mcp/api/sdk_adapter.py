@@ -20,6 +20,7 @@ from datalens_sdk.http import DEFAULT_RETRY_POLICY, DataLensHTTPClient
 
 from datalens_dev_mcp.api.budget import check_dispatch, current_budget, read_budget
 from datalens_dev_mcp.api.client import _retry_after
+from datalens_dev_mcp.api.discovery import verified_enterprise_v3
 from datalens_dev_mcp.api.errors import (
     DataLensApiError,
     InputContractError,
@@ -66,6 +67,7 @@ WIZARD_VARIANTS = {
 # The SDK drops the connector discriminator from the final wire patch. Only
 # the just-read target can supply it, and only during that exact update.
 _active_connector: ContextVar[tuple[str, str] | None] = ContextVar("active_datalens_connector", default=None)
+_dataset_parents: ContextVar[dict[str, str | None] | None] = ContextVar("datalens_dataset_parents", default=None)
 
 
 class _ConfiguredHTTPClient(DataLensHTTPClient):
@@ -115,6 +117,16 @@ class _ConfiguredHTTPClient(DataLensHTTPClient):
             if registry:
                 try:
                     registry.validate_response(method, result, request=dict(body))
+                    if method == "getDataset" and verified_enterprise_v3(self.capabilities):
+                        # The SDK can issue two HTTP reads to resolve a branch.
+                        # Bind both replies to one parent before using either for a recheck.
+                        parents = _dataset_parents.get()
+                        parent = result.get("workbook_id")
+                        if parents is not None and parents.setdefault(body["datasetId"], parent) != parent:
+                            raise DataLensApiError("Dataset workbook changed while selecting its revision",
+                                                   method=method, remote_code="identity_mismatch",
+                                                   stage="response_validation", response_received=True,
+                                                   dispatch_state="dispatched")
                 except DataLensApiError as exc:
                     if readonly:
                         raise
@@ -359,7 +371,12 @@ class SdkAdapter:
     ) -> Any:
         # Include auth refresh and all SDK attempts in the same logical read.
         with read_budget(self._config.read_budget_sec if self._config else 60):
-            return self._read_domain(object_type, object_id, branch=branch, revision_id=revision_id)
+            token = _dataset_parents.set({}) if object_type == "dataset" else None
+            try:
+                return self._read_domain(object_type, object_id, branch=branch, revision_id=revision_id)
+            finally:
+                if token is not None:
+                    _dataset_parents.reset(token)
 
     def _read_domain(self, object_type: str, object_id: str, *, branch: str,
                      revision_id: str | None) -> Any:
@@ -372,6 +389,7 @@ class SdkAdapter:
             kwargs["branch"] = branch
         if revision_id and object_type != "workbook":
             kwargs["rev_id"] = revision_id
+        unscoped = None
         auth_refreshed = False
         while True:
             responses_before = self._responses
@@ -380,8 +398,19 @@ class SdkAdapter:
                 if self.capabilities and object_type not in {"workbook", "connection"}:
                     from datalens_dev_mcp.api.revisions import selected_revision
 
-                    selected_revision(_json_object(value), branch=branch, object_id=object_id,
+                    snapshot = _json_object(value)
+                    selected_revision(snapshot, branch=branch, object_id=object_id,
                                       revision_id=revision_id, dataset=object_type == "dataset")
+                    if object_type == "dataset" and verified_enterprise_v3(self.capabilities):
+                        from datalens_dev_mcp.dataset.observed import access_recheck, confirm_access_recheck
+
+                        if unscoped is not None:
+                            confirm_access_recheck(unscoped, snapshot)
+                        elif scoped := access_recheck(snapshot, object_id, self.capabilities.registry):
+                            # Reuse the existing SDK, authorization retry and enclosing read budget.
+                            # A 401 on this request must not restart branch selection.
+                            unscoped, kwargs = snapshot, scoped
+                            continue
                 return value
             except SdkApiError as exc:
                 if exc.context.status_code == 401 and not auth_refreshed and self._token_refresher is not None:

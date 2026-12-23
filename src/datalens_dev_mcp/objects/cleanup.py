@@ -8,14 +8,17 @@ from typing import Any
 from uuid import uuid4
 
 from datalens_dev_mcp.api.budget import operation_budget
+from datalens_dev_mcp.api.discovery import verified_enterprise_v3
 from datalens_dev_mcp.api.errors import (
     DataLensApiError,
+    DataLensSafetyError,
     InputContractError,
     WritePreconditionError,
     error_response,
     safe_error_text,
 )
 from datalens_dev_mcp.api.sdk_adapter import _canonical_object_type
+from datalens_dev_mcp.objects.inventory import permission
 from datalens_dev_mcp.operation_store import OperationStore
 
 
@@ -192,7 +195,7 @@ class CleanupService:
             try:
                 snapshots[identity] = get(item)
                 if identity not in preserve:
-                    self._check_membership(item)
+                    self._check_membership(item, snapshots[identity])
                     if item["object_type"] == "datalens_skill":
                         rights = snapshots[identity]["object"].get("fullPermissions") or {}
                         if rights.get("delete") is not True:
@@ -257,7 +260,7 @@ class CleanupService:
             "candidates": normalized,
             "preserve_roots": roots,
             "preserve": [item for item in normalized if item["object_id"] in preserve],
-            "delete": [] if rate_limit else [by_id[identity] for identity in order],
+            "delete": [] if issues else [by_id[identity] for identity in order],
             "dependency_fingerprint": _digest({
                 "graph": graph, "consumers": consumers,
                 "snapshots": {key: _cleanup_snapshot(value) for key, value in snapshots.items()},
@@ -365,7 +368,7 @@ class CleanupService:
                         observed = fresh["observed_objects"][target["object_id"]]
                         if _digest(_cleanup_snapshot(current)) != observed["snapshot_digest"]:
                             raise WritePreconditionError("cleanup target or preserve root changed before delete")
-                    self._check_membership(item)
+                    self._check_membership(item, target_snapshot)
                     budget.phase = "consumer_preflight"
                     live = self.reader.object_relations(item["object_id"], direction="to")
                     if live.get("complete") is not True:
@@ -459,9 +462,15 @@ class CleanupService:
             record["write_replayed"] = False
             return self._save(record, budget)
 
-    def _check_membership(self, item: dict) -> None:
+    def _check_membership(self, item: dict, snapshot: dict) -> None:
         if item["object_type"] != "workbook":
             return
+        api = getattr(self.reader, "api", None)
+        if verified_enterprise_v3(getattr(api, "capabilities", None)):
+            try:
+                permission(snapshot["object"], "delete", api=api)
+            except DataLensSafetyError as exc:
+                raise InputContractError(str(exc)) from exc
         # Entry relations alone cannot prove that deleting a workbook will not cascade.
         scan = getattr(self.reader, "workbook_entries", None)
         inventory = scan(item["object_id"], page_size=1, max_pages=1) if scan else {}

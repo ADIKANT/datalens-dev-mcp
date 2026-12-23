@@ -1,5 +1,6 @@
 """Explicit bindings between an existing common source and one workbook or dataset."""
 
+from datalens_dev_mcp.api.discovery import verified_enterprise_v3
 from datalens_dev_mcp.api.errors import DataLensApiError, DataLensSafetyError, InputContractError, UncertainWriteError
 from datalens_dev_mcp.objects.access import effective
 from datalens_dev_mcp.objects.inventory import reference_edges, require_right
@@ -53,9 +54,9 @@ def read(runtime, action, **options):
     }
 
 
-def _view(runtime, change):
-    source, target = change["source_id"], change["target_id"]
-    kind = "entry" if change["target_type"] == "dataset" else "workbook"
+def binding_index(runtime, source, target, target_type):
+    """Check complete membership and independent delegation evidence for one pair."""
+    kind = "entry" if target_type == "dataset" else "workbook"
     entries = {}
     page = 0
     for _ in range(1000):
@@ -79,8 +80,13 @@ def _view(runtime, change):
         result = read(runtime, "delegation", source_id=source, target_id=target)
         if result["delegation"] != entries[target][1]:
             raise invalid("Delegation changed during inspection")
-    consumers = reference_edges(runtime, [source], "to")
-    return entries, consumers
+    return entries
+
+
+def _view(runtime, change):
+    source = change["source_id"]
+    entries = binding_index(runtime, source, change["target_id"], change["target_type"])
+    return entries, reference_edges(runtime, [source], "to")
 
 
 def _review(runtime, change):
@@ -94,16 +100,23 @@ def _review(runtime, change):
     runtime.api.operation_registry.validate(method, body)
     source, target = change["source_id"], change["target_id"]
     src = effective(runtime, "shared_entry", source)
-    require_right(src, "view")
+    enterprise = verified_enterprise_v3(runtime.api.capabilities)
+    require_right(src, "view", enterprise_view=enterprise)
     dst = effective(runtime, "entry" if change["target_type"] == "dataset" else "workbook", target)
-    require_right(dst, "update" if "update" in dst else "edit")
+    if change["target_type"] == "dataset" and "update" not in dst:
+        require_right(dst, "edit")
+        if enterprise:
+            require_right(dst, "read")
+    else:
+        require_right(dst, "update", enterprise_view=enterprise)
     entries, consumers = _view(runtime, change)
     exists = target in entries
     if exists != (action != "create"):
         raise DataLensSafetyError("The binding already exists or is missing. Inspect the exact source and target")
     previous = entries[target][1] if exists else None
-    if change.get("delegation") or previous or not src.get("createLimitedEntryBinding"):
-        require_right(src, "createEntryBinding")
+    if (change.get("delegation") or previous or src.get("createLimitedEntryBinding") is not True
+            or src.get("limitedView") is True):
+        require_right(src, "createEntryBinding", enterprise_view=enterprise)
     if action == "update" and previous == change["delegation"]:
         raise InputContractError("Delegation is already set as requested")
     dependent = [row["entryId"] for row in consumers if target in (row["entryId"], row["workbookId"])]

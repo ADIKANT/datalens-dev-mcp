@@ -263,10 +263,10 @@ def _data_doc():
 
 
 @pytest.mark.parametrize("family", ["Connection", "Dataset"])
-def test_modern_enterprise_saved_state_and_minimal_patch(installation, tmp_path, monkeypatch, family):
+def test_modern_enterprise_saved_state_and_minimal_patch(enterprise_26_10, monkeypatch, family):
     from test_public_provider_writes import _assert_success, _draft, _stub
 
-    site = _active_site(installation, tmp_path, _data_doc())
+    site = enterprise_26_10
     for create in (True, False):
         site.calls.clear()
         _stub(site, family, create, monkeypatch)
@@ -339,11 +339,11 @@ def _secured_dataset():
     return row
 
 
-def test_verified_dataset_round_trip_preserves_policies_and_both_revisions(installation, tmp_path):
+def test_verified_dataset_round_trip_preserves_policies_and_both_revisions(enterprise_26_10):
     from datalens_dev_mcp.api.errors import InputContractError
     from datalens_dev_mcp.dataset.contracts import validate_provider_dataset
 
-    site = _active_site(installation, tmp_path, _data_doc())
+    site = enterprise_26_10
     row = site.routes["getDataset"] = _secured_dataset()
     original = deepcopy(row)
     with pytest.raises(InputContractError):
@@ -400,8 +400,8 @@ def test_verified_dataset_round_trip_preserves_policies_and_both_revisions(insta
 
 
 @pytest.mark.parametrize("legacy", [{"field": "private-policy"}, None, False, [], ""])
-def test_unknown_legacy_policy_stops_before_validation_or_write(installation, tmp_path, legacy):
-    site = _active_site(installation, tmp_path, _data_doc())
+def test_unknown_legacy_policy_stops_before_validation_or_write(enterprise_26_10, legacy):
+    site = enterprise_26_10
     row = site.routes["getDataset"] = _secured_dataset()
     row["dataset"]["rls"] = deepcopy(legacy)
     validation = site.invoke("dataset_validate", dataset_id="dataset", provider=True)
@@ -418,8 +418,8 @@ def test_unknown_legacy_policy_stops_before_validation_or_write(installation, tm
 
 
 @pytest.mark.parametrize("changed", ["missing", "extended", "legacy"])
-def test_dataset_publish_detects_rule_drift_after_a_description_edit(installation, tmp_path, changed):
-    site = _active_site(installation, tmp_path, _data_doc())
+def test_dataset_publish_detects_rule_drift_after_a_description_edit(enterprise_26_10, changed):
+    site = enterprise_26_10
     row = site.routes["getDataset"] = _secured_dataset()
     if changed == "legacy":
         del row["dataset"]["rls"]
@@ -448,8 +448,8 @@ def test_dataset_publish_detects_rule_drift_after_a_description_edit(installatio
     assert "private-" not in str(result) and [m for m, _ in site.calls].count("updateDataset") == 1
 
 
-def test_new_legacy_rules_on_fresh_fetch_cannot_be_replaced_with_empty_state(installation, tmp_path):
-    site = _active_site(installation, tmp_path, _data_doc())
+def test_new_legacy_rules_on_fresh_fetch_cannot_be_replaced_with_empty_state(enterprise_26_10):
+    site = enterprise_26_10
     row = _secured_dataset()
     fresh = deepcopy(row)
     fresh["dataset"]["rls"] = {"field": "private-policy"}
@@ -474,10 +474,10 @@ def test_declared_legacy_policy_is_still_sent_unchanged(installation, tmp_path):
 
 
 @pytest.mark.parametrize("typed", [True, False])
-def test_dataset_creation_does_not_discard_legacy_rules(installation, tmp_path, monkeypatch, typed):
+def test_dataset_creation_does_not_discard_legacy_rules(enterprise_26_10, monkeypatch, typed):
     from test_public_provider_writes import _draft, _stub
 
-    site = _active_site(installation, tmp_path, _data_doc())
+    site = enterprise_26_10
     _stub(site, "Dataset", True, monkeypatch)
     validate = site.routes["validateDataset"]
     rules = _secured_dataset()["dataset"]["rls2"]
@@ -512,10 +512,10 @@ def test_dataset_creation_does_not_discard_legacy_rules(installation, tmp_path, 
             assert content["rls2"] == rules and "rls" not in content and "revision_id" not in content
 
 
-def test_validate_parameter_dataset_separates_invalid_from_missing_evidence(installation, tmp_path):
+def test_validate_parameter_dataset_separates_invalid_from_missing_evidence(enterprise_26_10):
     from datalens_dev_mcp.server import call_tool
 
-    site = _active_site(installation, tmp_path, _data_doc())
+    site = enterprise_26_10
     site.routes["getDataset"] = _parameter_dataset()
     validated = site.routes["validateDataset"] = _parameter_dataset()
     state = validated["dataset"]
@@ -550,14 +550,14 @@ def test_validate_parameter_dataset_separates_invalid_from_missing_evidence(inst
     (400, "private-marker", None),
     (403, "ERR.DS_API.FORMULA.PARSE", None),
 ])
-def test_validate_rejections_preserve_safe_metadata_only(installation, tmp_path, monkeypatch, status, code, expected):
+def test_validate_rejections_preserve_safe_metadata_only(enterprise_26_10, monkeypatch, status, code, expected):
     from io import BytesIO
     from urllib.error import HTTPError
 
     from datalens_dev_mcp.api.client import HttpJsonTransport
     from datalens_dev_mcp.server import call_tool
 
-    site = _active_site(installation, tmp_path, _data_doc())
+    site = enterprise_26_10
     site.routes["getDataset"] = _parameter_dataset()
     site.runtime.api.transport = HttpJsonTransport(site.config.base_url, 5, config=site.config,
                                                   capabilities=site.runtime.capabilities)
@@ -579,14 +579,10 @@ def test_validate_rejections_preserve_safe_metadata_only(installation, tmp_path,
     assert row["provider_writes"] == 0 and len(attempts) == 1 and "private-" not in str(result)
 
 
-def test_enterprise_chart_timing_uses_supported_selection_only(installation, tmp_path, monkeypatch):
+def test_enterprise_chart_timing_uses_supported_selection_only(enterprise_26_10, monkeypatch):
     from datalens_dev_mcp.server import call_tool
 
-    doc = _data_doc()
-    args = doc["components"]["schemas"]["GetChartDataArgs"]["properties"]
-    args.pop("branch", None)
-    args.pop("revId", None)
-    site = _active_site(installation, tmp_path, doc)
+    site = enterprise_26_10
     monkeypatch.setattr("datalens_dev_mcp.api.evidence.scoped_result", lambda *_: pytest.fail("unexpected file"))
     support = site.invoke("capabilities", method="getChartData", include_features=True)
     assert support["features"]["getChartData"] == ["chartId", "params"]
@@ -760,3 +756,67 @@ def test_chart_timing_requires_installed_raw_result_contract_and_keeps_revision(
     variants = doc["components"]["schemas"]["GetEditorChartDataResult"]["properties"]["results"]["items"]["anyOf"]
     variants.append({})
     assert _capabilities(doc).state("getChartData") == "schema_mismatch"
+
+
+@pytest.mark.parametrize("code,reason", [
+    ("CHART_RAW_DATA_REQUIRED", "Editor.setRawData"),
+    ("UNSUPPORTED_CHART_DATA_VISUALIZATION", "visualization"),
+    ("ERR.DB.PERMISSION", None),
+])
+def test_chart_export_restriction_is_distinct_from_source_failure(enterprise_26_10, monkeypatch, code, reason):
+    from io import BytesIO
+    from urllib.error import HTTPError
+
+    from datalens_dev_mcp.api.client import HttpJsonTransport
+    from datalens_dev_mcp.server import call_tool
+
+    site = enterprise_26_10
+    site.runtime.api.transport = HttpJsonTransport(site.config.base_url, 5, config=site.config,
+                                                  capabilities=site.runtime.capabilities)
+    calls = []
+
+    def reject(request, **kwargs):
+        assert request.full_url.endswith("/rpc/getChartData")
+        calls.append(json.loads(request.data))
+        body = {"code": code, "message": "private-sql", "details": {"query": "private-value"}}
+        if not reason:
+            body["details"]["sources"] = [{"code": code, "status": 403, "message": "private-source"}]
+        raise HTTPError(request.full_url, 422, "private-error", {"x-request-id": "example"},
+                        BytesIO(json.dumps(body).encode()))
+
+    monkeypatch.setattr("datalens_dev_mcp.api.client.request.urlopen", reject)
+    monkeypatch.setattr("datalens_dev_mcp.api.evidence.scoped_result", lambda *_: pytest.fail("unexpected file"))
+    for timing in (False, True):
+        result = call_tool("dl_chart_data", {"chart_id": "example", "params": {"value": "private-input"},
+                                             "timing_only": timing})
+        info = result["structuredContent"]
+        assert result["isError"] and info["http_status"] == 422 and info["request_id"] == "example"
+        assert "private-" not in str(result) and not {"results", "elapsed_ms", "artifact"} & info.keys()
+        if reason:
+            assert info["code"] == "chart_data_unsupported" and info["provider_code"] == code
+            assert reason in info["next_action"] and "browser" in info["next_action"]
+            assert not info["visual_verified"] and not info["values_verified"]
+        else:
+            assert info["code"] == "source_error"
+            if timing:
+                assert "ERR.DB.PERMISSION" not in str(result)
+        if timing:
+            assert info["failed_after_ms"] >= 0 and not {"error", "provider_diagnostics"} & info.keys()
+    assert calls == [{"chartId": "example", "params": {"value": "private-input"}}] * 2
+
+
+@pytest.mark.parametrize("method,status,code,details", [
+    ("getDatasetData", 422, "CHART_RAW_DATA_REQUIRED", {}),
+    ("getChartData", 400, "CHART_RAW_DATA_REQUIRED", {}),
+    ("getChartData", 422, "UNSUPPORTED_CHART_DATA_VISUALIZATION_OTHER", {}),
+    ("getChartData", 422, "UNSUPPORTED_CHART_DATA_VISUALIZATION", {"sources": [{"code": "ERR.SQL"}]}),
+    ("getChartData", 422, "CHART_RAW_DATA_REQUIRED", {"sources": {"message": "private-error"}}),
+])
+def test_export_limit_classification_is_specific_to_a_clear_chart_rejection(method, status, code, details):
+    from datalens_dev_mcp.api.client import _data_failure
+    from datalens_dev_mcp.api.evidence import chart_timing_failure
+
+    failure = _data_failure({"code": code, "details": details}, method, status, {})
+    result = chart_timing_failure(failure)
+    assert result["code"] == "source_error" and "provider_code" not in result
+    assert "private-error" not in str(result)

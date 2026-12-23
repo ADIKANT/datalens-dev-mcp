@@ -8,11 +8,13 @@ import re
 import time
 from contextlib import contextmanager
 from copy import deepcopy
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from datalens_dev_mcp.api.errors import (
     ERROR_DIAGNOSTIC_FIELDS,
+    REFERENCED_ENTRY_DENIED,
     DataLensApiError,
     DataLensSafetyError,
     InputContractError,
@@ -81,6 +83,19 @@ def default_operation_root() -> Path:
     return root / "datalens-dev-mcp" / "operations"
 
 
+def _can_compact(value: Any) -> bool:
+    return (isinstance(value, dict) and not value.get("detail_pruned")
+            and value.get("status") in {"completed", "completed_with_absent", "failed"}
+            and not any(isinstance(row, dict) and row.get("status") in {"uncertain", "pending"}
+                        for row in value.get("results") or ()))
+
+
+@lru_cache(maxsize=4096)
+def _retained_detail(path: Path, stamp: tuple[int, ...]) -> bool:
+    """Cache a retention hint only. Never cache the record or use a hint to admit a write."""
+    return _can_compact(json.loads(path.read_text(encoding="utf-8")))
+
+
 class OperationStore:
     """Small durable records for modifying API calls, not a task journal."""
 
@@ -126,6 +141,49 @@ class OperationStore:
         except (ValueError, TypeError) as exc:
             raise InputContractError("Operation inputs must contain finite JSON values") from exc
         return hashlib.sha256(encoded).hexdigest()
+
+    @staticmethod
+    def create_target(draft: dict, destination: dict) -> str | None:
+        """A new batch or client reference cannot identify a different workbook entry."""
+        from datalens_dev_mcp.objects.relations import canonical_object_type
+
+        name = draft.get("name")
+        if not name:
+            contract = draft.get("visual_contract") or draft.get("config")
+            descriptor = contract.get("object_name") if isinstance(contract, dict) else None
+            name = descriptor.get("value") if isinstance(descriptor, dict) else None
+        kind = draft.get("object_type")
+        if not isinstance(name, str) or not name or not isinstance(kind, str):
+            return None
+        try:
+            kind = canonical_object_type(kind)
+        except InputContractError:
+            # Invalid drafts receive per-item errors from the normal preflight.
+            return None
+        location = {key: str(destination[key]) for key in ("workbook_id", "collection_id", "path")
+                    if destination.get(key)}
+        return OperationStore.intent_digest({"kind": kind, "name": name, "location": location})
+
+    @staticmethod
+    def _create_targets(record: dict, *, reserving: bool) -> set[str]:
+        if record.get("effect") != "create":
+            return set()
+        items = record.get("results") or []
+        claims = record.get("create_targets") or []
+        targets = set()
+        for index in range(max(len(items), len(claims))):
+            item = items[index] if index < len(items) else {}
+            status = item.get("status", "pending")
+            if status in {"completed", "resolved"} or (not reserving and status not in {"pending", "uncertain"}):
+                continue
+            # Before per-item claims, an interrupted create retained its resolved
+            # intent just before dispatch. Use that evidence without replaying it.
+            intent = item.get("intent") or {}
+            key = claims[index] if index < len(claims) else None
+            key = key or OperationStore.create_target(intent, intent.get("destination") or {})
+            if key:
+                targets.add(key)
+        return targets
 
     @contextmanager
     def domain_claim(self, scope: str, operation_id: str | None, effect: str, intent: dict, *,
@@ -247,8 +305,20 @@ class OperationStore:
                         return True, self._write(existing)
                     return False, existing
                 if existing.get("status") in {"partial", "failed"}:
+                    items = existing.get("results", [])
+                    if any(item.get("status") == "uncertain" or (
+                            item.get("write_returned") and item.get("status") not in {"completed", "resolved"})
+                           for item in items):
+                        return False, normalize_operation(existing)
+                    # Rebuild reservations missing from compacted and pre-upgrade
+                    # receipts only after checking the original scope and digest.
+                    for field in ("create_targets", "write_targets", "cas_targets", "sender_contract"):
+                        if field in record:
+                            existing[field] = record[field]
+                    for item in items:
+                        if item.get("status") == "failed":
+                            item["status"] = "pending"
                     self._check_mutation_claim(existing)
-                    # Only confirmed rejected/unattempted items are resumable.
                     # Reserve the resumed batch before releasing the transaction.
                     existing.pop("detail_pruned", None)
                     existing["status"] = "pending"
@@ -265,6 +335,7 @@ class OperationStore:
 
     def _check_mutation_claim(self, record: dict[str, Any]) -> None:
         """A new caller ID cannot escape an unresolved intent or target claim."""
+        creates = self._create_targets(record, reserving=True)
         targets = set(record.get("write_targets", []))
         targets -= {item.get("target", {}).get("object_id") for item in record.get("results", [])
                     if item.get("status") in {"completed", "resolved"}}
@@ -283,8 +354,14 @@ class OperationStore:
             if targets.intersection(released_targets) - set(record.get("cas_targets", [])):
                 raise DataLensSafetyError("Historical applied effect requires a fresh full read and expected revision "
                                           "for every new target change; reconcile operation_id " + other["operation_id"])
+            pending = any(item.get("status") == "pending" for item in items)
             unresolved = other.get("status") in {"pending", "uncertain"} or any(
                 item.get("status") == "uncertain" for item in items)
+            # A live sender can have written a partial receipt between items. A
+            # completed preflight rejection must still permit a corrected request.
+            if pending and not unresolved and other.get("sender_contract") == "leased_v1":
+                with self.mutation_lease(other["operation_id"]) as available:
+                    unresolved = not available
             # A process ID is proof of dispatch even before its resource becomes visible.
             # Reconcile the original process instead of creating another paid resource.
             if (other.get("status") in {"accepted", "running", "inconclusive"}
@@ -300,9 +377,10 @@ class OperationStore:
             unknown_targets = {item.get("target", {}).get("object_id") for item in items
                                if item.get("status") in {"pending", "uncertain"}}
             known_targets = {item.get("target", {}).get("object_id") for item in items}
-            if other.get("status") == "pending" or other.get("semantic_contract") == "domain_v1":
+            if pending or other.get("status") == "pending" or other.get("semantic_contract") == "domain_v1":
                 unknown_targets.update(set(other.get("write_targets", [])) - known_targets)
-            if same_intent or targets.intersection(unknown_targets):
+            same_create = creates and creates.intersection(self._create_targets(other, reserving=False))
+            if same_intent or same_create or targets.intersection(unknown_targets):
                 raise DataLensSafetyError("An earlier mutation has an unresolved intent or target; reconcile operation_id "
                                           + other["operation_id"] + "; a new ID does not authorize replay")
 
@@ -376,36 +454,31 @@ class OperationStore:
 
     def _prune(self, *, keep: Path) -> None:
         now = time.time()
-        terminal: list[tuple[float, Path]] = []
+        terminal = []
+        total = 0
         for path in self.root.glob("*.json"):
             try:
-                value = json.loads(path.read_text(encoding="utf-8"))
-                status = value.get("status") if isinstance(value, dict) else None
-                mtime = path.stat().st_mtime
+                meta = path.stat()
+                stamp = (meta.st_dev, meta.st_ino, meta.st_size, meta.st_mtime_ns, meta.st_ctime_ns)
+                if not _retained_detail(path, stamp):
+                    continue
             except (OSError, ValueError, TypeError):
                 continue
-            # Pending, partial, blocked and uncertain records are recovery state.
-            if status not in {"completed", "completed_with_absent", "failed"}:
+            terminal.append((meta.st_mtime, path, meta.st_size))
+            total += meta.st_size
+        count = len(terminal)
+        for mtime, path, size in sorted(terminal):
+            if count <= self.max_records and total <= self.max_bytes and now - mtime <= self.max_age_seconds:
+                break
+            if path == keep:
                 continue
-            # Tombstones retain claim bindings, but no longer consume detail
-            # retention limits or need another durable rewrite under this lock.
-            if value.get("detail_pruned"):
-                continue
-            if path != keep and now - mtime > self.max_age_seconds:
+            # Recheck the actual receipt under the lock. Even a filesystem
+            # timestamp collision must never compact uncertain recovery state.
+            value = json.loads(path.read_text(encoding="utf-8"))
+            if _can_compact(value):
                 self._compact_receipt(value)
-                continue
-            terminal.append((mtime, path))
-        terminal.sort(key=lambda item: item[0])
-        while terminal:
-            live = [(mtime, path) for mtime, path in terminal if path.exists()]
-            total_bytes = sum(path.stat().st_size for _, path in live)
-            if len(live) <= self.max_records and total_bytes <= self.max_bytes:
-                break
-            candidate = next((path for _, path in live if path != keep), None)
-            if candidate is None:
-                break
-            self._compact_receipt(json.loads(candidate.read_text(encoding="utf-8")))
-            terminal = [(mtime, path) for mtime, path in live if path != candidate]
+            count -= 1
+            total -= size
 
     def _compact_receipt(self, record: dict[str, Any]) -> None:
         # Retain identity/digest forever: forgetting a successful claim permits
@@ -474,7 +547,7 @@ def normalize_operation(record: dict[str, Any]) -> dict[str, Any]:
         status, action = "completed", None
     elif "blocked" in statuses:
         status, action = "blocked", "Resolve the stated preconditions for blocked items."
-    elif "completed" in statuses:
+    elif "completed" in statuses or "resolved" in statuses:
         status, action = "partial", "Inspect individual item outcomes; do not repeat the entire batch."
     elif "failed" in statuses:
         status, action = "failed", "Correct the stated rejection before a new attempt."
@@ -555,6 +628,14 @@ def compact_operation(record: dict[str, Any]) -> dict[str, Any]:
                 if key in item
             }
         )
+        # A pre-upgrade receipt can contain a provider's message and SQL.
+        # Preserve the exact mismatch path and code, never the error body.
+        if (item.get("target") or {}).get("object_type") == "dataset":
+            for diff in compact_items[-1].get("readback_diff", []):
+                observed = diff.get("observed")
+                if (re.fullmatch(r"/dataset/sources/[0-9]+/error", diff.get("path", ""))
+                        and isinstance(observed, dict) and observed.get("code") == REFERENCED_ENTRY_DENIED):
+                    diff["observed"] = {"code": REFERENCED_ENTRY_DENIED}
         if "changes" in item:
             paths = [change["path"] for change in item["changes"]]
             compact_items[-1].update(changed_fields=paths[:50], changed_field_count=len(paths))

@@ -29,6 +29,11 @@ _ENTERPRISE_ASYNC_SQL = frozenset({
 })
 
 
+def verified_enterprise_v3(caps) -> bool:
+    return (getattr(caps, "status", None) == "verified" and caps.config.installation == "enterprise"
+            and caps.config.api_version == "3")
+
+
 def unavailable(code: str, message: str, method: str = "", *, diagnostic: dict | None = None) -> DataLensApiError:
     return DataLensApiError(message, remote_code=code, method=method, stage="compatibility",
                             dispatch_state="not_dispatched", compatibility=diagnostic)

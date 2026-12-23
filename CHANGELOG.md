@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.13.0
+
+- Recheck an embedded Enterprise source access denial with the Dataset's own workbook and selected revision. Reject mismatched identities, changed source configuration and unresolved errors. An acknowledged create can be verified again even after an earlier inconclusive reconciliation. Require the same profile, workbook, result revision and full Dataset. Preserve the history and the hold on any mismatch.
+- Recognize cumulative Enterprise v3 view grants for containers and shared bindings. Require explicit action rights, a full view and complete inventory. Recheck the empty workbook and deletion permission during cleanup.
+- Distinguish two unsupported chart data responses from source failures. Timing responses include the safe reason and keep values, SQL and provider messages out of the result.
+- Protect unresolved creates and in-flight batch items across operation IDs. Retain acknowledged results when continuing after a rejection. Reduce repeated parsing of old receipts without caching admission decisions.
+- Add `check-enterprise` for a scoped service account check with optional Dataset validation and timing. The default check reads live Swagger, checks access and renews the token.
+
 ## 1.12.2
 
 - Pass the Dataset workbook to validation and updates when the contract supports it. Use the destination during creation and check the parent on return. Stop before a write if the workbook changes during preparation.

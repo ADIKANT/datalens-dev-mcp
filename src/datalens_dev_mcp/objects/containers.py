@@ -76,7 +76,7 @@ def _tree(runtime, roots, *, descend=True):
         if not descend:
             continue
         if kind == "collection":
-            permission(row, "browse")
+            permission(row, "browse", api=runtime.api)
             for child in collection_members(runtime, identifier):
                 child_kind, key = membership_key(child)
                 if child_kind == "entry":
@@ -84,7 +84,7 @@ def _tree(runtime, roots, *, descend=True):
                 else:
                     queue.append((child_kind, key))
         elif kind == "workbook":
-            permission(row, "view")
+            permission(row, "view", api=runtime.api)
             if row.get("status", "active") != "active":
                 raise DataLensSafetyError("Workbook is not active")
             for key, member in workbook_entries(runtime, identifier).items():
@@ -154,7 +154,7 @@ def _inspect(runtime, change):
     for root in roots:
         row = observed[root]
         right = ("admin" if verb == "delete" else "edit") if kind in {"folder", "entry"} else verb
-        permission(row, right)
+        permission(row, right, api=runtime.api if kind in {"workbook", "collection"} else None)
     if len(observed) > 10000:
         raise DataLensSafetyError("Narrow the structural change to review all affected objects")
     keep = [(item["object_type"], item["object_id"]) for item in change.get("preserve", [])]

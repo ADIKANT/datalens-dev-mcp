@@ -2,7 +2,7 @@
 from copy import deepcopy
 
 import pytest
-from test_enterprise_26_10 import _active_site, _data_doc, _secured_dataset
+from test_enterprise_26_10 import _data_doc, _secured_dataset
 from test_public_provider_writes import _draft, _stub
 
 from datalens_dev_mcp.api.errors import DataLensApiError
@@ -19,8 +19,8 @@ def _restricted(payload):
         raise DataLensApiError("Wrong context", method="validateDataset", response_received=True, http_status=403)
 
 
-def test_subselect_edit_uses_dataset_parent_and_preserves_policies(installation, tmp_path, monkeypatch):
-    site = _active_site(installation, tmp_path, _data_doc())
+def test_subselect_edit_uses_dataset_parent_and_preserves_policies(enterprise_26_10, monkeypatch):
+    site = enterprise_26_10
     row = _stub(site, "Dataset", False, monkeypatch)
     row.update(_secured_dataset())
     source, = row["dataset"]["sources"]
@@ -48,8 +48,8 @@ def test_subselect_edit_uses_dataset_parent_and_preserves_policies(installation,
 
 
 @pytest.mark.parametrize("mode", ["correct", "different", "absent"])
-def test_create_validation_uses_only_destination(installation, tmp_path, monkeypatch, mode):
-    site = _active_site(installation, tmp_path, _data_doc())
+def test_create_validation_uses_only_destination(enterprise_26_10, monkeypatch, mode):
+    site = enterprise_26_10
     state = _stub(site, "Dataset", True, monkeypatch)
     validate = site.routes["validateDataset"]
     destination = {"workbook_id": "book"}
@@ -74,8 +74,8 @@ def test_create_validation_uses_only_destination(installation, tmp_path, monkeyp
         assert dict(site.calls)["createDataset"].get("workbook_id") == destination.get("workbook_id")
 
 
-def test_parentless_validation_and_update_omit_selector(installation, tmp_path, monkeypatch):
-    site = _active_site(installation, tmp_path, _data_doc())
+def test_parentless_validation_and_update_omit_selector(enterprise_26_10, monkeypatch):
+    site = enterprise_26_10
     row = site.routes["validateDataset"] = _stub(site, "Dataset", False, monkeypatch)
     row.pop("workbook_id")
     assert site.invoke("dataset_validate", dataset_id="dataset", provider=True)["ok"]
@@ -84,8 +84,8 @@ def test_parentless_validation_and_update_omit_selector(installation, tmp_path, 
 
 
 @pytest.mark.parametrize("moment", ["validation", "second_read", "readback", "patch", "absent", "ack"])
-def test_changed_workbook_blocks_or_leaves_save_unverified(installation, tmp_path, monkeypatch, moment):
-    site = _active_site(installation, tmp_path, _data_doc())
+def test_changed_workbook_blocks_or_leaves_save_unverified(enterprise_26_10, monkeypatch, moment):
+    site = enterprise_26_10
     row = _stub(site, "Dataset", False, monkeypatch)
     if moment == "validation":
         site.routes["validateDataset"] = {**row, "workbook_id": "other"}
@@ -123,8 +123,8 @@ def test_changed_workbook_blocks_or_leaves_save_unverified(installation, tmp_pat
 
 
 @pytest.mark.parametrize("method", ["validateDataset", "updateDataset"])
-def test_changed_workbook_selector_contract_never_falls_back(installation, tmp_path, monkeypatch, method):
-    site = _active_site(installation, tmp_path, _data_doc())
+def test_changed_workbook_selector_contract_never_falls_back(enterprise_26_10, monkeypatch, method):
+    site = enterprise_26_10
     _stub(site, "Dataset", False, monkeypatch)
     doc = _data_doc()
     schema = doc["paths"]["/rpc/" + method]["post"]["requestBody"]["content"]["application/json"]["schema"]

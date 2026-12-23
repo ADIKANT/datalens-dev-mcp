@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 
+from datalens_dev_mcp.api.discovery import verified_enterprise_v3
 from datalens_dev_mcp.api.errors import DataLensSafetyError, InputContractError
 from datalens_dev_mcp.objects.navigation import collections, folder_path, invalid, navigation
 
@@ -47,13 +48,23 @@ def structure(runtime, kind, identifier):
     raise InputContractError("Unsupported structural object")
 
 
-def permission(row, required: str) -> None:
-    require_right(row.get("permissions", {}), required)
+def permission(row, required: str, *, api=None) -> None:
+    if row.get("hidden", False) is not False:
+        raise DataLensSafetyError("Hidden or unresolved inventory member")
+    require_right(row.get("permissions"), required, enterprise_view=verified_enterprise_v3(getattr(api, "capabilities", None)))
 
 
-def require_right(rights: dict, required: str) -> None:
-    if rights.get(required) is not True or rights.get("limitedView") is True:
-        raise DataLensSafetyError("A complete view and explicit provider permission are required for " + required)
+def require_right(rights: dict | None, required: str, *, enterprise_view=False) -> None:
+    if not isinstance(rights, dict) or rights.get(required) is not True:
+        raise DataLensSafetyError("An explicit provider permission is required for " + required)
+    # In a verified Enterprise v3 view contract the two grants can coexist.
+    # Neither limitedView nor a role name supplies missing view or action rights.
+    if enterprise_view:
+        if rights.get("view") is True and type(rights.get("limitedView")) is bool:
+            return
+    elif rights.get("limitedView", False) is False:
+        return
+    raise DataLensSafetyError("A complete view and explicit provider permission are required for " + required)
 
 
 def collection_members(runtime, collection_id):
@@ -65,6 +76,8 @@ def collection_members(runtime, collection_id):
             parent = item["parentId"] if item["entity"] == "collection" else item["collectionId"]
             if parent != collection_id:
                 raise invalid("Inventory escaped the requested collection")
+            if verified_enterprise_v3(runtime.api.capabilities):
+                permission(item, "view", api=runtime.api)
             result.append(item)
         if page["complete"]:
             result.sort(key=membership_key)
@@ -72,8 +85,8 @@ def collection_members(runtime, collection_id):
                 raise invalid("Collection membership changed across pages")
             return result
         token = page["next_page_token"]
-        if token in seen:
-            raise invalid("Collection page-token cycle")
+        if token in seen or not page["items"]:
+            raise invalid("Incomplete collection inventory or page-token cycle")
         seen.add(token)
         options["page_token"] = token
     raise DataLensSafetyError("Incomplete collection inventory")
@@ -97,7 +110,9 @@ def destination(runtime, kind, parent_id, titles, *, exclude=()):
         ancestors = []
     else:
         parent = structure(runtime, "collection", parent_id)
-        permission(parent, "create" + kind.title())
+        permission(parent, "create" + kind.title(), api=runtime.api)
+        if verified_enterprise_v3(runtime.api.capabilities):
+            permission(parent, "browse", api=runtime.api)
         permissions = parent
         ancestors = collections(runtime, "breadcrumbs", collection_id=parent_id)["items"]
     if kind == "collection" and (parent_id in exclude or any(item["collectionId"] in exclude for item in ancestors)):
@@ -126,8 +141,9 @@ def workbook_entries(runtime, workbook_id):
         )
         runtime.api.operation_registry.validate("getWorkbookEntries", raw, response=True)
         for row in raw["entries"]:
-            if row["workbookId"] != workbook_id or row.get("isLocked"):
-                raise DataLensSafetyError("Locked or foreign workbook entry. Re-read the workbook")
+            if (row["workbookId"] != workbook_id or row.get("isLocked")
+                    or row.get("hidden", False) is not False):
+                raise DataLensSafetyError("Hidden, locked or foreign workbook entry. Re-read the workbook")
             items.append(row)
         token = raw.get("nextPageToken")
         if not token:

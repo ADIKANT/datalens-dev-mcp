@@ -285,9 +285,10 @@ class ObjectMutationService:
         # existing per-item receipt and replay/unknown-outcome contract.
         from datalens_dev_mcp.authoring.validation import _validate_supported_draft
 
+        retained = {"completed", "resolved", "uncertain"}
         invalid = False
         for index, draft in enumerate(drafts):
-            if items[index].get("status") in {"completed", "uncertain"}:
+            if items[index].get("status") in retained:
                 continue
             try:
                 draft = drafts[index] = format_editor_payload(draft, str(draft.get("object_type")))
@@ -309,20 +310,21 @@ class ObjectMutationService:
             return self._save(record)
         preflight = getattr(self.backend, "validate_create_batch", None)
         if callable(preflight):
-            skipped = {index for index, item in enumerate(items) if item.get("status") in {"completed", "uncertain"}}
+            skipped = {index for index, item in enumerate(items) if item.get("status") in retained}
             failures = preflight(drafts, destination, skip_indices=skipped)
             for index, error in failures:
                 self._failure(items[index], error)
             if failures:
                 return self._save(record)
+        last_saved = None
         for index, draft in enumerate(drafts):
             item = items[index]
-            if item.get("status") in {"completed", "uncertain"}:
+            if item.get("status") in retained:
                 continue
             by_key = {row["key"]: row for row in items}
             if any(by_key[dep]["status"] != "completed" for dep in draft.get("depends_on", [])):
                 item.update(status="pending", code="dependency_not_completed")
-                self._save(record)
+                last_saved = self._save(record)
                 continue
             try:
                 ids = {
@@ -357,7 +359,7 @@ class ObjectMutationService:
                     item.update(status="uncertain", code="connection_operation_incomplete",
                                 next_action="Connection id retained; async operation completion is not verified. "
                                             "No supported generic operation poll; do not repeat create.")
-                    self._save(record)
+                    last_saved = self._save(record)
                     continue
                 self._verify_readback(item, branch="saved")
             except ReceiptPersistenceError:
@@ -367,8 +369,8 @@ class ObjectMutationService:
                 self._failure(item, exc)
             except (DataLensApiError, ValueError, TypeError) as exc:
                 self._failure(item, exc)
-            self._save(record)
-        result = self._save(record)
+            last_saved = self._save(record)
+        result = last_saved or self._save(record)
         if any(item.get("status") == "uncertain" and item.get("create_recovery") for item in items):
             return self._reconcile(record["operation_id"])
         return result
@@ -416,6 +418,7 @@ class ObjectMutationService:
                         invalid = True
         if invalid:
             return self._save(record)
+        last_saved = None
         for index, change in enumerate(changes):
             item = items[index]
             if item.get("status") in {"completed", "resolved", "uncertain", "blocked"}:
@@ -430,7 +433,7 @@ class ObjectMutationService:
                 if current.get("source_contract_verified") is False:
                     item.update(status="blocked", code="unverified_source_type", warnings=current["warnings"],
                                 next_action="Verify the source contract before replacing the Dataset.")
-                    self._save(record)
+                    last_saved = self._save(record)
                     continue
                 if not _usable_full_read(current):
                     item.update(
@@ -438,7 +441,7 @@ class ObjectMutationService:
                         code="full_read_required",
                         next_action="Read a complete full saved target before preparing replacement.",
                     )
-                    self._save(record)
+                    last_saved = self._save(record)
                     continue
                 actual_revision = str(current.get("identity", {}).get("revision_id") or "")
                 expected = str(change.get("expected_revision") or "")
@@ -449,7 +452,7 @@ class ObjectMutationService:
                         expected_revision=expected,
                         observed_revision=actual_revision,
                     )
-                    self._save(record)
+                    last_saved = self._save(record)
                     continue
                 patch = format_editor_payload(change.get("patch") or {}, object_type, current=current["object"])
                 if object_type == "workbook":
@@ -522,7 +525,7 @@ class ObjectMutationService:
                                 evidence="fresh_saved_read_no_write")
                     item.pop("error", None)
                     item.pop("next_action", None)
-                    self._save(record)
+                    last_saved = self._save(record)
                     continue
                 if object_type == "workbook":
                     # SDK update is a delta. Sending the full read can overwrite
@@ -543,8 +546,8 @@ class ObjectMutationService:
                 self._failure(item, exc)
             except (DataLensApiError, ValueError, TypeError) as exc:
                 self._failure(item, exc)
-            self._save(record)
-        return self._save(record)
+            last_saved = self._save(record)
+        return last_saved or self._save(record)
 
     @_owned_mutation
     def publish_objects(self, targets: list[dict[str, Any]], *, operation_id: str | None = None) -> dict[str, Any]:
@@ -556,6 +559,7 @@ class ObjectMutationService:
         if not admitted:
             return record
         items = self._items(record, targets, lambda t, i: f"{t.get('object_type')}:{t.get('object_id')}")
+        last_saved = None
         for index, target in enumerate(targets):
             item = items[index]
             if item.get("status") in {"completed", "resolved", "uncertain", "blocked"}:
@@ -566,7 +570,7 @@ class ObjectMutationService:
                             else "object_has_no_publish_branch")
                 if object_type == "dataset":
                     item["next_action"] = "Use dl_object_update delivery_mode=publish for explicit content publication as a new Dataset revision."
-                self._save(record)
+                last_saved = self._save(record)
                 continue
             try:
                 saved = self.reader.object_get(object_type, object_id, branch="saved")
@@ -576,13 +580,13 @@ class ObjectMutationService:
                         code="full_read_required",
                         next_action="Read a complete full saved target before publishing.",
                     )
-                    self._save(record)
+                    last_saved = self._save(record)
                     continue
                 observed = str(saved.get("identity", {}).get("revision_id") or "")
                 expected = str(target.get("expected_saved_revision") or "")
                 if not observed:
                     item.update(status="blocked", code="saved_revision_missing")
-                    self._save(record)
+                    last_saved = self._save(record)
                     continue
                 if expected and observed != expected:
                     item.update(
@@ -591,7 +595,7 @@ class ObjectMutationService:
                         expected_revision=expected,
                         observed_revision=observed,
                     )
-                    self._save(record)
+                    last_saved = self._save(record)
                     continue
                 item.update(
                     target={"object_type": object_type, "object_id": object_id},
@@ -611,8 +615,8 @@ class ObjectMutationService:
                 self._failure(item, exc)
             except (DataLensApiError, ValueError, TypeError) as exc:
                 self._failure(item, exc)
-            self._save(record)
-        return self._save(record)
+            last_saved = self._save(record)
+        return last_saved or self._save(record)
 
     def get_operation(self, operation_id: str) -> dict[str, Any]:
         value = self.store.get(operation_id)
@@ -650,8 +654,25 @@ class ObjectMutationService:
                 self.store.put(record)
             elif recovered:
                 self._save(record)
-        if not any(item.get("status") == "uncertain" for item in record.get("results", [])):
-            return {**normalize_operation(record), "write_replayed": False}
+        reverified = False
+        recheck_errors = {}
+        if (record.get("effect") == "create" and record.get("semantic_contract") == "typed_v2"
+                and record.get("provider_scope") == self.provider_scope and self.provider_scope
+                and record.get("request_digest") and not record.get("detail_pruned")):
+            for index, item in enumerate(record.get("results", [])):
+                if item.get("status") == "resolved":
+                    try:
+                        if self._reverify_dataset_create(item):
+                            reverified = True
+                    except DataLensApiError as exc:
+                        # Report this attempt without replacing the historical evidence.
+                        recheck_errors[index] = {"code": error_response(exc)["code"]}
+                    except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+                        recheck_errors[index] = {"code": "retained_contract_unverified"}
+        if reverified:
+            # Recompute from all remaining unverified items and Dataset validation.
+            record.pop("task_complete", None)
+        save = reverified or any(item.get("status") == "uncertain" for item in record.get("results", []))
         for item in record.get("results", []):
             if item.get("status") != "uncertain":
                 continue
@@ -721,9 +742,65 @@ class ObjectMutationService:
             except (DataLensApiError, ValueError, TypeError) as exc:
                 item.update(status="uncertain", code="readback_unavailable", error=safe_error_text(exc),
                             verification_status="unavailable")
-        result = self._save(record)
+        result = self._save(record) if save else normalize_operation(record)
+        for index, issue in recheck_errors.items():
+            result["results"][index]["reconciliation_error"] = issue
         result["write_replayed"] = False
         return result
+
+    def _reverify_dataset_create(self, item: dict) -> bool:
+        """Promote only a fully retained, acknowledged Dataset with the old source context error."""
+        from datalens_dev_mcp.api.discovery import verified_enterprise_v3
+        from datalens_dev_mcp.dataset.observed import confirm_access_recheck, retained_access_target
+
+        if (item.get("code") != "applied_history_unverified" or item.get("write_returned") is not True
+                or item.get("write_verified") is not False or item.get("effect_outcome") != "applied"
+                or item.get("continuation_requires_fresh_cas") is not True
+                or item.get("reconciled_provider_scope") != self.provider_scope
+                or item.get("response_revision_role") != "result" or not item.get("history")
+                or item.get("dispatch_state") != "dispatched" or item.get("readback_identity_verified") is not True
+                or item.get("readback_diff_complete") is not True or not item.get("readback_diff")
+                or item.get("target", {}).get("object_type") != "dataset"):
+            return False
+        previous = item["history"][-1]
+        if not all(_json_equal(item[key], previous[key]) for key in (
+                "target", "intent", "desired", "returned_revision", "observed_revision")):
+            return False
+        target = item["target"]
+        revision = item["returned_revision"]
+        book = item["intent"]["destination"]["workbook_id"]
+        identity = {**target, "branch": "saved", "revision_id": revision}
+        read = item["readback"]
+        if (not revision or revision != item["observed_revision"] or revision != item["response_revision"]
+                or not _usable_full_read(read) or read["identity"] != identity or not book
+                or item["intent"]["object_type"] != "dataset" or item["intent"]["name"] != item["desired"]["name"]
+                or not all(item["desired"]["dataset"].get(k) for k in ("sources", "source_avatars", "result_schema"))):
+            return False
+        caps = getattr(self.backend, "capabilities", None)
+        if not caps or caps.config.installation != "enterprise" or caps.config.api_version != "3":
+            return False
+        caps.require("getDataset")
+        if not verified_enterprise_v3(caps):
+            return False
+        old = read["object"]
+        caps.registry.validate("createDataset", {**item["desired"], "workbook_id": book})
+        caps.registry.validate_response("getDataset", old, request={"datasetId": target["object_id"]})
+        candidate = {k: deepcopy(v) for k, v in item.items() if k != "history"}
+        with retained_access_target(old, target["object_id"], book, revision, item["readback_diff"], caps.registry):
+            self._verify_readback(candidate, branch="saved")
+        if (candidate.get("write_verified") is not True or candidate["observed_revision"] != revision
+                or candidate["readback_diff"] or candidate["dataset_validation"]["status"] == "invalid"):
+            return False
+        # The ordinary readback checks all authored fields. Also require the
+        # retained full provider state, including non-authored fields and RLS.
+        confirm_access_recheck(old, candidate["readback"]["object"])
+        history = item.pop("history")
+        history.append(dict(item))
+        candidate.update(history=history, code="reconciled_applied")
+        candidate.pop("continuation_requires_fresh_cas")
+        item.clear()
+        item.update(candidate)
+        return True
 
     def _investigate_create(self, item: dict[str, Any]) -> None:
         """Read bounded candidates; only a persisted per-create marker can attribute."""
@@ -1048,6 +1125,8 @@ class ObjectMutationService:
                     "effect": effect,
                     "request_digest": digest,
                     "provider_scope": self.provider_scope,
+                    **({"create_targets": [OperationStore.create_target(draft, request["destination"])
+                                           for draft in request["drafts"]]} if effect == "create" else {}),
                     "cas_targets": sorted({str(item["object_id"]) for item in
                                            request.get("changes", request.get("targets", []))
                                            if item.get("object_id") and
@@ -1090,7 +1169,7 @@ class ObjectMutationService:
         elif any(value == "blocked" for value in statuses):
             status = "blocked"
         elif any(value == "failed" for value in statuses):
-            status = "partial" if any(value == "completed" for value in statuses) else "failed"
+            status = "partial" if any(value in {"completed", "resolved"} for value in statuses) else "failed"
         elif statuses and "resolved" in statuses and all(value in {"completed", "resolved"} for value in statuses):
             status = "resolved"
         elif statuses and all(value == "completed" for value in statuses):
