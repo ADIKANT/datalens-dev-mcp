@@ -511,6 +511,32 @@ def test_public_preview_rejects_schema_drift_on_every_page(install_runtime, drif
         assert len(provider.requests) == (2 if drift == "second_page" else 1)
 
 
+@pytest.mark.parametrize("status,body,code,issue", [
+    (422, {"code": "ERR.DS_API.DB.SOURCE_CONNECT_ERROR"}, "source_error", "connection"),
+    (400, {"error": {"code": "ERR.DS_API.DB.SOURCE_ERROR.TIMEOUT"}}, "source_error", "query_timeout"),
+    (422, {"code": "ERR.DS_API.ROW_COUNT_LIMIT"}, "data_limit_exceeded", None),
+    (422, {"details": {"sources": [{"status": 403, "code": "PRIVATE_FIELD"}]}}, "source_error", "permission"),
+    (403, {"code": "ERR.DS_API.DB.SOURCE_CONNECT_ERROR"}, "permission_denied", None),
+    (400, {"code": "INVALID_ARGUMENT"}, "provider_rejected", None),
+])
+def test_default_dataset_preview_keeps_safe_source_hints(install_runtime, status, body, code, issue):
+    class PreviewProvider(Provider):
+        def handle(self, request):
+            self.requests.append(request.url.path)
+            return httpx.Response(status, json={**body, "message": "private-SQL", "query": "private-value"})
+
+    provider = PreviewProvider({})
+    install_runtime(provider)
+    result = call_tool("dl_dataset_preview", {
+        "dataset_id": "synthetic-dataset", "columns": ["one"],
+        "fields": dataset_state()["dataset"]["result_schema"], "limit": 1,
+    })
+    assert not result["ok"] and result["code"] == code and result["http_status"] == status
+    assert result.get("source_issue") == issue and "rows" not in result
+    assert "private-" not in str(result) and "PRIVATE_FIELD" not in str(result)
+    assert len(provider.requests) == 1 and provider.requests[0].endswith("/getDatasetData")
+
+
 def test_preview_malformed_response_is_not_empty_success(install_runtime):
     from datalens_dev_mcp.dataset.preview import DatasetPreviewService
 

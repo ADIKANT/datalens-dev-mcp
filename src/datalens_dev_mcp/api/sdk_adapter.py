@@ -19,7 +19,7 @@ from datalens_sdk.errors import DataLensTransportError as SdkTransportError
 from datalens_sdk.http import DEFAULT_RETRY_POLICY, DataLensHTTPClient
 
 from datalens_dev_mcp.api.budget import check_dispatch, current_budget, read_budget
-from datalens_dev_mcp.api.client import _retry_after
+from datalens_dev_mcp.api.client import _data_failure, _retry_after
 from datalens_dev_mcp.api.discovery import verified_enterprise_v3
 from datalens_dev_mcp.api.errors import (
     DataLensApiError,
@@ -114,6 +114,8 @@ class _ConfiguredHTTPClient(DataLensHTTPClient):
                          max_attempts=self.config.read_retries + 1 if readonly else 1)
         try:
             result = super().post_json(path, body, retry_policy=policy, accept_response=accept_response)
+            if method == "getDatasetData" and (failure := _data_failure(result, method, 200, {})):
+                raise failure
             if registry:
                 try:
                     registry.validate_response(method, result, request=dict(body))
@@ -1319,7 +1321,7 @@ def _allowed_provider_code(value: Any) -> str | None:
     return value if isinstance(value, str) and value in known else None
 
 
-def _body_diagnostics(response: httpx.Response | None) -> dict[str, Any]:
+def _body_diagnostics(response: httpx.Response | None, *, method: str = "") -> dict[str, Any]:
     result: dict[str, Any] = {"body_available": False, "body_status": "unavailable", "redacted": True,
                               "reason": None, "field_path": None}
     if response is None or not response.is_stream_consumed:
@@ -1342,6 +1344,11 @@ def _body_diagnostics(response: httpx.Response | None) -> dict[str, Any]:
     if not isinstance(value, dict):
         return result
     result["body_status"] = "structured_redacted"
+    if (method == "getDatasetData" and response.status_code in {400, 422}
+            and (failure := _data_failure(value, method, response.status_code, {}))):
+        result.update(failure.provider_diagnostics or {})
+        result["code"] = failure.remote_code
+        return result
     # Only documented-style error envelopes; never recurse into arbitrary details.
     for _ in range(3):
         if isinstance(value.get("error"), dict):
@@ -1410,7 +1417,7 @@ def _provider_error(exc: Exception, method: str) -> DataLensApiError:
         headers = (cause.response.headers if isinstance(cause, httpx.HTTPStatusError)
                    and cause.response.status_code == exc.context.status_code else None)
         diagnostics = response_diagnostics(headers)
-        body_diagnostics = _body_diagnostics(cause.response if headers is not None else None)
+        body_diagnostics = _body_diagnostics(cause.response if headers is not None else None, method=method)
         body_diagnostics.update(getattr(exc, "_datalens_request_diagnostics", {}))
         provider_method = urlsplit(exc.context.request_url or "").path.rsplit("/", 1)[-1] or method
         return DataLensApiError(

@@ -94,7 +94,9 @@ Dataset reads honor saved/published and exact historical revision. Save remains 
 
 ## Choosing data evidence
 
-Use `dl_dataset_preview` with the observed dataset ID and GUID columns. Supply either `branch` (`saved` or `published`) or `revision_id` for a particular revision. Include `workbook_id` when required. Metadata and values must address the same revision. The adapter handles `revId` and `rev_id` per route. A saved or historical Cloud selection reads the source. Published and default reads can use an extract. Confirm its schema and refresh horizon before asserting freshness. When the installation omits revision selection, report that limitation. Use the supported default query only for what it can actually establish.
+Check the [active contract](../../datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract) for `getDatasetData` separately from `getDataset` and `getChartData`. Read `method_check.revision_selectors` and `workbook_id_supported`. With an empty selector list, `metadata_revision` can identify the field schema while `revision_selection=provider_default` leaves the query revision unproven. Do not retry by omitting a requested selector. See [source diagnostics](../../datalens-inspect/references/direct-reads.md#distinguish-the-failing-layer).
+
+Use `dl_dataset_preview` with the observed dataset ID and GUID columns. If supported, supply either `branch` (`saved` or `published`) or `revision_id` for a particular revision. Include `workbook_id` when required. Metadata and values must address the same revision. The adapter handles `revId` and `rev_id` per route. A saved or historical Cloud selection reads the source. Published and default reads can use an extract. Confirm its schema and refresh horizon before asserting freshness. When the installation omits revision selection, report that limitation. Use the supported default query only for what it can actually establish.
 
 Order every paged query by selected GUIDs. For example, use `sort=[{"column":"date-guid","direction":"asc"}]` with a selected unique tie breaker in `tie_breaker_guids`. Offset requires ordering. Limit one page to 1–100000 rows, default 100. Avoid paginating over a changing source. Compare boundary keys, missing records and totals with an independent control. Equal counts cannot prove equal values.
 
@@ -140,6 +142,28 @@ Check `dl_capabilities(visualization="indicator")` or the exact family and the o
   "direction": "lower_is_better"
 }
 ```
+
+### Seven days or a calendar week
+
+For an existing indicator call `dl_capabilities(method="updateWizardChart", visualization="indicator", include_features=true)`. For a new one use `createWizardChart`. The input name `indicator` corresponds to `visualization.type="metric"`. Check that the exact operation is available and that its features and the metric settings include `metricComparison`. Confirm `days`, `previous` and the intended value mode. Check the method schema when a setting is unclear. A successful create cannot establish support for an update.
+
+For two adjacent seven-day windows use `period="days"` with `days=7`. A previous calendar week uses `period="week"` without `days`. Here is the `wizard` fragment for the absolute change in a duration where a decrease is favorable. Replace the date GUID and dataset ID with the verified binding.
+
+```json
+{
+  "metricComparison": {
+    "settings": {
+      "dateField": {"guid": "date-guid", "datasetId": "synthetic-dataset"},
+      "period": "days", "days": 7, "comparisonType": "previous", "valueMode": "absolute"
+    }
+  },
+  "direction": "lower_is_better"
+}
+```
+
+Confirm the last complete business day, time zone and filter range. For an inclusive current window of 8–14 December, compare 1–7 December at the same grain. Check both values independently. A fall from 12 to 9 minutes is a change of −3 minutes. A missing prior period has no delta. For relative change, handle a zero denominator separately. Verify the selected and reset states on the dashboard. If the installation lacks a requested setting, preserve the existing chart and report the limitation.
+
+### Other settings
 
 - Require a real date or datetime. Match day, week, month, quarter, year or a positive count of days to the requested window. Check previous, to-date or rolling semantics. A second `items` measure needs a legitimate aggregation. For text labels supply `labelText`. Verify direction, positive and negative colors, relative versus absolute delta, the absence of prior values and available space in narrow cards.
 - For a comparison with the same weekday last week, check `dl_capabilities(visualization="indicator", refresh=true)` on the active installation. Use `today-week-ago` or `yesterday-week-ago` only when listed under `visualization.settings["metricComparison.settings.comparisonType"]` and only with `period="day"`. For a selected historical week, compare the requested date ranges directly. Confirm the business date and data cutoff before saying “today”.

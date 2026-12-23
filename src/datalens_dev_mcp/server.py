@@ -665,6 +665,7 @@ def dl_dataset_preview(
     )
     direct = branch == "saved" or revision_id is not None
     result.update(branch=branch, revision_id=revision_id, metadata_revision=metadata,
+                  revision_selection=evidence.revision_selection(branch, revision_id),
                   source_mode="direct" if direct else "extract_possible", extract_freshness_verified=False)
     if not direct:
         result.setdefault("warnings", []).append({"code": "extract_freshness_unverified", "path": "branch",
@@ -983,7 +984,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_method_schema",
-        "description": "Return the versioned backend and effect contract for one supported DataLens operation.",
+        "description": "Inspect a provider method and method_check. Use tools/list for MCP arguments. An inactive catalog or a blocked method cannot establish a usable route or grant access.",
         "inputSchema": {
             "type": "object",
             "properties": {"method": STR, "detail": BOOL, "installation": EDITION, "api_version": VERSION,
@@ -1123,7 +1124,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_dataset_preview",
-        "description": "Run a bounded Dataset query by exact field GUIDs; this is data evidence, not chart branch proof.",
+        "description": "Run a bounded Dataset query by exact field GUIDs. Check dl_capabilities(method='getDatasetData') for revision_selectors. Without one the provider selects the revision. metadata_revision identifies the field schema only. Check chart revisions separately.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1304,7 +1305,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_operation_reconcile",
-        "description": "Reconcile by exact target readback without replay. Acknowledged writes with unverified content require fresh CAS for new changes. An Enterprise Dataset create with a retained source access denial can be rechecked against its original result revision. Unknown effects and connection provisioning remain held. New workbook dashboard creates recover by a persisted metadata marker and full readback, without replay. investigate_create=true also investigates legacy unmarked creates by name; names or absence never establish effect.",
+        "description": "Reconcile by exact target readback without replay. Check top-level status=completed separately from results[i].code=reconciled_applied and write_verified=true on the rechecked item. Acknowledged writes with unverified content require fresh CAS for new changes. An Enterprise Dataset create with a retained source access denial can be rechecked against its original result revision. Unknown effects and connection provisioning remain held. New workbook dashboard creates recover by a persisted metadata marker and full readback, without replay. investigate_create=true also checks legacy unmarked creates by name. A name or absence cannot establish effect.",
         "inputSchema": {
             "type": "object",
             "properties": {"operation_id": {"type": "string", "minLength": 1},

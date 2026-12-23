@@ -140,22 +140,34 @@ def _diagnostic(reason: str, path: str) -> dict[str, str]:
     return {"reason": reason, "path": path}
 
 
-def _feature_keys(value: Any) -> set[str]:
+def _feature_keys(schema: dict) -> set[str]:
     keys = set()
-    if isinstance(value, list):
-        for child in value:
-            keys.update(_feature_keys(child))
-    elif isinstance(value, dict):
-        if isinstance(value.get("properties"), dict):
-            keys.update(value["properties"])
-        for item in value.values():
-            keys.update(_feature_keys(item))
+    pending = [schema]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, list):
+            pending.extend(value)
+        elif isinstance(value, dict):
+            if isinstance(value.get("properties"), dict):
+                keys.update(value["properties"])
+            pending.extend(value.values())
     return keys
 
 
-def feature_keys(registry: OperationRegistry, method: str) -> set[str]:
-    schema = registry.get(method)["request_schema"]
-    return _feature_keys([schema, dependencies(schema, registry.schemas)])
+def feature_keys(registry: OperationRegistry, method: str, *, components: dict[str, set[str]] | None = None) -> set[str]:
+    schema = registry.catalog()["operations"][method]["request_schema"]
+    keys = _feature_keys(schema)
+    shared = {} if components is None else components
+    for name, component in dependencies(schema, registry.schemas).items():
+        if name not in shared:
+            shared[name] = _feature_keys(component)
+        keys.update(shared[name])
+    return keys
+
+
+def query_fields(registry: OperationRegistry, method: str) -> dict:
+    """Revision selectors apply only to the top level of the selected request."""
+    return resolve(registry.get(method)["request_schema"], registry.schemas).get("properties", {})
 
 
 def feature_summary(registry: OperationRegistry) -> dict:
@@ -163,16 +175,27 @@ def feature_summary(registry: OperationRegistry) -> dict:
     connectors = schemas.get("ConnectionCreate", {}).get("discriminator", {}).get("mapping", {})
     source_types = schemas.get("DataSourceStrict", {}).get("discriminator", {}).get("mapping", {})
     features = {}
+    operations = registry.catalog()["operations"]
     for method, names in {
         "getChartData": {"chartId", "params", "branch", "revId"},
-        "createWizardChart": {"metricComparison", "legendPosition", "shapes", "overlap", "totals", "interpolation"},
-        "createQLChart": {"legendPosition", "overlap", "totals"},
-        "createEditorChart": {"prepare", "sources", "controls", "config", "activities", "params", "meta"},
-        "createReport": {"slideGroups", "widgetTabId", "widgetTabIds"},
-        "createDashboard": {"widgetTabId", "widgetTabIds", "tabs", "aliases", "backgroundSettings", "textSettings"},
+        "getDatasetData": {"datasetId", "columns", "workbookId", "branch", "revId", "params", "filters",
+                           "sort", "limit", "offset"},
     }.items():
-        if method in registry.catalog()["operations"]:
-            features[method] = sorted(feature_keys(registry, method) & names)
+        if method in operations:
+            features[method] = sorted(query_fields(registry, method).keys() & names)
+    # Share component fields only within this lookup. Each method has its own reachable schema.
+    components: dict[str, set[str]] = {}
+    for family, names in {
+        "WizardChart": {"metricComparison", "legendPosition", "shapes", "overlap", "totals", "interpolation"},
+        "QLChart": {"legendPosition", "overlap", "totals"},
+        "EditorChart": {"prepare", "sources", "controls", "config", "activities", "params", "meta"},
+        "Report": {"slideGroups", "widgetTabId", "widgetTabIds"},
+        "Dashboard": {"widgetTabId", "widgetTabIds", "tabs", "aliases", "backgroundSettings", "textSettings",
+                      "layout", "globalItems", "width", "enableHint", "hint", "dependentSelectors"},
+    }.items():
+        for method in ("create" + family, "update" + family):
+            if method in operations:
+                features[method] = sorted(feature_keys(registry, method, components=components) & names)
     return {"connection_types": sorted(connectors), "source_types": sorted(source_types), "features": features}
 
 

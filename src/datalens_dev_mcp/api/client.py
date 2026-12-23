@@ -15,10 +15,13 @@ from datalens_dev_mcp.api.discovery import InstallationCapabilities
 from datalens_dev_mcp.api.enterprise import EnterpriseCredential
 from datalens_dev_mcp.api.errors import (
     CHART_QUERY_RESTRICTIONS,
+    DATA_LIMIT_CODES,
     DataLensApiError,
     InputContractError,
     UncertainWriteError,
+    data_source_issue,
     dataset_error_code,
+    public_source_code,
     response_diagnostics,
 )
 from datalens_dev_mcp.api.policy import STRICT_METHODS
@@ -60,37 +63,44 @@ def _data_failure(value: Any, method: str, status: int, diagnostics: dict) -> Da
     """Retain positions and machine codes only. Source messages may contain SQL and credentials."""
     if method not in {"getChartData", "getDatasetData"} or not isinstance(value, dict) or "results" in value:
         return None
+    if status in {400, 422} and not value.get("code") and "details" not in value and isinstance(value.get("error"), dict):
+        value = value["error"]
     details = value.get("details")
     reported = details.get("sources", []) if isinstance(details, dict) else []
     sources = reported if isinstance(reported, list) else []
 
-    def public_code(code: Any) -> str | None:
-        if isinstance(code, str) and re.fullmatch(r"[A-Z][A-Z0-9_.-]{1,95}", code):
-            return code
-        return None
-
-    code = public_code(value.get("code"))
+    raw_code = value.get("code")
+    code = public_source_code(raw_code)
     if method == "getChartData" and status == 422 and code in CHART_QUERY_RESTRICTIONS and reported == []:
         return DataLensApiError(CHART_QUERY_RESTRICTIONS[code], method=method, http_status=status,
                                 response_received=True, dispatch_state="dispatched", remote_code=code,
                                 stage="provider_response", **diagnostics)
-    if not (code or sources):
+    issue = data_source_issue(value)
+    if not sources and status in {400, 422} and raw_code in ("BAD_REQUEST", "INVALID_ARGUMENT", "VALIDATION_ERROR"):
         return None
-    limited = any(part in (code or "") for part in ("LIMIT", "TOO_LARGE", "TOO_MANY", "EXCEEDED"))
+    if not sources and not (isinstance(raw_code, str) and raw_code) and not (issue and status in {400, 422}):
+        return None
+    limited = code in DATA_LIMIT_CODES
+    issues = {issue} if issue else set()
     safe = []
     for position, source in enumerate(sources[:32]):
         if not isinstance(source, dict):
             continue
         http = source.get("status")
         http = http if type(http) is int and 100 <= http <= 599 else None
+        issues.add(data_source_issue(source, http))
         message = {401: "Требуется авторизация источника.", 403: "Нет доступа к источнику.",
                    404: "Проверьте наличие и видимость источника.", 422: "Проверьте параметры и объем выборки.",
                    429: "Превышена частота запросов."}.get(http, "Ошибка при выполнении запроса к источнику.")
-        safe.append({"index": position, "code": public_code(source.get("code")), "status": http, "message": message})
+        safe.append({"index": position, "code": public_source_code(source.get("code")), "status": http, "message": message})
+    public = {"code": code, "sources": safe, "additional_sources": max(0, len(sources) - 32)}
+    if (not limited and len(issues) == 1 and None not in issues
+            and isinstance(reported, list) and len(safe) == len(reported)):
+        public["source_issue"] = issues.pop()
     return DataLensApiError(
         "Provider data limit exceeded" if limited else "Provider data query failed", method=method, http_status=status,
-        response_received=True, remote_code="data_limit_exceeded" if limited else "source_error",
-        provider_diagnostics={"code": code, "sources": safe, "additional_sources": max(0, len(sources) - 32)},
+        response_received=True, dispatch_state="dispatched",
+        remote_code="data_limit_exceeded" if limited else "source_error", provider_diagnostics=public,
         stage="provider_response", **diagnostics,
     )
 

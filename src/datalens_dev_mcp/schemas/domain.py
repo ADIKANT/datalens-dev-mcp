@@ -56,7 +56,8 @@ EVIDENCE_TOOLS = [
           "theme": {"enum": ["light", "dark", "light-hc", "dark-hc", "system"]}}, ("entry_id",),
          rules={"not": {"required": ["branch", "revision_id"]}}),
     tool("dl_capabilities", "Filter edition contracts, implementation, installation availability and verification. "
-         "Use refresh to inspect the selected Swagger and include_features for native settings and connectors.",
+         "For an exact method inspect method_check. Refresh only the active profile and API version. "
+         "Compare other catalogs without refresh. Use include_features for native settings and connectors.",
          {"installation": EDITION, "api_version": VERSION, "method": STR, "group": STR, "object_type": STR,
           "effect": STR, "experimental": BOOL, "implemented": BOOL, "available": BOOL, "changed": BOOL,
           "connector_type": STR, "editor_variant": STR, "visualization": STR,
@@ -64,7 +65,8 @@ EVIDENCE_TOOLS = [
           "page_size": {"type": "integer", "minimum": 1, "maximum": 200}, "offset": {"type": "integer", "minimum": 0}}),
     tool("dl_chart_data", "Execute a saved Wizard, QL or Editor chart on its source. Keep per-table order and rawData. "
          "Use timing_only=true for elapsed_ms on success or failed_after_ms on a timed failure, without values or files. "
-         "Check getChartData features before choosing branch or revision_id. Without either, the provider chooses "
+         "Check dl_capabilities(method='getChartData') for revision_selectors before choosing branch or revision_id. "
+         "Without either, the provider chooses "
          "the revision. Historical Editor and QL may require elevated source access.",
          {"chart_id": STR, **REVISION, "params": {"type": "object", "additionalProperties": {
              "anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}},

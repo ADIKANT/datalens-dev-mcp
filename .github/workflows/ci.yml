@@ -88,6 +88,8 @@ jobs:
           tests/replacement/test_enterprise_api_v3.py
           tests/replacement/test_enterprise_permissions.py
           tests/replacement/test_enterprise_check.py
+          tests/replacement/test_edition_evidence.py
+          tests/replacement/test_sdk_v3_transport.py::test_default_dataset_preview_keeps_safe_source_hints
           tests/replacement/test_batch_recovery.py
           tests/replacement/test_windows_transport.py
           tests/replacement/test_private_storage.py

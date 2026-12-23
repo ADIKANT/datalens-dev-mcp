@@ -132,14 +132,17 @@ def _manifest(site, path):
     return objects, index
 
 
-@pytest.mark.parametrize("mode", ["metadata", "sources", "unsupported", "sql"])
+@pytest.mark.parametrize("mode", ["metadata", "sources", "unsupported", "sql", "source_cause"])
 def test_scoped_read_has_no_implicit_source_calls_or_serialized_values(wire, capsys, tmp_path, mode):
     path = tmp_path / "private-targets.json"
     _manifest(wire, path)
     flags = [] if mode == "metadata" else ["--validate-datasets", "--time-provider-default"]
-    if mode in {"unsupported", "sql"}:
-        codes = ["CHART_RAW_DATA_REQUIRED", "UNSUPPORTED_CHART_DATA_VISUALIZATION"] if mode == "unsupported" else [
-            "ERR.DS_API.DB.CHYT.INVALID_SQL", "UNRECOGNIZED_PRIVATE_TEXT"]
+    if mode in {"unsupported", "sql", "source_cause"}:
+        codes = {
+            "unsupported": ["CHART_RAW_DATA_REQUIRED", "UNSUPPORTED_CHART_DATA_VISUALIZATION"],
+            "sql": ["ERR.DS_API.DB.CHYT.INVALID_SQL", "UNRECOGNIZED_PRIVATE_TEXT"],
+            "source_cause": ["ERR.DS_API.DB.SOURCE_CONNECT_ERROR", "ERR.DS_API.DB.SOURCE_ERROR.TIMEOUT"],
+        }[mode]
         wire.routes["getChartData"] = lambda _: _failure(codes.pop(0))
     code, result = _run(capsys, "--targets", str(path), *flags)
     assert result["stage"] in {"complete", "incomplete"}, (result, [k for k, _ in wire.calls])
@@ -170,6 +173,11 @@ def test_scoped_read_has_no_implicit_source_calls_or_serialized_values(wire, cap
         else:
             assert all(row["code"] == "source_error" and "provider_code" not in row for row in charts)
             assert "UNRECOGNIZED" not in str(result) and "INVALID_SQL" not in str(result)
+            if mode == "source_cause":
+                assert [row["source_issue"] for row in charts] == ["connection", "query_timeout"]
+                assert "DNS" in charts[0]["next_action"] and "execution" in charts[1]["next_action"]
+            else:
+                assert charts[0]["source_issue"] == "invalid_sql" and "source_issue" not in charts[1]
 
 
 @pytest.mark.parametrize("change,stage", [

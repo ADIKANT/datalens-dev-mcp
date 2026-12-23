@@ -678,6 +678,7 @@ def wizard_features(kind: str, registry: OperationRegistry) -> JSON:
         return {"type": kind, "status": "not_in_schema"}
     settings = {}
     for field in ("metricComparison", "metricComparison.settings.comparisonType", "metricComparison.settings.period",
+                  "metricComparison.settings.days", "metricComparison.settings.valueMode",
                   "colors.settings.fill", "colors.settings.fill.type", "shapes.settings.lineWidth", "shapes.settings.linecap",
                   "shapes.settings.linejoin", "shapes.settings.interpolation", "shapes.settings.mountedShapes",
                   "shapes.settings.markers",
