@@ -8,6 +8,7 @@ from copy import deepcopy
 from typing import Any
 
 from datalens_dev_mcp.assets.recipes import SERIES_PALETTE
+from datalens_dev_mcp.authoring.series import SERIES_CHARTS, measure_axis
 
 # Saturation, mid lightness, lightness span for large marks.
 _STYLES = {
@@ -219,10 +220,9 @@ def wizard_colors(result: dict, plan: Mapping) -> None:
             style = result.setdefault("indicator_style", {})
             if isinstance(style, dict):
                 style.setdefault("color", plan["measures"][ids[0]])
-    if visual not in {"line", "bar", "bar_100p", "column", "column_100p", "area", "area_100p"}:
+    if visual not in SERIES_CHARTS:
         return
-    axis = "x" if visual in {"bar", "bar_100p"} else "y"
-    keys = [roles.get(axis, []), roles.get("y2", [])]
+    keys = [roles.get(measure_axis(visual), []), roles.get("y2", [])]
     if all(isinstance(part, list) for part in keys):
         ids = keys[0] + keys[1]
         if ids and all(isinstance(g, str) and g in plan["measures"] for g in ids):

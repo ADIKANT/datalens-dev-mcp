@@ -122,6 +122,23 @@ The compiler adds a field to the chart's source updates. It leaves the underlyin
 - An axis with one assigned field can set `mode` to `continuous` for elapsed time or `discrete` for equally spaced observations. A discrete date uses the field's `format`. Verify both ends of the axis at 420 px and on a wide screen. Check short ranges, a single observation, long periods and filters that leave calendar gaps. Explain skipped days when using observation order. Use `labels_view` only with a supported orientation. Turning labels sideways can still clip the last date.
 - Use `axis_settings` keyed by an assigned `x`, `y` or `y2` role. A numeric scale can set `title`, `precision`, `postfix` and increasing `limits`. For an already scaled percentage use `{"x":{"precision":1,"postfix":"%","limits":[0,100]}}`. Use `date_format` on a time axis. Check a filtered single point as well as the full range. Scale tick formatting must not round the underlying measures.
 
+## Series and legends
+
+For `bar` and `bar_100p`, count measures on `x`. For `column`, `column_100p`, `line`, `area` and `area_100p`, count measures on `y` and include `y2` where supported. Fields repeated in `labels` add no series. In this horizontal Wizard example, one category field on `y` groups two measures.
+
+```json
+{
+  "visualization": "bar",
+  "roles": {"x": ["actual", "target"], "y": ["category"], "labels": ["actual", "target"]},
+  "measure_colors": {"actual": "#1752af", "target": "#ad5420"},
+  "legend": "show"
+}
+```
+
+Replace the example GUIDs with verified fields from the dataset. Check the units and grain of actual and target before comparing them. Keep a key for multiple measures, a category in `colors` or `shapes`, or a gradient scale. For a category split, bind its dimension to `roles.colors` and use `dimension_colors` for fixed category colors. Keep `measure_colors` for series keyed by measure. A single measure with plain labels usually needs no legend. `legend_redundant` is advisory. Preserve explicit settings, including a separate shared legend.
+
+In the prepared v3 request and saved chart check `chartSettings.legendMode`, the fields on each axis, displayed titles and color assignments. In the published view check all series, filter to one category and reset. Verify that colors stay attached to the same measures. For an expressly requested QL chart inspect its own `extraSettings.legendMode` and the measure placeholder. Check the active contract before any write.
+
 ## Native visualization settings
 
 For Wizard recipes bind `metric.number_kind` to `count`, `volume` or `unit_price` when known. Their default native precision is 0, 0 and 2 respectively. For a fraction use `metric.value_scale="fraction"` with native percentage formatting. For numbers already expressed as percentages use `"percent"` with a percent postfix. Check 0.8 and 80 independently. Both should display 80%. Review explicit `native.formats` first. Wizard precision is fixed per format. Preserve hand-tuned formats and choose enough digits to reveal a material difference. See [metric examples](../../datalens-editor/references/metric-examples.md) for comparison arithmetic.

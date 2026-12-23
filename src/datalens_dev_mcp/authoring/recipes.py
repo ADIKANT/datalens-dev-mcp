@@ -601,7 +601,7 @@ def _categorical_bar_draft(bindings: Mapping[str, Any], contract: Mapping[str, A
             "title": str(title.get("text") or name),
             "title_mode": "show" if title.get("visible") and title.get("owner") == "chart" else "hide",
             "grid": {"x": contract["axes_gridlines"]["x_grid"], "y": contract["axes_gridlines"]["y_grid"]},
-            "legend": "hide" if contract["legend"]["mode"] == "hidden" else "show",
+            "legend": "hide" if contract["legend"]["mode"] in {"hidden", "dynamic_series"} else "show",
             **({"labels_position": contract["labels"].get("position", "outside")} if contract["labels"]["visible"] else {}),
             "sort": deepcopy(bindings.get("sort") or []),
         },

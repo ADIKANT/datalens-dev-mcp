@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.13.2
+
+- Count Wizard series on the measure axis. Keep legends for multiple measures, secondary axes, color and shape splits and gradients. Preserve explicit settings and warn only for a plain single series.
+- Use the horizontal measure axis for QL bar legends and for Wizard palette diagnostics. Document how to check actual and target series after filtering.
+
 ## 1.13.1
 
 - Show the active installation, API version, schema revision, method availability and public tool together in exact lookups. Reject a refresh for a different installation or version before contacting a provider.
