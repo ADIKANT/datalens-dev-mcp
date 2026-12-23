@@ -114,7 +114,7 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
     wizard = _mapping(draft.get("wizard"))
     roles = _mapping(wizard.get("roles"))
     if (wizard.get("visualization") == "flat_table" and roles.get("columns")
-            and registry is not None and registry.omit_redundant_table_totals):
+            and registry is not None and registry.enterprise_wizard_26_10):
         from datalens_dev_mcp.wizard.authoring import flat_table_totals
 
         fields = draft.get("dataset_fields") or _mapping(draft.get("bindings")).get("dataset_fields") or []

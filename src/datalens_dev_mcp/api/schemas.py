@@ -337,14 +337,14 @@ class OperationRegistry:
         return self._verified_enterprise_v3("validateDataset", _ENTERPRISE_DATASET_VALIDATION_V3)
 
     @property
-    def omit_redundant_table_totals(self) -> bool:
+    def enterprise_wizard_26_10(self) -> bool:
         return self._verified_enterprise_v3("createWizardChart", _ENTERPRISE_WIZARD_CREATE_V3)
 
     @property
     def defer_flat_table_totals(self) -> bool:
         """An offline recipe can precede discovery. Only binding may disable the default."""
         if self.metadata.get("installation_verified"):
-            return self.omit_redundant_table_totals
+            return self.enterprise_wizard_26_10
         operation = self._operations.get("createWizardChart", {})
         return operation.get("installation") == "enterprise" and operation.get("api_version") == "3"
 

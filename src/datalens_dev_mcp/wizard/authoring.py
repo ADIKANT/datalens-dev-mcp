@@ -116,7 +116,7 @@ def _style_builder(builder, spec, lookup):
                 builder.column_bars(field, **settings)
 
 
-def _configure_wizard(client, dataset, specification, profile, *, name, location):
+def _configure_wizard(client, dataset, specification, profile, *, name, location, registry=None):
     visualization = str(specification.get("visualization") or "")
     if visualization not in WIZARD_VARIANTS:
         raise ValueError(f"unsupported Wizard visualization: {visualization}")
@@ -142,9 +142,9 @@ def _configure_wizard(client, dataset, specification, profile, *, name, location
     roles = specification.get("roles", {})
     if not isinstance(roles, dict) or (not roles and visualization != "geolayer"):
         raise ValueError("wizard.roles must contain explicit field GUID assignments")
-    used_guids = [guid for guids in roles.values() if isinstance(guids, list) for guid in guids]
-    used_guids.extend(order["field_guid"] for order in specification.get("sort", []))
-    used_guids.extend(item["field_guid"] for item in specification.get("filters", []))
+    placed = [guid for guids in roles.values() if isinstance(guids, list) for guid in guids]
+    used_guids = [*placed, *(order["field_guid"] for order in specification.get("sort", [])),
+                  *(item["field_guid"] for item in specification.get("filters", []))]
     local = _local_fields(dataset, specification)
     schema = [*dataset.result_schema, *specification.get("local_fields", [])]
 
@@ -251,14 +251,17 @@ def _configure_wizard(client, dataset, specification, profile, *, name, location
             raise ValueError("labels_position must be inside, outside or auto")
         _setter(builder, "labels_position")(mode=specification["labels_position"])
     labels = profile["values"]["labels"]
+    # The SDK validates filter and sort references but cannot decorate those slots.
+    table_contract = visualization == "flat_table" and registry is not None and registry.enterprise_wizard_26_10
+    format_guids = set(placed if table_contract else used_guids)
     formats = specification.get("formats", {})
     if not isinstance(formats, Mapping) or set(formats) - {
         field.get("guid") for field in schema
-        if field.get("type") == "MEASURE" and field.get("guid") in used_guids
+        if field.get("type") == "MEASURE" and field.get("guid") in format_guids
     }:
         raise ValueError("wizard/formats: expected referenced measure GUIDs")
     for field in schema:
-        if str(field.get("type", "")).upper() != "MEASURE" or field.get("guid") not in used_guids:
+        if str(field.get("type", "")).upper() != "MEASURE" or field.get("guid") not in format_guids:
             continue
         formatting = {"show_rank_delimiter": True}
         if type(labels.get("precision")) is int:
@@ -379,7 +382,15 @@ def resolve_wizard_presentation(
                 raise ValueError("wizard/row_count: nonnegative integer required")
             settings["pagination"] = count > table.get("page_size", 100)
         if visualization == "flat_table":
-            if registry is not None and registry.omit_redundant_table_totals:
+            if registry is not None and registry.enterprise_wizard_26_10:
+                roles = specification["roles"]
+                columns = set(roles.get("columns", []))
+                formats = specification.get("formats", {})
+                if not isinstance(formats, Mapping) or set(formats) - columns - set(roles.get("colors", [])):
+                    raise ValueError("wizard/formats: use a measure GUID from roles.columns or roles.colors")
+                titles = specification.get("column_titles", {})
+                if not isinstance(titles, Mapping) or set(titles) - columns:
+                    raise ValueError("wizard/column_titles: use a GUID from roles.columns")
                 settings["totals"], _ = flat_table_totals(specification, dataset_fields, profile)
             else:
                 settings["totals"] = table.get("total_position") == "bottom"
@@ -515,7 +526,7 @@ def prepare_wizard_create(client: Any, dataset: Dataset, specification: Mapping[
         raise ValueError("native_feature_unavailable: local_fields require a verified v3 Wizard contract")
     if legacy and resolved["visualization"] == "treemap":
         projected = {k: v for k, v in resolved.items() if k != "legend"}
-    builder = _configure_wizard(client, dataset, projected, profile, name=name, location=location)
+    builder = _configure_wizard(client, dataset, projected, profile, name=name, location=location, registry=registry)
     payload = WizardChartConverter.from_domain_create(builder.to_spec()).to_payload()
     visual = payload["data"]["visualization"]
     fields = {field["guid"]: field for field in (*dataset.result_schema, *resolved.get("local_fields", []))}

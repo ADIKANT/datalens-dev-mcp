@@ -190,6 +190,60 @@ def test_dimension_used_only_as_filter_does_not_group_rows(enterprise_26_10):
     assert data["sources"]["filters"][0]["guid"] == "date-guid"
 
 
+def test_hidden_sort_and_filter_measures_do_not_become_formatted_columns(enterprise_26_10):
+    site = enterprise_26_10
+    obj = draft("flat_table", roles={"columns": ["revenue-guid"]},
+                local_fields=[{"guid": "rank", "title": "Rank value", "type": "MEASURE",
+                               "formula": "[Orders] + 1", "data_type": "integer"}],
+                sort=[{"field_guid": "rank", "direction": "desc"}],
+                filters=[{"field_guid": "orders-guid", "operation": "GT", "values": ["2"]}],
+                formats={"revenue-guid": {"precision": 2}})
+    original = deepcopy(obj)
+    assert not _advice(site, obj)
+    data = json.loads(prepare_wizard_wire(obj, {"workbook_id": "book"}, installation="enterprise",
+                                          registry=site.registry))["data"]
+    chart = data["visualization"]
+    identity = {"datasetId": obj["wizard"]["dataset_id"]}
+    assert chart["columns"]["items"] == [{**identity, "guid": "revenue-guid",
+                                         "formatting": {"precision": 2, "showRankDelimiter": True}}]
+    assert chart["sort"]["items"] == [{**identity, "guid": "rank", "direction": "DESC"}]
+    assert data["sources"]["filters"] == [{**identity, "guid": "orders-guid",
+                                           "filter": {"operation": {"code": "GT"}, "value": ["2"]}}]
+    assert chart["chartSettings"]["totals"] == "off"
+    assert obj == original and not site.calls
+    # The same filter can also supply a visible color. Only the color slot owns formatting.
+    obj["wizard"]["roles"]["colors"] = ["orders-guid"]
+    obj["wizard"]["formats"]["orders-guid"] = {"precision": 1}
+    colored = _visual(site, obj)
+    assert colored["colors"]["items"] == [{**identity, "guid": "orders-guid",
+                                          "formatting": {"precision": 1, "showRankDelimiter": True}}]
+    assert colored["chartSettings"]["totals"] == "off"
+    obj["wizard"]["filters"][0]["field_guid"] = "missing"
+    invalid = site.invoke("editor_validate", drafts=[obj])
+    assert not invalid["ok"] and "absent from Dataset readback" in invalid["items"][0]["errors"][0]["message"]
+    assert not site.calls
+
+
+@pytest.mark.parametrize("option,setting", [("formats", {"precision": 0}), ("column_titles", "Count")])
+def test_reject_hidden_measure_decorations_without_aborting_other_drafts(enterprise_26_10, option, setting):
+    site = enterprise_26_10
+    obj = draft("flat_table", roles={"columns": ["revenue-guid"]},
+                sort=[{"field_guid": "orders-guid", "direction": "desc"}])
+    obj["wizard"][option] = {"orders-guid": setting}
+    obj["client_ref"] = "bound"
+    unbound = deepcopy(obj)
+    unbound.pop("dataset_fields")
+    unbound["client_ref"] = "unbound"
+    for candidate in (obj, unbound):
+        result = site.invoke("editor_validate", drafts=[candidate, _table()])
+        assert not result["ok"]
+        failed, passed = result["items"]
+        assert failed["errors"][0]["code"] == "wizard_compilation_invalid"
+        assert "wizard/" + option in failed["errors"][0]["message"]
+        assert not passed["errors"]
+    assert not site.calls
+
+
 @pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
 def test_unverified_and_cloud_table_defaults_stay_unchanged(edition):
     settings = visual("flat_table", edition, roles={"columns": ["revenue-guid"]})["chartSettings"]
