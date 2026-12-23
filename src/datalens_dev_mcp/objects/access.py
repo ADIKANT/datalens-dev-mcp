@@ -19,7 +19,8 @@ def _mapped(rows, ids):
     incomplete = [
         identifier
         for identifier in ids
-        if not (rows.get(identifier, {}).get("permissions") or rows.get(identifier, {}).get("fullPermissions"))
+        if "error" in rows.get(identifier, {})
+        or not (rows.get(identifier, {}).get("permissions") or rows.get(identifier, {}).get("fullPermissions"))
     ]
     return {"ok": True, "items": rows, "unverified_ids": incomplete, "complete": not incomplete}
 

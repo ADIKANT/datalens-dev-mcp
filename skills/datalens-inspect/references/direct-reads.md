@@ -66,7 +66,17 @@ effect whose contents remain unverified, not a completed delivery. Its
 `continuation_requires_fresh_cas` requires a full current saved read and an
 explicit expected revision for the next independent change. Unknown effects and
 connection provisioning cannot use this route. `include_detail=true` exposes
-retained transition history; the default result keeps diagnostics compact.
+retained transition history. The default result keeps diagnostics compact.
+
+For a workbook Dataset create on Enterprise v3, a prior reconciliation may have
+reported `applied_history_unverified` solely because the unscoped read returned
+`ERR.DS_API.REFERENCED_ENTRY_ACCESS_DENIED`. Call `dl_operation_reconcile` again
+with the original ID in the same profile. It checks the retained `typed_v2`
+receipt, workbook, provider result revision and complete saved Dataset without
+writing. Only `reconciled_applied` with `write_verified=true` clears that item's
+hold. A mismatch, true denial, missing evidence or changed revision keeps it.
+Check `reconciliation_error` if present. Never retry the creation to unblock
+another operation.
 
 
 Provider failures expose bounded `provider_diagnostics`: available/unusable body,
@@ -89,6 +99,8 @@ Start with `dl_server_info` when active identity or version is unclear. Check `d
 Use `dl_chart_data(chart_id=...,branch="saved",params=...)` for a scoped Wizard, Editor or QL query when supported. Choose either saved, published or one observed `revision_id`. Treat a data read as source work. Check access, especially draft QL and historical selections. Retain each result's schema with its positional rows, repeated column names, types, nulls and ordering. Editor can emit `rawData` separately. A source response need not contain displayed calculations. Inspect the private artifact for oversized responses. The `max_rows` display bound does not modify the source query. Use the chart's real pagination parameters and verify every relevant page. Do not assert completeness after one sample.
 
 For an authorized timing check where values must stay out of the handoff, set `timing_only=true`. Check the method's availability and `features.getChartData` with `dl_capabilities(method="getChartData", include_features=true)` after refreshing the active schema. Some versions only accept `chartId` and `params`. An explicit unsupported branch or revision stops before dispatch with `compatibility.reason=unsupported_revision_selector`. Keep that evidence. Run a separate query without either selector only when measuring the provider default is acceptable. Its `revision_selection=provider_default` cannot establish a particular revision, even if a separate object read shows equal saved and published pointers. If the method is absent, record chart execution as unverified. This still runs the chart query. Log the chart identity, selected revision and status. Keep successful `elapsed_ms` samples separate from `failed_after_ms` on provider errors and client timeouts. A missing duration is unknown. Exclude failures from successful latency percentiles and report their count separately. Keep only safe diagnostics such as HTTP status, retry delay and available request IDs. The timer includes network time and any retries inside the client read. It cannot certify query execution time, numerical agreement or a visible render. If querying the source is forbidden, skip this call. See [portable delivery](../../datalens-maintenance/references/portable-handoff.md) for scoped transfer checks.
+
+For `getChartData` HTTP 422, distinguish `chart_data_unsupported` from `source_error`. The provider code `CHART_RAW_DATA_REQUIRED` means this Editor widget supplies no raw output to this API. A working selector may legitimately have no `Editor.setRawData`. The code `UNSUPPORTED_CHART_DATA_VISUALIZATION` includes pivot tables. Check rendering and interactions in the dashboard using the browser after the API checks. Verify values independently. Keep failed requests out of successful latency samples. Do not rewrite a widget, change access, or diagnose a broken source from either restriction.
 
 Read an existing state with `dl_entry_state_get(entry_id=...,state_hash=...)`, ensure it belongs to the dashboard and reproduce the affected tab, parameters and filters. A new hash requires a task to save state. Prefer local `dl_screenshot` for PNG or JPEG evidence. S3 is an additional upload with separate authorization. Keep any temporary links, images and returned records private. Follow the [acceptance checklist](../../datalens-dashboard/references/decision-quality.md) for interaction and responsive layout.
 

@@ -9,6 +9,14 @@ ERROR_DIAGNOSTIC_FIELDS = ("stage", "method", "http_status", "provider_code", "r
                            "response_received", "provider_diagnostics", "compatibility")
 
 
+REFERENCED_ENTRY_DENIED = "ERR.DS_API.REFERENCED_ENTRY_ACCESS_DENIED"
+
+CHART_QUERY_RESTRICTIONS = {
+    "CHART_RAW_DATA_REQUIRED": "This Editor chart does not provide the Editor.setRawData output required by getChartData.",
+    "UNSUPPORTED_CHART_DATA_VISUALIZATION": "getChartData cannot query this visualization, including a pivot table.",
+}
+
+
 def safe_diagnostic_id(value: Any) -> str | None:
     """Only short identifier-shaped provider metadata, never arbitrary response text."""
     return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", value) else None
@@ -210,6 +218,16 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
             "credential_refresh_failed": "The helper failed without confirmed login evidence. Check its safe exit status and local diagnostics, then call dl_auth_refresh.",
             "credential_invalid": "The helper returned no valid credential. Check the configured helper, then call dl_auth_refresh.",
         }[code]
+    elif (isinstance(error, DataLensApiError) and error.method == "getDataset"
+          and error.remote_code == REFERENCED_ENTRY_DENIED):
+        code = "permission_denied"
+        action = ("Verify the Dataset workbook, shared connection binding and effective access. "
+                  "Do not save a Dataset with an unresolved source denial.")
+    elif (isinstance(error, DataLensApiError) and error.method == "getChartData" and status == 422
+          and error.remote_code in CHART_QUERY_RESTRICTIONS):
+        code = "chart_data_unsupported"
+        action = (CHART_QUERY_RESTRICTIONS[error.remote_code] + " Check the widget in the dashboard in a browser. "
+                  "Verify values separately. The source status is unknown.")
     elif (isinstance(error, DataLensApiError) and error.method == "getChartData"
           and error.remote_code in {"chart_request_timeout", "read_budget_exhausted"}):
         code = error.remote_code
@@ -302,6 +320,8 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
         }.get(error.remote_code)
         if guidance:
             result["provider_guidance"] = guidance
+    if code == "chart_data_unsupported":
+        result.update(visual_verified=False, values_verified=False)
     if isinstance(error, CredentialRefreshError):
         result["diagnostic_id"] = error.diagnostic_id
         result["helper_exit_status"] = error.exit_status

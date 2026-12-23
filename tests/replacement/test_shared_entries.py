@@ -7,7 +7,10 @@ from test_access_bindings import rights, submit
 @pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
 @pytest.mark.parametrize("kind", ["workbook", "dataset"])
 def test_shared_link_tracks_delegation_without_replacing_other_consumers(installation, edition, kind):
-    site = installation(edition)
+    exercise_shared_link(installation(edition), kind)
+
+
+def exercise_shared_link(site, kind):
     permissions = rights(
         site,
         entries={
@@ -19,7 +22,7 @@ def test_shared_link_tracks_delegation_without_replacing_other_consumers(install
             },
             "target": {"update": True, "limitedView": False},
         },
-        workbooks={"target": {"update": True, "limitedView": False}},
+        workbooks={"target": {"update": True, "limitedView": False, "view": True}},
     )
     existing = [
         {

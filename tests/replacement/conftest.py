@@ -166,6 +166,26 @@ def installation(tmp_path, monkeypatch, request):
         site.runtime.close()
 
 
+@pytest.fixture
+def enterprise_26_10(pytestconfig, installation, tmp_path):
+    from enterprise_contracts import installed_doc
+    from test_enterprise_26_10 import _active_site
+
+    return _active_site(installation, tmp_path, installed_doc(pytestconfig))
+
+
+@pytest.fixture
+def wire(monkeypatch, pytestconfig, enterprise_26_10):
+    from enterprise_contracts import prepare_service_account
+
+    site = enterprise_26_10
+    config = prepare_service_account(monkeypatch, pytestconfig, site)
+    site.runtime.close()
+    site.config = config
+    site.runtime = DataLensRuntime(config)
+    return site
+
+
 # Collected only from closed MCP calls that both succeeded and traversed a valid
 # request/response pair through their designated public owner.
 _observed = set()
@@ -189,6 +209,11 @@ def pytest_sessionstart(session):
 
 
 def pytest_addoption(parser):
+    parser.addoption(
+        "--enterprise-26-10-openapi",
+        metavar="FILE",
+        help="Run Enterprise v3 contract tests against a local 26.10 Swagger export. Never connects to that server.",
+    )
     parser.addoption(
         "--verify-domain-coverage",
         action="store_true",

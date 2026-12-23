@@ -2,16 +2,12 @@
 from copy import deepcopy
 
 import pytest
-from test_enterprise_26_10 import _active_site
-from test_enterprise_swagger import enterprise_spec
 from test_public_provider_writes import _stub
 
 from datalens_dev_mcp.operation_store import OperationStore
 
 
-def _save_indicator(installation, monkeypatch, tmp_path):
-    doc = enterprise_spec("getDataset", "createWizardChart", "getWizardChart")
-    site = _active_site(installation, tmp_path, doc)
+def _save_indicator(site, monkeypatch):
     state = _stub(site, "WizardChart", True, monkeypatch)
     entry = state["entry"]
     entry.update(type="metric_wizard_node", publishedId="next")
@@ -30,8 +26,8 @@ def _save_indicator(installation, monkeypatch, tmp_path):
     return site, result, entry
 
 
-def test_indicator_create_omits_unadvertised_sdk_default(installation, monkeypatch, tmp_path):
-    site, result, entry = _save_indicator(installation, monkeypatch, tmp_path)
+def test_indicator_create_omits_unadvertised_sdk_default(enterprise_26_10, monkeypatch):
+    site, result, entry = _save_indicator(enterprise_26_10, monkeypatch)
     assert result["ok"] and result["results"][0]["write_verified"], result
     wire = dict(site.calls)["createWizardChart"]["data"]["visualization"]
     assert "metricComparison" not in wire
@@ -43,8 +39,8 @@ def test_indicator_create_omits_unadvertised_sdk_default(installation, monkeypat
 @pytest.mark.parametrize("case", [
     "empty", "measure", "settings", "null", "changed", "extra_settings", "missing_format", "wrong_revision",
 ])
-def test_old_indicator_receipt_reconciles_only_missing_exact_default(installation, monkeypatch, tmp_path, case):
-    site, _, entry = _save_indicator(installation, monkeypatch, tmp_path)
+def test_old_indicator_receipt_reconciles_only_missing_exact_default(enterprise_26_10, monkeypatch, case):
+    site, _, entry = _save_indicator(enterprise_26_10, monkeypatch)
     store = OperationStore()
     record = store.get("indicator")
     row = record["results"][0]

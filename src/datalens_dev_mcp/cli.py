@@ -51,7 +51,18 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--enterprise-url", help="Check Enterprise API v3 without loading a connection profile.")
     check.add_argument("--openapi-file", help="Read a local export with --enterprise-url. No network requests.")
     check.add_argument("methods", nargs="*", default=["getWorkbooksList"], help="Reviewed methods to check.")
+    live = subcommands.add_parser("check-enterprise", allow_abbrev=False,
+                                  help="Check the configured Enterprise v3 service account without modifying objects.")
+    live.add_argument("--targets", help="Local JSON with one workbook and an explicit list of objects to read.")
+    live.add_argument("--validate-datasets", action="store_true",
+                      help="Run provider validation for listed saved datasets. Sources may be contacted.")
+    live.add_argument("--time-provider-default", action="store_true",
+                      help="Query listed charts at the provider default revision and discard all values.")
     args = parser.parse_args(argv)
+    if args.command == "check-enterprise":
+        from datalens_dev_mcp.enterprise_check import check_enterprise
+
+        return check_enterprise(args.targets, args.validate_datasets, args.time_provider_default)
     if args.command == "check-compatibility":
         return _check_compatibility(args.methods, enterprise_url=args.enterprise_url, openapi_file=args.openapi_file)
     if args.command in (None, "stdio"):

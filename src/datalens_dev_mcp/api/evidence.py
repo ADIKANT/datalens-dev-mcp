@@ -78,6 +78,8 @@ def chart_timing_failure(exc: Exception) -> dict:
               "http_status", "retry_after_sec", "request_id", "trace_id")
     if isinstance(exc, UnsupportedChartSelector):
         fields += ("method", "compatibility")
+    if failure["code"] == "chart_data_unsupported":
+        fields += ("method", "provider_code", "visual_verified", "values_verified")
     return {key: failure[key] for key in fields if key in failure}
 
 

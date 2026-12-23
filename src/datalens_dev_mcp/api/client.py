@@ -14,6 +14,7 @@ from datalens_dev_mcp.api.budget import check_dispatch, current_budget
 from datalens_dev_mcp.api.discovery import InstallationCapabilities
 from datalens_dev_mcp.api.enterprise import EnterpriseCredential
 from datalens_dev_mcp.api.errors import (
+    CHART_QUERY_RESTRICTIONS,
     DataLensApiError,
     InputContractError,
     UncertainWriteError,
@@ -60,9 +61,8 @@ def _data_failure(value: Any, method: str, status: int, diagnostics: dict) -> Da
     if method not in {"getChartData", "getDatasetData"} or not isinstance(value, dict) or "results" in value:
         return None
     details = value.get("details")
-    sources = details.get("sources", []) if isinstance(details, dict) else []
-    if not isinstance(sources, list):
-        sources = []
+    reported = details.get("sources", []) if isinstance(details, dict) else []
+    sources = reported if isinstance(reported, list) else []
 
     def public_code(code: Any) -> str | None:
         if isinstance(code, str) and re.fullmatch(r"[A-Z][A-Z0-9_.-]{1,95}", code):
@@ -70,6 +70,10 @@ def _data_failure(value: Any, method: str, status: int, diagnostics: dict) -> Da
         return None
 
     code = public_code(value.get("code"))
+    if method == "getChartData" and status == 422 and code in CHART_QUERY_RESTRICTIONS and reported == []:
+        return DataLensApiError(CHART_QUERY_RESTRICTIONS[code], method=method, http_status=status,
+                                response_received=True, dispatch_state="dispatched", remote_code=code,
+                                stage="provider_response", **diagnostics)
     if not (code or sources):
         return None
     limited = any(part in (code or "") for part in ("LIMIT", "TOO_LARGE", "TOO_MANY", "EXCEEDED"))
