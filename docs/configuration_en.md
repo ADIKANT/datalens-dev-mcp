@@ -19,7 +19,7 @@ DATALENS_ENABLE_TOKEN_REFRESH_ON_401=true
 
 ### Enterprise
 
-This example assumes the installation permits service account exchange. If it disables exchange for MCP, replace the `DATALENS_SERVICE_ACCOUNT_KEY_FILE` setting with `DATALENS_TOKEN` and an existing authorized API access token. You can [check the schema without credentials](access_en.md#check-the-schema-without-a-key).
+This example uses a configured service account. If you already have an authorized Public API access token, replace the `DATALENS_SERVICE_ACCOUNT_KEY_FILE` setting with `DATALENS_TOKEN` in the protected profile. You can [check the schema without credentials](access_en.md#check-the-schema-without-a-key).
 
 ```dotenv
 DATALENS_INSTALLATION=enterprise

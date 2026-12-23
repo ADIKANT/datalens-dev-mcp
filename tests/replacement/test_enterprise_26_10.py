@@ -429,19 +429,105 @@ def test_enterprise_chart_timing_uses_supported_selection_only(installation, tmp
     assert len(site.calls) == 2 and "private-" not in str(failed)
 
 
-def test_disabled_exchange_cannot_be_dispatched_by_refresh_or_probe(monkeypatch, tmp_path):
+def test_credential_exchange_stays_out_of_mcp_dispatch(monkeypatch):
+    import jwt
+
+    from datalens_dev_mcp import server
+    from datalens_dev_mcp.api import catalog
     from datalens_dev_mcp.api.runtime import DataLensRuntime
 
+    doc = _security_doc()
+    calls, tokens = [], []
+    monkeypatch.setattr(DataLensConfig, "service_credentials", lambda _: {
+        "service_account_id": "synthetic", "id": "test", "private_key": "unused",
+    })
+    monkeypatch.setattr(jwt, "encode", lambda *args, **kwargs: "test-assertion")
+    runtime = DataLensRuntime(config(DATALENS_SERVICE_ACCOUNT_KEY_FILE="unused"))
+    monkeypatch.setattr(server, "get_runtime", lambda: runtime)
+    monkeypatch.setattr(catalog, "current_capabilities", lambda: runtime.capabilities)
+
+    def respond(transport, request):
+        assert "authorization" not in request.headers
+        calls.append(request.url.path.rsplit("/", 1)[-1] or "swagger")
+        if request.method == "GET":
+            assert request.url.path == "/analytics/api/docs/swagger/3/json/"
+            return httpx.Response(200, json=doc)
+        assert request.method == "POST" and request.url.path == "/analytics/rpc/" + EXCHANGE
+        assert request.headers["x-dl-api-version"] == "3" and json.loads(request.content) == {"saToken": "test-assertion"}
+        tokens.append("synthetic-" + str(len(tokens) + 1))
+        return httpx.Response(200, json={"accessToken": tokens[-1]})
+
+    def probe(method, body, headers, **kwargs):
+        assert headers["authorization"] == "Bearer " + tokens[-1]
+        assert body == {"pageSize": 1} and "x-dl-org-id" not in headers
+        calls.append(method)
+        return {"workbooks": []}
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", respond)
+    monkeypatch.setattr(runtime.api.transport, "call", probe)
+    try:
+        check = server.dl_auth_check()
+        assert check["status"] == "healthy", check
+        assert runtime.sdk._credential.get_headers() == {"Authorization": "Bearer synthetic-1"}
+        assert server.dl_auth_check()["ok"]
+        renewed = server.dl_auth_refresh(allow_browser=False)
+        assert renewed["ok"] and renewed["token_exposed"] is False
+        assert not any(s in repr([check, renewed]) for s in ("synthetic-", "test-assertion", "unused"))
+        method = server.dl_method_schema(EXCHANGE)["operation"]
+        assert method["execution_blocked"] and method["credential_provider_only"] and method["tool"] is None
+        assert method["installation_available"] is False
+        assert not server.dl_capabilities(method=EXCHANGE, available=True)["operations"]
+        rejected = server.call_tool("dl_auth_refresh", {"saToken": "agent-input"})
+        assert rejected["isError"] and rejected["structuredContent"]["status"] == "input_error"
+        row, = server.dl_capabilities(method=EXCHANGE)["operations"]
+        assert row["availability"] == "provider_mcp_disabled" and row["tool"] is None
+        assert row["credential_provider_only"] and row["permission_verified"] is None
+        for direct in (runtime.api.read, runtime.api.write):
+            with pytest.raises(DataLensApiError) as exc:
+                direct(EXCHANGE, {"saToken": "agent-input"})
+            assert exc.value.remote_code == "provider_mcp_disabled" and exc.value.dispatch_state == "not_dispatched"
+        assert calls == ["swagger", EXCHANGE, "getWorkbooksList", "getWorkbooksList", EXCHANGE, "getWorkbooksList"]
+        doc["paths"]["/rpc/getWorkbooksList"]["post"]["security"] = []
+        runtime.capabilities.refresh(force=True)
+        with pytest.raises(DataLensApiError) as exc:
+            runtime.refresh_and_probe()
+        assert exc.value.remote_code == "schema_mismatch"
+        assert calls[-1] == "swagger" and len(tokens) == 2
+    finally:
+        runtime.close()
+
+
+@pytest.mark.parametrize("drift", ["account", "alias", "header", "security", "scope", "response", "malformed"])
+def test_invalid_exchange_never_reaches_the_credential_provider(monkeypatch, tmp_path, drift):
+    from datalens_dev_mcp.api.runtime import DataLensRuntime
+
+    doc = _security_doc()
+    op = doc["paths"]["/rpc/" + EXCHANGE]["post"]
+    if drift == "account":
+        doc["components"]["schemas"]["Arguments"]["required"].append("other")
+    elif drift == "alias":
+        op["operationId"] = "unrelated"
+    elif drift == "header":
+        op["parameters"][0]["schema"]["const"] = "4"
+    elif drift == "security":
+        op["security"] = [{"Access token": []}, {}]
+    elif drift == "scope":
+        op["x-mcp-scope"] = "read"
+    elif drift == "response":
+        doc["components"]["schemas"]["Result"]["properties"]["accessToken"]["type"] = "integer"
+    else:
+        doc["paths"]["/rpc/" + EXCHANGE] = {}
     monkeypatch.setattr(DataLensConfig, "service_credentials", lambda _: {"service_account_id": "synthetic"})
-    cfg = config(DATALENS_SERVICE_ACCOUNT_KEY_FILE="unused", DATALENS_OPENAPI_FILE=_export(tmp_path, _security_doc()))
+    cfg = config(DATALENS_SERVICE_ACCOUNT_KEY_FILE="unused", DATALENS_OPENAPI_FILE=_export(tmp_path, doc))
     runtime = DataLensRuntime(cfg)
     monkeypatch.setattr(runtime.credential, "_exchange", lambda *args: pytest.fail("unexpected exchange"))
     try:
         for call in (runtime.refresh_and_probe, runtime.probe_auth, runtime.credential.get_headers):
             with pytest.raises(DataLensApiError) as exc:
                 call()
-            assert exc.value.remote_code == "provider_mcp_disabled"
+            assert exc.value.remote_code == "schema_mismatch"
             assert exc.value.dispatch_state == "not_dispatched"
+        assert runtime.capabilities.state("getWorkbooksList") == "available"
     finally:
         runtime.close()
 

@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from datalens_dev_mcp.api.contracts import body_mismatch, compare, dependencies, digest, normalize
+from datalens_dev_mcp.api.contracts import HTTP_METHODS, body_mismatch, compare, dependencies, digest, normalize
 from datalens_dev_mcp.api.enterprise_v3 import enterprise_variants
 from datalens_dev_mcp.api.errors import DataLensApiError
 from datalens_dev_mcp.api.schemas import OperationRegistry, resolve
@@ -19,6 +19,7 @@ from datalens_dev_mcp.api.v3_variants import comparison_schemas
 from datalens_dev_mcp.config import DataLensConfig
 
 MAX_SPEC_SIZE = 16 * 1024 * 1024
+_EXCHANGE = "exchangeServiceAccountToken"
 
 # Reviewed adapter shapes only. They are not in the Enterprise SDK inventory,
 # and an absent, inaccessible or mismatched Swagger never enables them.
@@ -86,12 +87,19 @@ def _envelope_mismatch(prior: dict, found: dict, spec: dict, schemas: dict, *, e
     disabled = operation.get("x-mcp-disabled") is True and "x-mcp-scope" not in operation
     # The credential exchange is owned by EnterpriseCredential only. Some
     # documents label the bootstrap operation with the privileged Bearer policy.
-    exchange = (reviewed and prior["method"] == "exchangeServiceAccountToken"
-                and prior.get("backend") == "enterprise_credentials" and prior["security"] == []
-                and found["security"] == [{"Access token": []}]
-                and (found["authorization_scope"] == "privileged" or disabled)
-                and all(resolve(found[part], schemas) == prior[part] and len(found[part]) == 1
-                        for part in ("request_schema", "response_schema")))
+    credential = reviewed and prior["method"] == _EXCHANGE and prior.get("backend") == "enterprise_credentials"
+    if credential:
+        if type(operation.get("x-mcp-disabled", False)) is not bool:
+            return "mcp_policy_changed", "/x-mcp-disabled"
+        for part in ("parameters", "request_formats", "response_formats", "request_required"):
+            if digest(found[part]) != digest(prior[part]):
+                return "exact_contract_required", "/" + part
+        for part in ("request_schema", "response_schema"):
+            model = found[part]
+            if ("$ref" in model and len(model) != 1) or digest(resolve(model, schemas)) != digest(prior[part]):
+                return "exact_contract_required", "/" + part
+    exchange = (credential and prior["security"] == [] and found["security"] == [{"Access token": []}]
+                and (found["authorization_scope"] == "privileged" or disabled))
     bearer = ((reviewed or tenant) and (exchange or prior["security"] in (
                   [{"IAM token": []}, {"Organization ID": []}], [{"Access token": []}]))
               and _enterprise_bearer(found["security"], spec.get("components", {}).get("securitySchemes", {})))
@@ -291,6 +299,13 @@ class InstallationCapabilities:
             self.status = "unsupported_version"
             self.warnings.add("api_version_mismatch")
             return
+        # A malformed or renamed bootstrap route is different from a legacy
+        # installation that documents its credential exchange outside Swagger.
+        if cfg.installation == "enterprise" and cfg.api_version == "3" and "/rpc/" + _EXCHANGE in spec["paths"]:
+            route = spec["paths"]["/rpc/" + _EXCHANGE]
+            if (not isinstance(route, dict) or HTTP_METHODS.intersection(route) != {"post"}
+                    or _EXCHANGE not in active["operations"]):
+                rejected.add(_EXCHANGE)
         base = self.packaged.catalog()
         delta = compare(base, active)
         self.source = "export" if cfg.openapi_file else "installation"
@@ -344,8 +359,8 @@ class InstallationCapabilities:
                 self.incompatible.add(name)
                 self.diagnostics[name] = _diagnostic(*issue)
                 continue
-            if name == "exchangeServiceAccountToken" and found["provider_mcp_disabled"]:
-                # A recognized provider prohibition is neither contract drift nor an executable method.
+            if name == _EXCHANGE and found["provider_mcp_disabled"]:
+                # Only the credential provider uses this reviewed wire. Never register it for dispatch.
                 self.disabled.add(name)
                 continue
             if extension:
@@ -356,7 +371,7 @@ class InstallationCapabilities:
                     and found["security_scheme_digest"] != prior.get("security_scheme_digest"))):
                 notes.append("enterprise_bearer" if len(found["security"]) == 1 else "security_order")
             if found["authorization_scope"] != prior["authorization_scope"]:
-                if name == "exchangeServiceAccountToken" and found["authorization_scope"] == "privileged":
+                if name == _EXCHANGE and found["authorization_scope"] == "privileged":
                     prior = {**prior, "authorization_scope": "privileged"}
                 else:
                     notes.append("catalog_scope_retained")
@@ -406,6 +421,8 @@ class InstallationCapabilities:
         return None
 
     def comparison(self, method: str) -> dict:
+        if method == _EXCHANGE and self.state(method) == "provider_mcp_disabled":
+            return {"compatibility": self.diagnostic(method), "credential_provider_only": True}
         if issue := self.diagnostic(method):
             return {"compatibility": issue}
         if self.state(method) == "available":
@@ -413,6 +430,17 @@ class InstallationCapabilities:
             if notes:
                 return {"compatibility_notes": list(notes)}
         return {}
+
+    def check_credential_exchange(self) -> None:
+        """Check the fixed Enterprise authentication route without returning an executable operation."""
+        with self._lock:
+            self.refresh()
+            if (self.status == "verified" and self.config.installation == "enterprise" and self.config.api_version == "3"
+                    and self.state(_EXCHANGE) in {"provider_mcp_disabled", "not_available_in_installation"}):
+                # The official Enterprise provider authenticates outside the command catalog.
+                # Older installations can also document this bootstrap route separately.
+                return
+            self.require(_EXCHANGE)
 
     def require(self, method: str) -> dict:
         if self.automatic or self.config.openapi_file:

@@ -968,7 +968,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_auth_refresh",
-        "description": "Refresh IAM once using the existing yc account/profile. By default yc may open the system external browser for its configured SSO sign-in (up to 120 seconds); cached sign-in can finish automatically. Update API/SDK credentials and verify API access without returning tokens or login URLs. Set allow_browser=false only when browser sign-in is disallowed (15-second noninteractive attempt).",
+        "description": "Renew the configured Enterprise service account or Cloud IAM credentials and verify API access without returning tokens or login URLs. Enterprise static tokens need manual replacement. Only Cloud uses yc. It may open the system browser for SSO (up to 120 seconds). Set allow_browser=false for a 15-second noninteractive attempt.",
         "inputSchema": {
             "type": "object",
             "properties": {"allow_browser": {"type": "boolean", "default": True}},

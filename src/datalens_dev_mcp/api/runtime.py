@@ -75,6 +75,9 @@ class DataLensRuntime:
 
     def refresh_and_probe(self, *, allow_browser: bool = True) -> dict[str, Any]:
         self._refresh_failure = None
+        if self.credential and self.api.capabilities:
+            # A refresh includes a read probe. Check its contract before requesting a new token.
+            self.api.capabilities.require("getWorkbooksList")
         self._refresh_credentials(allow_browser=allow_browser)
         try:
             return self.api.read("getWorkbooksList", {"pageSize": 1}, allow_auth_refresh=False)

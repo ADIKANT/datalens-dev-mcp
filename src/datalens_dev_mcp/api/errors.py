@@ -158,8 +158,8 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
     if not_dispatched and isinstance(error, DataLensApiError) and error.stage in {"compatibility", "enterprise_auth"}:
         code = error.remote_code or "unverified"
         if code == "provider_mcp_disabled":
-            action = ("The installation disables this method for MCP. Use an existing authorized API access token "
-                      "through the protected Enterprise profile. No token exchange was sent.")
+            action = ("Token exchange is reserved for the configured Enterprise credential provider. "
+                      "Use dl_auth_check to test the profile. Direct invocation is disabled.")
         elif error.compatibility:
             action = ("Refresh dl_capabilities for this method and check the reported Swagger path. "
                       "The call stopped before dispatch. No permissions were tested by this call.")

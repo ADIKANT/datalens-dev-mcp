@@ -35,7 +35,7 @@ def describe(method: str, *, installation: str | None, detail: bool, section: st
     if active and version == caps.config.api_version and (issue := caps.diagnostic(method)):
         op["execution_blocked"] = True
         if op["availability"] == "provider_mcp_disabled":
-            op["provider_mcp_disabled"] = True
+            op.update(provider_mcp_disabled=True, installation_available=False, tool=None, **caps.comparison(method))
         op["compatibility"] = issue
     return {"ok": True, "operation": op, "schema_kind": op["contract_kind"], "full_payload_schema": detail}
 
@@ -80,6 +80,8 @@ def dl_capabilities(installation: str | None = None, api_version: str | None = N
                                          "experimental", "deprecated", "changed")})
         if selected:
             rows[-1].update(caps.comparison(name))
+            if rows[-1].get("credential_provider_only"):
+                rows[-1]["tool"] = None
     end = offset + page_size
     details = {}
     if connector_type:

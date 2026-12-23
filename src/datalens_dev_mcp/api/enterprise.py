@@ -53,13 +53,8 @@ class EnterpriseCredential:
             if (self._token and now < self._expiry - 60 and self._key_digest == signature
                     and (not refresh or previous != self._token)):
                 return self._token
-            # Older releases document bootstrap separately. If the installation
-            # declares the operation, its contract also governs refresh and SDK auth.
             if self.capabilities and self.config.api_version == "3":
-                self.capabilities.refresh()
-                method = "exchangeServiceAccountToken"
-                if self.capabilities.state(method) != "not_available_in_installation":
-                    self.capabilities.require(method)
+                self.capabilities.check_credential_exchange()
             try:
                 token = self._exchange(key, now)
                 if not isinstance(token, str) or not token or any(c.isspace() for c in token):

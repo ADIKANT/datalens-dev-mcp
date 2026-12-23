@@ -19,7 +19,7 @@ DATALENS_ENABLE_TOKEN_REFRESH_ON_401=true
 
 ### Enterprise
 
-Пример для установки, разрешающей обмен токена сервисного аккаунта. Если установка запрещает обмен через MCP, замените строку `DATALENS_SERVICE_ACCOUNT_KEY_FILE` на `DATALENS_TOKEN` с уже выданным токеном Public API. [Проверить контракт можно без учетных данных](access.md#как-проверить-схему-без-ключа).
+В примере используется настроенный сервисный аккаунт. Если у вас уже есть разрешенный токен Public API, вместо строки `DATALENS_SERVICE_ACCOUNT_KEY_FILE` укажите `DATALENS_TOKEN` в защищенном профиле. [Проверить контракт можно без учетных данных](access.md#как-проверить-схему-без-ключа).
 
 ```dotenv
 DATALENS_INSTALLATION=enterprise

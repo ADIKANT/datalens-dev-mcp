@@ -17,7 +17,7 @@ SDK support for Measure Names on regular areas is exercised through the converte
 | Area | Current contract and verification |
 |---|---|
 | Transport | One credential provider, bounded reads, proxy prefix and corporate CA, no automatic write retry. Root arrays require an array response schema |
-| Enterprise | Static API token or service account, no YC. Where supported, the SDK or the typed adapter exchanges a signed JWT under the selected endpoint and TLS policy. An explicit MCP prohibition blocks exchange and renewal |
+| Enterprise | Static API token or service account, no YC. Where supported, the SDK or the typed adapter exchanges a signed JWT under the selected endpoint and TLS policy. With `x-mcp-disabled`, the reviewed exchange stays private to the credential provider. A mismatched exchange contract blocks sign-in and renewal |
 | Local validation | Edition-specific SDK clients without network, tests for 29 Cloud and 13 Enterprise connection types and 42 and 24 dataset sources respectively |
 | Dashboard | Native selector width, switch, grouped chart tabs, hints, chart actions, global items and addresses checked on the converted entry |
 | Wizard | SDK builder plus schema-validated native additions. Keep unknown fields in narrow edits. Legacy line settings remain readable |
