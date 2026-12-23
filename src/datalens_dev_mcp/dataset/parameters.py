@@ -115,12 +115,31 @@ def bind_parameter_actions(actions: list, parameters: list[dict]) -> None:
         raise InputContractError("Dataset parameter omitted during compilation")
 
 
+def _native_default(field: dict) -> str:
+    value = field["default_value"]["value"]
+    return str(value).lower() if type(value) is bool else str(value)
+
+
+def parameters_in_result_schema(payload: dict) -> dict:
+    """Enterprise 26.10 rejects tagged defaults in AddField. Keep the original actions as evidence."""
+    request = deepcopy(payload)
+    data = request["data"]
+    updates = []
+    for op in data["updates"]:
+        if op["action"] == "add_field" and op["field"].get("calc_mode") == "parameter":
+            field = op["field"]
+            field["default_value"] = _native_default(field)
+            data["dataset"]["result_schema"].append(field)
+        else:
+            updates.append(op)
+    data["updates"] = updates
+    return request
+
+
 def check_parameter_result(expected: dict, actual: dict) -> None:
     """The provider returns a string default in a result_schema parameter."""
-    value = expected["default_value"]["value"]
-    observed = actual.get("default_value")
-    default = str(value).lower() if type(value) is bool else str(value)
-    if observed != default or actual.get("data_type", expected["cast"]) != expected["cast"]:
+    if (actual.get("default_value") != _native_default(expected)
+            or actual.get("data_type", expected["cast"]) != expected["cast"]):
         raise InputContractError("validateDataset changed a parameter type or default")
     if expected.get("template_enabled", False) is not actual.get("template_enabled", False):
         raise InputContractError("validateDataset changed a parameter's source permission")

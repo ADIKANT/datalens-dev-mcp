@@ -1,4 +1,5 @@
 """An observed Enterprise ClickHouse reply must not change any writable contract."""
+import json
 from copy import deepcopy
 from io import BytesIO
 from urllib.error import HTTPError
@@ -11,6 +12,7 @@ from test_enterprise_permissions import shared_workbook_plan
 from test_period_parameters import dated_dataset, dated_validation
 from test_public_provider_objects import _connection
 from test_public_provider_writes import _stub
+from test_typed_dashboard_graph import _dataset_validation
 
 from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError
 from datalens_dev_mcp.api.schemas import OperationRegistry, example
@@ -24,6 +26,114 @@ def untagged_clickhouse():
             "username": "reader", "password": "*****", "secure": "on", "raw_sql_level": "template",
             "collection_id": "catalog", "workbook_id": None,
             "options": {"allow_dataset_usage": True, "allow_dashsql_usage": False}}
+
+
+def _validate_typed(body):
+    # The installation rejects tagged add_field defaults even when they satisfy OpenAPI.
+    errors = {}
+    for index, op in enumerate(body["data"]["updates"]):
+        field = op.get("field", {})
+        if op["action"] == "add_field" and field.get("calc_mode") == "parameter":
+            errors[str(index)] = {"field": {"default_value": {"value": [f"Not a valid {field['cast']}."]}}}
+    if errors:
+        raise HTTPError("https://example.invalid", 400, "bad request", {},
+                        BytesIO(json.dumps({"data": {"updates": errors}}).encode()))
+    state = _dataset_validation(body)["dataset"]
+    for field in state["result_schema"]:
+        if field["calc_mode"] == "parameter":
+            field.update(data_type=field["cast"], valid=True, type="DIMENSION")
+    state["template_enabled"] = next(a["setting"]["value"] for a in body["data"]["updates"]
+                                     if a["action"] == "update_setting" and a["setting"]["name"] == "template_enabled")
+    choices = [{"conn_type": tag} for tag in ("mysql", "postgres", "clickhouse", "oracle", "file")]
+    return {"dataset": state, "workbook_id": body["workbookId"],
+            "options": {"source_listing": {"db_name_label": None},
+                        "connections": {"items": [{"replacement_types": choices}]}}}
+
+
+def test_enterprise_validates_the_complete_projection_before_creating(wire, monkeypatch):
+    site = wire
+    assert site.invoke("auth_check")["ok"]
+    _stub(site, "Dataset", True, monkeypatch)
+    site.routes["getConnection"] = {**untagged_clickhouse(), "id": "connection"}
+    site.routes["validateDataset"] = _validate_typed
+    draft = dated_dataset()
+    spec = draft["dataset"]
+    spec["parameters"][:0] = [
+        {"name": key, "guid": key, "type": "string", "default": choice}
+        for key, choice in (("units", "items"), ("locale", "ru"), ("grouping", "none"))
+    ]
+    spec["fields"].extend({"guid": f"f{i}", "title": f"Field {i}", "kind": "measure", "formula": f"SUM([amount]) + {i}"}
+                          for i in range(22))
+    original = deepcopy(draft)
+    site.calls.clear()
+    result = site.invoke("object_create", drafts=[draft], destination={"workbook_id": "book"}, operation_id="fields")
+    assert result["ok"] and result["results"][0]["write_verified"], result
+    assert [m for m, _ in site.calls] == ["getConnection", "validateDataset", "createDataset", "getDataset"]
+    assert draft == original
+    calls = dict(site.calls)
+    request = calls["validateDataset"]
+    assert request["datasetId"] == "" and request["workbookId"] == "book"
+    data = request["data"]
+    assert len(data["updates"]) == 29
+    assert [a["field"]["guid"] for a in data["updates"] if a["action"] == "add_field"] == [
+        f["guid"] for f in spec["fields"]]
+    params = data["dataset"]["result_schema"]
+    assert [(p["guid"], p["cast"], p["default_value"]) for p in params] == [
+        (p["guid"], p["type"], p["default"]) for p in spec["parameters"]]
+    assert [p["guid"] for p in params if p.get("template_enabled")] == ["report_date", "period"]
+    assert params[-1]["value_constraint"] == spec["parameters"][-1]["value_constraint"]
+    row = calls["createDataset"]
+    assert row["workbook_id"] == "book" and "options" not in row["dataset"]
+    assert row["dataset"]["sources"][0]["parameters"]["subsql"] == spec["source"]["parameters"]["subsql"]
+    assert row["dataset"]["template_enabled"] is True
+    assert {f["guid"] for f in row["dataset"]["result_schema"]} == {
+        f["guid"] for f in spec["fields"] + spec["parameters"]}
+    assert len(row["dataset"]["result_schema"]) == 30
+    with pytest.raises(DataLensApiError):
+        site.registry.validate("validateDataset", _validate_typed(request), response=True)
+
+
+@pytest.mark.parametrize("change,code", [
+    ("workbook", "identity_mismatch"), ("metadata", "invalid_response"), ("extra", "input_error"),
+    ("missing", "input_error"), ("sql", "input_error"), ("default", "input_error"),
+])
+def test_validation_metadata_cannot_hide_other_drift(enterprise_26_10, monkeypatch, change, code):
+    site = enterprise_26_10
+    _stub(site, "Dataset", True, monkeypatch)
+
+    def drift(body):
+        reply = _validate_typed(body)
+        fields = reply["dataset"]["result_schema"]
+        if change == "workbook":
+            reply["workbook_id"] = "other"
+        if change == "metadata":
+            reply["options"]["source_listing"]["db_name_label"] = 1
+        if change == "extra":
+            fields.append(dict(fields[-1], guid="extra"))
+        if change == "missing":
+            fields.pop()
+        if change == "sql":
+            reply["dataset"]["sources"][0]["parameters"]["subsql"] = "private-changed"
+        if change == "default":
+            fields[0]["default_value"] = "2024-03-01"
+        return reply
+
+    site.routes["validateDataset"] = drift
+    result = site.invoke("object_create", drafts=[dated_dataset()], destination={"workbook_id": "book"},
+                         operation_id="mismatch")
+    item, = result["results"]
+    assert not result["ok"] and "private-" not in str(result) and item["code"] == code
+    assert item["effect_outcome"] == "not_applied" and item["dispatch_state"] == "not_dispatched"
+    assert [m for m, _ in site.calls] == ["getConnection", "validateDataset"]
+
+
+def test_only_verified_matching_validation_moves_parameters(enterprise_26_10):
+    active = enterprise_26_10.registry
+    assert active.validates_parameters_in_result_schema
+    unverified = OperationRegistry([active.get("validateDataset")], schemas=active.schemas)
+    for registry in (unverified, _capabilities(_data_doc()).registry, OperationRegistry.load("enterprise"),
+                     OperationRegistry.load("enterprise", "2"), OperationRegistry.load("yacloud")):
+        assert not registry.validates_parameters_in_result_schema
 
 
 def test_shared_clickhouse_typed_source_survives_validation_and_creation(wire, monkeypatch):

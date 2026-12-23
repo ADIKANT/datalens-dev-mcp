@@ -21,6 +21,8 @@ _CLOUD_ENTRIES_V3 = "74b8d70150bd6634efdcb4e4894a89e54e231c0ae87d55168664659d1f4
 # Enterprise 26.10 returns these three fixed values outside the closed ClickHouse read schema.
 _ENTERPRISE_CONNECTION_READ_V3 = "c75db9fe14ddcf56f3ece210ccfd68d762008b095381cd466630d40e8746f60c"
 _CLICKHOUSE_READ_METADATA = {"db_type": "clickhouse", "connection_request_limits": None, "allow_extracts": "off"}
+# This v3 validator accepts scalar parameter defaults on the base schema only.
+_ENTERPRISE_DATASET_VALIDATION_V3 = "1d6be40c0488542a23cd1dd8607d56f224f64df75d4201c710f0a86e9135e5d7"
 # Exact Enterprise SDK V3 and the pinned V2 snapshot, including nested schemas.
 _UPDATE_CONNECTION_NAME_CONFLICT = frozenset({
     "4b02b2b3c7b9c3e1e042bbd9eda8cac48d9fd279533e5ad9f29f55c832595597",
@@ -320,6 +322,13 @@ class OperationRegistry:
                 and branch.get("additionalProperties") is False):
             branch["required"].remove("name")
         return branch
+
+    @property
+    def validates_parameters_in_result_schema(self) -> bool:
+        operation = self._operations.get("validateDataset", {})
+        return (self.metadata.get("installation_verified") is True
+                and operation.get("installation") == "enterprise" and operation.get("api_version") == "3"
+                and operation.get("schema_digest") == _ENTERPRISE_DATASET_VALIDATION_V3)
 
     @property
     def omits_legacy_dataset_rls(self) -> bool:

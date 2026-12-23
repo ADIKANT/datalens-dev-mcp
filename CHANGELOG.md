@@ -2,6 +2,7 @@
 
 ## 1.13.5
 
+- Validate typed Dataset parameters in the base schema on the verified Enterprise 26.10 contract. Check the original fields and source settings before creation and apply the same response checks at both validation steps.
 - Read the verified Enterprise 26.10 ClickHouse response with its three observed metadata fields intact. Keep connection writes strict and stop typed Dataset creation when the connector explicitly disables Dataset use.
 
 ## 1.13.4

@@ -9,7 +9,11 @@ from datalens_sdk.domain.specs.raw_resource import RawCreateSpec
 
 from datalens_dev_mcp.api.errors import InputContractError
 from datalens_dev_mcp.dataset.contracts import dataset_validation_summary, dataset_workbook_context
-from datalens_dev_mcp.dataset.parameters import bind_parameter_actions, check_parameter_result
+from datalens_dev_mcp.dataset.parameters import (
+    bind_parameter_actions,
+    check_parameter_result,
+    parameters_in_result_schema,
+)
 
 
 def _index(state: dict, key: str, identifier: str) -> dict:
@@ -27,12 +31,14 @@ def _index(state: dict, key: str, identifier: str) -> dict:
     return result
 
 
-def _check_actions(actions: list, state: dict) -> None:
+def _check_actions(actions: list, state: dict, *, exact_fields: bool = False) -> None:
     if dataset_validation_summary(state)["status"] == "invalid":
         raise InputContractError("validateDataset returned component errors")
     sources = _index(state, "sources", "id")
     avatars = _index(state, "source_avatars", "id")
     fields = _index(state, "result_schema", "guid")
+    if exact_fields and set(fields) != {op["field"]["guid"] for op in actions if op["action"] == "add_field"}:
+        raise InputContractError("validateDataset changed the set of requested field GUIDs")
     if set(sources) != {op["source"]["id"] for op in actions if op["action"] == "add_source"}:
         raise InputContractError("validateDataset changed the set of requested sources")
     settings = {op["setting"]["name"]: op["setting"]["value"] for op in actions if op["action"] == "update_setting"}
@@ -98,14 +104,18 @@ def validated_dataset_builder(client, builder, api, validation_registry, create_
         refresh_sources=True,
         actions=spec.actions,
     )
-    bind_parameter_actions(payload["data"]["updates"], parameters)
+    actions = payload["data"]["updates"]
+    bind_parameter_actions(actions, parameters)
     workbook_id = spec.location.value if spec.location.kind == "workbook" else None
     payload.update(dataset_workbook_context(validation_registry, "validateDataset", workbook_id))
+    native_parameters = bool(parameters) and validation_registry.validates_parameters_in_result_schema
+    if native_parameters:
+        payload = parameters_in_result_schema(payload)
     validation_registry.validate("validateDataset", payload)
     reply = api.read("validateDataset", payload)
-    validation_registry.validate("validateDataset", reply, response=True)
+    validation_registry.validate_response("validateDataset", reply, request=payload)
     state = deepcopy(reply["dataset"])
-    _check_actions(payload["data"]["updates"], state)
+    _check_actions(actions, state, exact_fields=native_parameters)
     state["description"] = spec.description
     check_create_policies(state)
     state = DatasetConverter.apply_rls2_changes(state, spec.rls2_changes)
