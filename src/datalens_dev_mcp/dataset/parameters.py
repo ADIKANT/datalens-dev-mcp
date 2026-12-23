@@ -66,17 +66,30 @@ def typed_parameters(specification: Mapping) -> list[dict]:
                 raise InputContractError(f"{path} requires a unique nonempty field GUID")
             guids.add(guid)
         if not _valid_default(param.get("type"), param.get("default")):
+            if param.get("type") == "date":
+                raise InputContractError(f"{path} requires a calendar date in YYYY-MM-DD format")
             raise InputContractError(f"{path} requires a default matching the declared type")
         allow = param.get("template_enabled", False)
         if type(allow) is not bool or (allow and not enabled):
             raise InputContractError(f"{path} requires explicit Dataset and parameter template_enabled flags")
-        if allow or "value_constraint" in param:
+        if not allow and "value_constraint" not in param:
+            continue
+        if param["type"] == "date":
+            # Only canonical calendar dates passed _valid_default. Do not translate them into string expressions.
+            if "value_constraint" in param:
+                raise InputContractError(f"{path} requires a native date without a string constraint")
+        elif param["type"] == "string":
             limit = param.get("value_constraint")
-            if (param["type"] != "string" or not isinstance(limit, dict) or set(limit) != {"type", "pattern"}
+            if (not isinstance(limit, dict) or set(limit) != {"type", "pattern"}
                     or limit["type"] != "regex" or not isinstance(limit["pattern"], str)
                     or not (match := _CHOICES.fullmatch(limit["pattern"]))
                     or param["default"] not in match.group(1).split("|")):
-                raise InputContractError(f"{path} requires a closed string list such as ^(full|day)$ including its default")
+                raise InputContractError(
+                    f"{path} requires an anchored list containing its default, e.g. ^(full|day)$. "
+                    "Use ASCII letters, digits and underscores. Keep existing localized lists in the native snapshot."
+                )
+        else:
+            raise InputContractError(f"{path} supports source templating only for a date or a constrained string")
     if enabled and not any(p.get("template_enabled") for p in parameters):
         raise InputContractError("Enable a constrained source parameter before enabling Dataset templating")
     return parameters
@@ -111,5 +124,7 @@ def check_parameter_result(expected: dict, actual: dict) -> None:
         raise InputContractError("validateDataset changed a parameter type or default")
     if expected.get("template_enabled", False) is not actual.get("template_enabled", False):
         raise InputContractError("validateDataset changed a parameter's source permission")
-    if "value_constraint" in expected and actual.get("value_constraint") != expected["value_constraint"]:
+    if ("value_constraint" in expected or expected.get("template_enabled")) and (
+        actual.get("value_constraint") != expected.get("value_constraint")
+    ):
         raise InputContractError("validateDataset changed a parameter constraint")

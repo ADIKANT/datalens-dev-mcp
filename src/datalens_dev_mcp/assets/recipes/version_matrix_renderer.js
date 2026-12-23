@@ -325,8 +325,8 @@ module.exports = function renderVersionMatrix(data, config) {
             const column = prepared.columns?.[Number(head[2])];
             if (!column?.hint) return '';
             return Editor.generateHtml(
-              '<div style="padding:10px;max-width:320px"><strong>' +
-              (column.headers || []).map(escape).join(' · ') + '</strong><div>' +
+              '<div style="padding:10px;max-width:320px;overflow-wrap:anywhere"><strong>' +
+              (column.headers || []).map(escape).join('<br>') + '</strong><div>' +
               escape(column.hint) + '</div></div>');
           }
           const match = id.match(/^matrix-cell-(\d+)-(\d+)$/);

@@ -576,6 +576,8 @@ def inspect(page, rows, output, width, skin, palette):
             if (not tip or tip["key"] != key or tip["id"] != target.get_attribute("data-id")
                     or not tip.get("text") or "undefined" in tip["text"]):
                 raise RuntimeError(f"Missing tooltip at {target.get_attribute('data-id')} in {key}")
+            if key in {"matrix", "weekly"} and " \u00b7 " in tip["text"]:
+                raise RuntimeError(f"Generated tooltip includes a redundant separator in {key}")
             if key == "matrix" and tip["id"].startswith("matrix-head-") and columns_hint not in tip["text"]:
                 raise RuntimeError("Grouped column tooltip is missing its definition")
             if key == "annual" and "Факт минус план" not in tip["text"]:

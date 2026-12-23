@@ -219,6 +219,8 @@ def test_all_packaged_templates_compile_validate_and_run(tmp_path):
             artifact = {"artifact_path": result["files"]["draft.json"]}
             check = validate_drafts([artifact, peer] if controls else [artifact], registry=registry)
             assert check["ok"], (slug, check["items"])
+            issues = {w["code"] for w in check["items"][0]["warnings"]}
+            assert not issues.intersection({"widget_copy_separator", "js_function_comment_missing"}), (slug, issues)
             view = runtime(draft, records=records)
             if controls:
                 assert view["native"]["controls"], slug

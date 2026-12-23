@@ -19,7 +19,7 @@ For a new metric or upstream-dependent field, first follow [current source readi
 
 New typed Wizard drafts resolve the same profile as recipes. Pass `wizard.project_root` for local overrides and `wizard.presentation` only for explicit exceptions; `wizard.family` retains a chosen family. Readback `dataset_fields` on the draft enables complete local SDK payload validation before create. Labels are actual measure roles, grids default off (including y2), and titles belong in Dashboard widgets. Supported grid overrides need no justification. Default palette collisions resolve deterministically; larger series sets receive an advisory. Use `measure_colors` keyed by GUID for meaningful series roles; preserve those identities across filters/periods. Default single-series bars use one color and category labels. Chart descriptions are not widget hints.
 
-For a parameterized source, [verify both template settings, the default and its constraint](references/dataset-wizard-contracts.md#constrained-source-parameters). Compare the effective values in every affected widget view.
+For a parameterized source, [check both template settings, native dates and constrained strings](references/dataset-wizard-contracts.md#constrained-source-parameters). Preserve existing native lists including non-ASCII values. Verify each parameter independently, together and after reset in every affected widget view.
 
 A new `dataset` draft keeps `object_type`, `name` and `client_ref` at its root; `connection_id`, source and fields belong inside `dataset`. Use typed public operations; the backend compiles against its pinned SDK. Measure Names and Measure Values are chart technical fields, not physical columns.
 
