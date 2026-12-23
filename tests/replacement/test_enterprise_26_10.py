@@ -1,0 +1,485 @@
+"""Enterprise v3 contract variants built from public SDK shapes and synthetic values."""
+import json
+from copy import deepcopy
+
+import httpx
+import pytest
+from test_enterprise_installation import config, spec
+from test_enterprise_swagger import _export, enterprise_spec
+
+from datalens_dev_mcp.api.discovery import InstallationCapabilities
+from datalens_dev_mcp.api.errors import DataLensApiError
+from datalens_dev_mcp.api.schemas import OperationRegistry
+from datalens_dev_mcp.cli import main
+from datalens_dev_mcp.config import DataLensConfig
+
+EXCHANGE = "exchangeServiceAccountToken"
+
+
+def _capabilities(doc):
+    caps = InstallationCapabilities(config(DATALENS_TOKEN="synthetic"), automatic=False)
+    caps.apply(doc)
+    return caps
+
+
+def _security_doc():
+    doc = enterprise_spec(EXCHANGE, "getWorkbooksList")
+    op = doc["paths"]["/rpc/" + EXCHANGE]["post"]
+    op["x-mcp-disabled"] = True
+    for name, body in [("Arguments", op["requestBody"]), ("Result", op["responses"]["200"])]:
+        media = body["content"]["application/json"]
+        doc["components"]["schemas"][name] = media["schema"]
+        media["schema"] = {"$ref": "#/components/schemas/" + name}
+    public = spec("yacloud", "getTenantDetails")
+    tenant = public["paths"]["/rpc/getTenantDetails"]["post"]
+    del tenant["security"]
+    doc["paths"]["/rpc/getTenantDetails"] = {"post": tenant}
+    doc["components"]["schemas"]["CurrentTenantDetails"] = public["components"]["schemas"]["CurrentTenantDetails"]
+    doc["paths"]["/rpc/updateSharedEntryAccessBindings"] = deepcopy(doc["paths"]["/rpc/getWorkbooksList"])
+    return doc
+
+
+def test_enterprise_auth_policy_distinguishes_disabled_from_unknown_and_incompatible():
+    doc = _security_doc()
+    caps = _capabilities(doc)
+    assert not caps.incompatible, caps.diagnostics
+    assert caps.require("getTenantDetails")["authorization_scope"] == "read"
+    assert caps.require("getTenantDetails")["permission_verified"] is None
+    assert caps.state("updateSharedEntryAccessBindings") == "unreviewed"
+    assert caps.state(EXCHANGE) == "provider_mcp_disabled"
+    assert caps.diagnostic(EXCHANGE) == {"reason": "provider_mcp_disabled", "path": "/x-mcp-disabled"}
+    assert caps.info()["available_operations"] == 2
+    assert caps.info()["provider_disabled_operations"] == 1
+    assert caps.info()["unreviewed_operations"] == 1
+    assert EXCHANGE not in caps.registry.catalog()["operations"]
+    with pytest.raises(DataLensApiError) as exc:
+        caps.require(EXCHANGE)
+    assert exc.value.dispatch_state == "not_dispatched"
+    doc["components"]["schemas"]["Arguments"]["required"].append("extra")
+    doc["paths"]["/rpc/getTenantDetails"]["post"]["x-mcp-scope"] = "write"
+    caps.apply(doc)
+    assert caps.state(EXCHANGE) == caps.state("getTenantDetails") == "schema_mismatch"
+    assert caps.state("getWorkbooksList") == "available"
+    assert caps.info()["provider_disabled_operations"] == 0
+
+
+@pytest.mark.parametrize("drift", ["scheme", "alternative", "scope", "body", "policy"])
+def test_no_loosening_of_bearer_scope_or_tenant_contract(drift):
+    doc = _security_doc()
+    tenant = doc["paths"]["/rpc/getTenantDetails"]["post"]
+    auth = doc["paths"]["/rpc/" + EXCHANGE]["post"]
+    if drift == "scheme":
+        doc["components"]["securitySchemes"]["Access token"]["scheme"] = "basic"
+    if drift == "alternative":
+        doc["security"].append({})
+    if drift == "scope":
+        del tenant["x-mcp-scope"]
+        auth["x-mcp-scope"] = None
+    if drift == "body":
+        doc["components"]["schemas"]["CurrentTenantDetails"]["properties"]["extra"] = {"type": "boolean"}
+        doc["components"]["schemas"]["Result"]["properties"]["accessToken"]["type"] = "integer"
+    if drift == "policy":
+        tenant["x-mcp-disabled"] = True
+        auth["x-mcp-disabled"] = "true"
+    caps = _capabilities(doc)
+    assert caps.state(EXCHANGE) == caps.state("getTenantDetails") == "schema_mismatch"
+
+
+def test_explicit_enterprise_check_never_loads_credentials_or_calls_rpc(monkeypatch, capsys, tmp_path):
+    doc = _security_doc()
+    path = _export(tmp_path, doc)
+    calls = []
+
+    def handle(client, request):
+        calls.append((request.method, request.url.path))
+        assert not {"authorization", "cookie", "x-dl-org-id"}.intersection(request.headers)
+        return httpx.Response(200, request=request, json=doc)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle)
+    monkeypatch.setattr(DataLensConfig, "from_env", lambda: pytest.fail("must not load connection files"))
+    args = ["check-compatibility", "--enterprise-url", "http://localhost:8888/analytics"]
+    assert main([*args, "--openapi-file", path, "getTenantDetails"]) == 0
+    text = capsys.readouterr().out
+    assert not calls and path not in text and "localhost" not in text
+    assert json.loads(text)["api_version"] == "3"
+    assert main([*args, "getWorkbooksList", EXCHANGE]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["operations"][1]["availability"] == "provider_mcp_disabled"
+    assert result["incompatible_operations"] == 0
+    assert main(["check-compatibility", "--enterprise-url", "http://example.invalid"]) == 2
+    assert main(["check-compatibility", "--openapi-file", path]) == 2
+    assert calls == [("GET", "/analytics/api/docs/swagger/3/json/")]
+
+
+def _active_site(installation, tmp_path, doc):
+    site = installation("enterprise", openapi_file=_export(tmp_path, doc))
+    caps = site.http_client.capabilities = site.runtime.capabilities
+    caps.refresh(force=True)
+    assert caps.status == "verified" and not caps.incompatible, caps.diagnostics
+    site.registry = caps.registry
+    return site
+
+
+def _metadata_doc():
+    doc = enterprise_spec("getEntries", "getWorkbookEntries", "getEditorChart", "getReport", "getQLChart")
+    defs = doc["components"]["schemas"]
+    for name in ("GetEditorChartArgs", "GetQLChartArgs", "GetReportV2Args"):
+        defs[name]["properties"]["includeFavorite"]["deprecated"] = True
+    for name in ("GetEditorChartResult", "GetReportV2Result", "GetWorkbookEntriesEntry"):
+        defs[name]["properties"]["isFavorite"]["deprecated"] = True
+    defs["GetEntriesV2Result"]["properties"]["entries"]["items"]["anyOf"][1]["properties"]["isFavorite"][
+        "deprecated"
+    ] = True
+    return doc
+
+
+def test_favorite_metadata_preserves_links_and_original_response_validation(installation, tmp_path):
+    from test_navigation import _file_entry
+
+    doc = _metadata_doc()
+    site = _active_site(installation, tmp_path, doc)
+    row = _file_entry()
+    site.routes["getEntries"] = {"entries": [row]}
+    result = site.invoke("navigation", action="entries", ids=["example"])
+    assert result["ok"] and "links" not in result["items"][0]
+    assert site.invoke("navigation", action="entries", include_links=True)["code"] == "invalid_response"
+    row["links"] = ["bad"]
+    assert site.invoke("navigation", action="entries")["code"] == "invalid_response"
+    schema = doc["components"]["schemas"]["GetEditorChartArgs"]
+    schema["properties"]["includeFavorite"]["type"] = "string"
+    caps = _capabilities(doc)
+    assert caps.state("getEditorChart") == "schema_mismatch"
+    assert caps.state("getQLChart") == "available"
+
+
+def _permissions_doc():
+    methods = ("listCollectionAccessBindings", "listWorkbookAccessBindings", "listSharedEntryAccessBindings")
+    doc = enterprise_spec("getPermissionsBulk", *methods)
+    modern = OperationRegistry.load("yacloud")
+    defs = doc["components"]["schemas"]
+    for method in methods:
+        response = doc["paths"]["/rpc/" + method]["post"]["responses"]["200"]["content"]["application/json"]
+        response["schema"] = modern.get(method)["response_schema"]
+    for name in ["ListAccessBindingsResult", "AccessBinding", "SubjectWithBindings", "SharedEntryPermissions"]:
+        defs[name] = deepcopy(modern.schemas[name])
+    defs["GetPermissionsBulkResult"]["properties"]["entries"] = deepcopy(
+        modern.schemas["GetPermissionsBulkResult"]["properties"]["entries"]
+    )
+    return doc
+
+
+def test_binding_list_and_compact_permission_variant_never_supply_missing_grants(installation, tmp_path):
+    doc = _permissions_doc()
+    site = _active_site(installation, tmp_path, doc)
+    grants = dict.fromkeys(("get", "use", "update", "delete", "listAccessBindings", "updateAccessBindings"), False)
+    grants["get"] = True
+    site.routes["getPermissionsBulk"] = {"entries": {"item": {"fullPermissions": grants}},
+                                         "workbooks": {}, "collections": {}}
+    result = site.invoke("access", action="bulk", entry_ids=["item", "missing"])
+    assert result["ok"] and not result["complete"]
+    assert result["entries"]["items"]["item"]["fullPermissions"] == grants
+    assert result["entries"]["unverified_ids"] == ["missing"]
+    site.routes["listSharedEntryAccessBindings"] = {
+        "subjectsWithBindings": [{"subjectClaims": {"subType": "_system", "email": "", "sub": "system"},
+                                  "accessBindings": [], "inheritedAccessBindings": []}],
+        "nextPageToken": "",
+    }
+    listing = site.invoke("access", action="shared_entry", object_id="item")
+    assert listing["items"][0]["subject_type"] == "system"
+    assert all(name.startswith(("get", "list")) for name, _ in site.calls)
+    defs = doc["components"]["schemas"]
+    defs["SharedEntryPermissions"]["required"].remove("updateAccessBindings")
+    defs["AccessBinding"]["properties"]["roleId"]["type"] = "integer"
+    caps = _capabilities(doc)
+    assert caps.incompatible == {name.rsplit("/", 1)[1] for name in doc["paths"]}
+
+
+def _data_doc():
+    doc = enterprise_spec("getConnection", "createConnection", "updateConnection",
+                          "getDataset", "createDataset", "updateDataset", "validateDataset", "getChartData")
+    defs = doc["components"]["schemas"]
+    public = OperationRegistry.load("yacloud")
+    for name in ("ConnectionCreateResponse", "ConnectionOptions", "RequiredParameterInfo", "QueryTypeInfo",
+                 "DatasetCreate", "DatasetRead", "ComponentError", "DatasetUpdate"):
+        defs[name] = deepcopy(public.schemas[name])
+    response = doc["paths"]["/rpc/createConnection"]["post"]["responses"]["200"]["content"]["application/json"]
+    response["schema"] = public.get("createConnection")["response_schema"]
+    kinds = ["clickhouse", "mysql", "postgres", "starrocks", "trino", "ydb"]
+    for union, suffix in [("ConnectionCreate", ""), ("ConnectionRead", "1"), ("ConnectionUpdate", "2")]:
+        refs = {kind: "#/components/schemas/" + kind + suffix for kind in kinds}
+        if union == "ConnectionUpdate":
+            defs[union] = {"anyOf": [{"$ref": v} for v in reversed(list(refs.values()))]}
+        else:
+            defs[union]["discriminator"]["mapping"] = refs
+            defs[union]["oneOf"] = [{"$ref": v} for v in refs.values()]
+        for kind in kinds:
+            key = kind + suffix
+            donor = "mysql" + suffix if kind == "starrocks" else key
+            model = defs[key] = deepcopy(public.schemas[donor])
+            fields = model["properties"]
+            for field in list(fields):
+                if field.startswith(("connection_manager_", "mdb_", "dlp_managed_")) or field in {
+                    "mode", "variant", "cloud_id", "folder_id", "service_account_id", "delegation_is_set",
+                    "cluster_entry_id", "form_fill_mode",
+                }:
+                    del fields[field]
+            if kind == "ydb":
+                fields["ssl_enable"]["default"] = "off"
+            if kind in {"mysql", "postgres", "starrocks", "trino"}:
+                fields["username"]["type"] = "string"
+            if kind in {"mysql", "postgres"}:
+                fields["password"]["type"] = "string"
+            if kind == "trino":
+                fields["auth_type"] = {"type": "string", "enum": [
+                    "certificate", "header", "jwt", "kerberos", "none", "oauth2", "password",
+                ]}
+                fields["host"] = {"type": "string"}
+                fields["port"] = {"type": "integer"}
+            if kind == "starrocks":
+                del fields["enforce_collate"]
+                fields["listing_sources"] = {"type": "string", "enum": ["off", "on"], "default": "on"}
+                if suffix != "2":
+                    fields["type"]["const"] = "starrocks"
+            if suffix != "2":
+                required = {
+                    "clickhouse": ["host", "name", "port"],
+                    "starrocks": ["host", "name", "port", "username"],
+                    "trino": ["auth_type", "host", "listing_sources", "name", "port", "username"],
+                    "ydb": ["db_name", "host", "name", "port"],
+                }.get(kind, ["host", "name", "password", "port", "username"])
+                model["required"] = [*required, "options" if suffix == "1" else "type"]
+    del defs["DatasetContentInternal"]["properties"]["rls"]
+    for union, suffix in [("DataSource", "1"), ("DataSourceStrict", "")]:
+        defs["STARROCKS_TABLE" + suffix] = deepcopy(defs["PG_TABLE" + suffix])
+        defs["STARROCKS_TABLE" + suffix]["properties"]["source_type"]["const"] = "STARROCKS_TABLE"
+        refs = {kind: "#/components/schemas/" + kind + suffix for kind in ("CH_TABLE", "STARROCKS_TABLE", "YDB_TABLE")}
+        defs[union]["discriminator"]["mapping"] = refs
+        defs[union]["oneOf"] = [{"$ref": v} for v in refs.values()]
+    defs["CompatConnectionTypeListItem"]["properties"]["conn_type"] = {
+        "type": "string", "enum": sorted([*kinds, "unknown"]),
+    }
+    defs["CompatSourceTypeListItem"]["properties"]["source_type"] = {"type": "string", "enum": sorted(refs)}
+    return doc
+
+
+@pytest.mark.parametrize("family", ["Connection", "Dataset"])
+def test_modern_enterprise_saved_state_and_minimal_patch(installation, tmp_path, monkeypatch, family):
+    from test_public_provider_writes import _assert_success, _draft, _stub
+
+    site = _active_site(installation, tmp_path, _data_doc())
+    for create in (True, False):
+        site.calls.clear()
+        _stub(site, family, create, monkeypatch)
+        if create:
+            result = site.invoke("object_create", drafts=[_draft(family)], destination={"workbook_id": "book"},
+                                 operation_id="create")
+            method = "create" + family
+        else:
+            change = ({"object_type": "connection", "object_id": "connection", "patch": {"host": "other.invalid"}}
+                      if family == "Connection" else
+                      {"object_type": "dataset", "object_id": "dataset", "expected_revision": "saved",
+                       "patch": {"dataset": {"description": "Changed"}}})
+            result = site.invoke("object_update", changes=[change], operation_id="update")
+            method = "update" + family
+        _assert_success(site, result, method)
+        calls = [name for name, _ in site.calls]
+        assert "get" + family in calls[calls.index(method) + 1:]
+        if method == "updateConnection":
+            assert dict(site.calls)[method]["data"] == {"host": "other.invalid"}
+
+
+def test_enterprise_local_connectors_keep_tls_and_discriminator_guards():
+    from datalens_dev_mcp.api.connections import connection_parameters, connection_update_fields
+    from datalens_dev_mcp.api.errors import InputContractError
+
+    doc = _data_doc()
+    caps = _capabilities(doc)
+    assert not caps.incompatible, caps.diagnostics
+    inputs = {"type": "ydb", "parameters": {"db_name": "example", "host": "ydb.invalid", "port": 2135}}
+    with pytest.raises(InputContractError, match="ssl_enable"):
+        connection_parameters(inputs, "db", caps.registry)
+    inputs["parameters"]["ssl_enable"] = "on"
+    assert connection_parameters(inputs, "db", caps.registry)["ssl_enable"] == "on"
+    base = {"host": "example.invalid", "username": "reader", "port": 9040}
+    assert connection_parameters({"type": "starrocks", "parameters": base}, "db", caps.registry)["port"] == 9040
+    with pytest.raises(InputContractError, match="password"):
+        connection_parameters({"type": "mysql", "parameters": base}, "db", caps.registry)
+    with pytest.raises(InputContractError, match="auth_type"):
+        connection_parameters({"type": "trino", "parameters": {**base, "listing_sources": "on"}}, "db", caps.registry)
+    current = {"type": "clickhouse", "id": "source", "host": "old.invalid"}
+    with pytest.raises(InputContractError):
+        connection_update_fields(current, {**current, "ssl_enable": "off"}, caps.registry)
+    definitions = doc["components"]["schemas"]
+    definitions["ConnectionUpdate"]["anyOf"].append({"$ref": "#/components/schemas/ydb2"})
+    definitions["ConnectionRead"]["discriminator"]["mapping"]["clickhouse"] = "#/components/schemas/ydb1"
+    definitions["ydb"]["properties"]["ssl_enable"]["default"] = "unsupported"
+    definitions["STARROCKS_TABLE"]["properties"]["source_type"]["const"] = "OTHER"
+    caps.apply(doc)
+    for method in ["getConnection", "createConnection", "updateConnection", "getDataset", "validateDataset"]:
+        assert caps.state(method) == "schema_mismatch"
+    assert caps.state("getChartData") == "available"
+
+
+def _parameter_dataset():
+    from test_public_provider_objects import _dataset
+
+    row = _dataset()
+    row["dataset"]["result_schema"].append({
+        "guid": "period", "title": "private-heading", "type": "DIMENSION", "calc_mode": "parameter",
+        "data_type": "string", "default_value": "private-default", "valid": True,
+    })
+    return row
+
+
+def test_validate_parameter_dataset_separates_invalid_from_missing_evidence(installation, tmp_path):
+    from datalens_dev_mcp.server import call_tool
+
+    site = _active_site(installation, tmp_path, _data_doc())
+    site.routes["getDataset"] = _parameter_dataset()
+    validated = site.routes["validateDataset"] = _parameter_dataset()
+    state = validated["dataset"]
+    args = {"dataset_id": "dataset", "provider": True}
+    good = call_tool("dl_dataset_validate", args)
+    assert not good["isError"] and good["structuredContent"]["validation"]["status"] == "valid"
+    assert "private-" not in str(good)
+    assert dict(site.calls)["validateDataset"]["data"]["dataset"]["result_schema"][1]["default_value"] == "private-default"
+    state["component_errors"]["items"] = [{
+        "type": "field", "id": "private-id", "errors": [
+            {"code": "ERR.DS_API.FORMULA.PARSE", "level": "error", "message": "private-message",
+             "details": {"query": "private-query"}},
+            {"code": "private-value", "message": "private-details"},
+        ],
+    }]
+    invalid = call_tool("dl_dataset_validate", args)
+    detail = invalid["structuredContent"]
+    assert invalid["isError"] and detail["status"] == "dataset_invalid"
+    assert detail["validation"]["error_count"] == 2
+    assert detail["validation"]["error_codes"] == ["ERR.DS_API.FORMULA.PARSE"]
+    assert detail["persisted"] is False and detail["provider_writes"] == 0
+    assert "private-" not in str(invalid)
+    del state["component_errors"]
+    incomplete = call_tool("dl_dataset_validate", args)
+    assert incomplete["isError"] and incomplete["structuredContent"]["status"] == "dataset_validation_unverified"
+    assert "private-" not in str(incomplete)
+    assert [name for name, _ in site.calls] == ["getDataset", "validateDataset"] * 3
+
+
+@pytest.mark.parametrize("status,code,expected", [
+    (422, "ERR.DS_API.FORMULA.PARSE", "ERR.DS_API.FORMULA.PARSE"),
+    (400, "private-marker", None),
+    (403, "ERR.DS_API.FORMULA.PARSE", None),
+])
+def test_validate_rejections_preserve_safe_metadata_only(installation, tmp_path, monkeypatch, status, code, expected):
+    from io import BytesIO
+    from urllib.error import HTTPError
+
+    from datalens_dev_mcp.api.client import HttpJsonTransport
+    from datalens_dev_mcp.server import call_tool
+
+    site = _active_site(installation, tmp_path, _data_doc())
+    site.routes["getDataset"] = _parameter_dataset()
+    site.runtime.api.transport = HttpJsonTransport(site.config.base_url, 5, config=site.config,
+                                                  capabilities=site.runtime.capabilities)
+    attempts = []
+
+    def reject(request, **kwargs):
+        assert request.get_header("X-dl-api-version") == "3"
+        assert request.full_url.endswith("/rpc/validateDataset")
+        attempts.append(request)
+        body = {"code": code, "message": "private-explanation", "details": {"sql": "private-query"}}
+        raise HTTPError(request.full_url, status, "denied", {"x-request-id": "example"}, BytesIO(json.dumps(body).encode()))
+
+    monkeypatch.setattr("datalens_dev_mcp.api.client.request.urlopen", reject)
+    result = call_tool("dl_dataset_validate", {"dataset_id": "dataset", "provider": True})
+    row = result["structuredContent"]
+    assert result["isError"] and row["request_id"] == "example" and row["http_status"] == status
+    assert row["code"] == ("permission_denied" if status == 403 else "provider_rejected")
+    assert row.get("provider_code") == expected and row["validation"]["status"] == "unverified"
+    assert row["provider_writes"] == 0 and len(attempts) == 1 and "private-" not in str(result)
+
+
+def test_enterprise_chart_timing_uses_supported_selection_only(installation, tmp_path, monkeypatch):
+    from datalens_dev_mcp.server import call_tool
+
+    doc = _data_doc()
+    args = doc["components"]["schemas"]["GetChartDataArgs"]["properties"]
+    args.pop("branch", None)
+    args.pop("revId", None)
+    site = _active_site(installation, tmp_path, doc)
+    monkeypatch.setattr("datalens_dev_mcp.api.evidence.scoped_result", lambda *_: pytest.fail("unexpected file"))
+    args = {"chart_id": "chart", "params": {"period": "private-period"}, "timing_only": True}
+    unsupported = call_tool("dl_chart_data", {**args, "branch": "saved"})
+    assert unsupported["isError"] and not site.calls
+    assert unsupported["structuredContent"]["code"] == "schema_mismatch"
+    site.routes["getChartData"] = {"chartType": "editor", "results": [
+        {"schema": [{"name": "private-field"}], "rows": [["private-value"]]},
+    ]}
+    passed = call_tool("dl_chart_data", args)
+    info = passed["structuredContent"]
+    assert info["ok"] and info["elapsed_ms"] >= 0 and not info["values_verified"]
+    assert not info["visual_verified"] and "private-" not in str(passed)
+    assert site.calls == [("getChartData", {"chartId": "chart", "params": args["params"]})]
+    site.routes["getChartData"] = DataLensApiError(
+        "private-error", method="getChartData", response_received=True, http_status=422,
+        provider_diagnostics={"sql": "private-sql"},
+    )
+    failed = call_tool("dl_chart_data", args)
+    info = failed["structuredContent"]
+    assert failed["isError"] and info["failed_after_ms"] >= 0 and "elapsed_ms" not in info
+    assert len(site.calls) == 2 and "private-" not in str(failed)
+
+
+def test_disabled_exchange_cannot_be_dispatched_by_refresh_or_probe(monkeypatch, tmp_path):
+    from datalens_dev_mcp.api.runtime import DataLensRuntime
+
+    monkeypatch.setattr(DataLensConfig, "service_credentials", lambda _: {"service_account_id": "synthetic"})
+    cfg = config(DATALENS_SERVICE_ACCOUNT_KEY_FILE="unused", DATALENS_OPENAPI_FILE=_export(tmp_path, _security_doc()))
+    runtime = DataLensRuntime(cfg)
+    monkeypatch.setattr(runtime.credential, "_exchange", lambda *args: pytest.fail("unexpected exchange"))
+    try:
+        for call in (runtime.refresh_and_probe, runtime.probe_auth, runtime.credential.get_headers):
+            with pytest.raises(DataLensApiError) as exc:
+                call()
+            assert exc.value.remote_code == "provider_mcp_disabled"
+            assert exc.value.dispatch_state == "not_dispatched"
+    finally:
+        runtime.close()
+
+
+def test_old_workbook_installation_never_substitutes_a_dataset_query_for_chart_timing(installation, tmp_path):
+    from test_v3_variants import local_spec
+
+    site = _active_site(installation, tmp_path, local_spec())
+    result = site.invoke("chart_data", chart_id="chart", timing_only=True)
+    assert result["code"] == "not_available_in_installation"
+    assert result["dispatch_state"] == "not_dispatched"
+    assert "elapsed_ms" not in result and "failed_after_ms" not in result
+    assert site.runtime.capabilities.state("runSqlQuery") == "not_available_in_installation"
+    assert not site.calls
+
+
+def test_chart_timing_requires_installed_raw_result_contract_and_keeps_revision(installation, tmp_path):
+    from datalens_dev_mcp.server import call_tool
+
+    doc = enterprise_spec("getChartData")
+    site = _active_site(installation, tmp_path, doc)
+    data = {"chartType": "editor", "results": [{"rawData": {"data": {"series": ["private-value"]}}}]}
+    site.routes["getChartData"] = data
+    args = {"chart_id": "chart", "timing_only": True}
+    denied = call_tool("dl_chart_data", args)
+    assert denied["isError"] and denied["structuredContent"]["code"] == "invalid_response"
+    assert "private-" not in str(denied)
+    public = OperationRegistry.load("yacloud")
+    for name in ("GetChartDataArgs", "GetEditorChartDataResult"):
+        doc["components"]["schemas"][name] = deepcopy(public.schemas[name])
+    site = _active_site(installation, tmp_path, doc)
+    site.routes["getChartData"] = data
+    reply = call_tool("dl_chart_data", {**args, "revision_id": "exact"})
+    assert not reply["isError"] and reply["structuredContent"]["values_verified"] is False
+    assert "private-" not in str(reply)
+    assert site.calls == [("getChartData", {"chartId": "chart", "revId": "exact"})]
+    conflict = call_tool("dl_chart_data", {**args, "revision_id": "exact", "branch": "published"})
+    assert conflict["isError"] and len(site.calls) == 1
+    variants = doc["components"]["schemas"]["GetEditorChartDataResult"]["properties"]["results"]["items"]["anyOf"]
+    variants.append({})
+    assert _capabilities(doc).state("getChartData") == "schema_mismatch"

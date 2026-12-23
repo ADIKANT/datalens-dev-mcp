@@ -19,6 +19,8 @@ DATALENS_ENABLE_TOKEN_REFRESH_ON_401=true
 
 ### Enterprise
 
+Пример для установки, разрешающей обмен токена сервисного аккаунта. Если установка запрещает обмен через MCP, замените строку `DATALENS_SERVICE_ACCOUNT_KEY_FILE` на `DATALENS_TOKEN` с уже выданным токеном Public API. [Проверить контракт можно без учетных данных](access.md#как-проверить-схему-без-ключа).
+
 ```dotenv
 DATALENS_INSTALLATION=enterprise
 DATALENS_API_BASE_URL=https://analytics.example.com/datalens
@@ -34,7 +36,7 @@ DATALENS_SERVICE_ACCOUNT_KEY_FILE=/secure/keys/datalens-sa.json
 | `DATALENS_IAM_TOKEN` | Действующий IAM-токен Cloud. Для полностью статической настройки отключите обновление |
 | `DATALENS_YC_BINARY`, `DATALENS_YC_IMPERSONATE_SERVICE_ACCOUNT_ID` | Путь к YC и разрешенная работа от имени сервисного аккаунта Cloud |
 | `DATALENS_TOKEN` | Статический токен Enterprise. Исключает файл ключа |
-| `DATALENS_ENTERPRISE_VERSION` | Необязательный номер продукта для диагностики |
+| `DATALENS_ENTERPRISE_VERSION` | Необязательный числовой номер продукта для диагностики, без суффикса сборки |
 | `DATALENS_SCHEMA_URL` | Явный HTTPS-адрес схемы на том же сервере |
 | `DATALENS_OPENAPI_FILE` | Альтернатива URL для закрытого контура, локальный экспорт Swagger выбранной версии |
 | `DATALENS_SQL_TIMEOUT_SEC` | От 1 до 1800 секунд, по умолчанию 120. Отдельное ожидание синхронного [SQL](sql.md) |

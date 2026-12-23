@@ -307,11 +307,7 @@ def test_area_fill_and_measure_colors_survive_projection(observed_cloud, tmp_pat
     assert settings["mountedColors"] == {"Revenue": "#166B52", "Orders": "#BC6800"}
 
 
-def test_cloud_alternatives_keep_revision_and_content_separate():
-    doc = _cloud_alternatives()
-    definitions = doc["components"]["schemas"]
-    charts = definitions["WizardV1ConfigSchema"]["properties"]["visualization"]["oneOf"]
-    settings = charts[11]["properties"]["metricComparison"]["properties"]["settings"]["properties"]
+def _html_revision_alternative(definitions):
     branches = definitions["UpdateHtmlPageArgs"]["anyOf"]
     branches.reverse()
     revision, content = [branch["properties"] for branch in branches]
@@ -321,6 +317,15 @@ def test_cloud_alternatives_keep_revision_and_content_separate():
         revision[key] = {"type": "object", "not": {}}
     content["revId"] = {"type": "object", "not": {}}
     content["allowedEntryIds"] = {"type": "array", "items": {"type": "string"}, "maxItems": 5}
+    return content
+
+
+def test_cloud_alternatives_keep_revision_and_content_separate():
+    doc = _cloud_alternatives()
+    definitions = doc["components"]["schemas"]
+    charts = definitions["WizardV1ConfigSchema"]["properties"]["visualization"]["oneOf"]
+    settings = charts[11]["properties"]["metricComparison"]["properties"]["settings"]["properties"]
+    content = _html_revision_alternative(definitions)
     caps = InstallationCapabilities(DataLensConfig(), automatic=False)
     caps.apply(doc)
     assert not caps.incompatible
@@ -333,3 +338,100 @@ def test_cloud_alternatives_keep_revision_and_content_separate():
     settings["comparisonType"]["enum"].append("other")
     caps.apply(doc)
     assert caps.state("updateHtmlPage") == caps.state("getWizardChart") == "schema_mismatch"
+
+@pytest.mark.parametrize("installation", ["2", "3"], indirect=True, ids=["v2", "v3"])
+def test_cloud_segmented_selector_survives_dashboard_edit_without_broadening_other_controls(
+    installation, monkeypatch,
+):
+    site = installation("yacloud")
+    version = site.config.api_version
+    methods = [verb + family for family in ("Dashboard", "Report") for verb in ("get", "create", "update")]
+    doc = spec("yacloud", *methods, version=version)
+    if version == "2":
+        for method in methods:
+            op = site.registry.get(method)
+            post = doc["paths"]["/rpc/" + method]["post"]
+            post["parameters"] = op["parameters"]
+            post["requestBody"]["content"]["application/json"]["schema"] = op["request_schema"]
+            post["responses"]["200"]["content"]["application/json"]["schema"] = op["response_schema"]
+        doc["components"]["schemas"] = deepcopy(site.registry.schemas)
+
+    control = "DashControlElementV2" if version == "3" else "DashControlElement"
+    elements = doc["components"]["schemas"][control]["oneOf"]
+    segmented = deepcopy(elements[3])
+    segmented["properties"].update(
+        elementType={"type": "string", "enum": ["segmented"]},
+        defaultValue={"anyOf": [{"type": "string", "minLength": 1},
+                                {"type": "array", "items": {"type": "string", "minLength": 1}}]},
+        allOption={"type": "string", "enum": ["include"]},
+        allOptionIndex={"type": "integer", "minimum": 0},
+    )
+    elements.insert(1, segmented)
+    caps = site.runtime.capabilities
+    caps.apply(doc)
+    assert not caps.incompatible, caps.diagnostics
+    site.runtime.api.capabilities = site.runtime.sdk.capabilities = site.http_client.capabilities = caps
+    site.registry = caps.registry
+    _stub(site, "Dashboard", False, monkeypatch)
+    row = site.routes["getDashboard"]
+    tab = row["entry"]["data"]["tabs"][0]
+    source = {"elementType": "segmented", "fieldName": "period", "defaultValue": "month",
+              "allOption": "include", "allOptionIndex": 0,
+              "acceptableValues": [{"title": "Week", "value": "week"}, {"title": "Month", "value": "month"}]}
+    tab["items"] = [{"type": "control", "id": "period", "namespace": "default", "defaults": {"period": "month"},
+                     "data": {"sourceType": "manual", "source": deepcopy(source), "title": "Period"}}]
+    tab["layout"] = [{"i": "period", "h": 2, "w": 12, "x": 0, "y": 0}]
+    site.registry.validate_response("getDashboard", row)
+    change = {"object_type": "dashboard", "object_id": "dashboard", "expected_revision": "saved",
+              "dashboard_patch": {"tabs": [{"id": tab["id"], "patch": {"title": "Updated"}}]}}
+    result = site.invoke("object_update", changes=[change], operation_id="edit")
+    _assert_success(site, result, "updateDashboard")
+    saved = row["entry"]["data"]["tabs"][0]
+    assert saved["title"] == "Updated" and saved["items"][0]["data"]["source"] == source
+    saved["items"][0]["data"]["source"]["defaultValue"] = ""
+    with pytest.raises(DataLensApiError):
+        site.registry.validate_response("getDashboard", row)
+    segmented["required"].remove("defaultValue")
+    caps.apply(doc)
+    assert caps.incompatible == set(methods)
+    assert len(OperationRegistry.load("yacloud", version).schemas[control]["oneOf"]) == 5
+
+
+def test_legacy_cloud_html_retains_publish_only_policy_with_current_envelopes(installation):
+    from test_public_provider_objects import _install
+
+    site = installation("yacloud", api_version="2")
+    methods = ("createHtmlPage", "getHtmlPage", "updateHtmlPage")
+    doc = spec("yacloud", *methods, version="2")
+    defs = doc["components"]["schemas"] = deepcopy(site.registry.schemas)
+    _html_revision_alternative(defs)
+    defs["GetHtmlPageArgs"]["properties"]["includeLinks"] = {"type": "boolean"}
+    defs["CreateHtmlPageArgs"]["allOf"][0]["properties"]["allowedEntryIds"] = {
+        "type": "array", "items": {"type": "string"}, "maxItems": 5,
+    }
+    caps = site.runtime.capabilities
+    caps.apply(doc)
+    assert not caps.incompatible, caps.diagnostics
+    assert caps.require("updateHtmlPage")["tool"] == "dl_object_publish"
+    site.registry = caps.registry
+    row = _install(site, "HtmlPage")
+    row["entryId"] = "a" * 13
+    target = {"object_type": "html_page", "object_id": row["entryId"]}
+    change = {**target, "patch": {"content": "<p>Other</p>"}, "expected_revision": "saved"}
+    assert not site.invoke("object_update", changes=[change], operation_id="unsafe")["ok"]
+    assert not any(m.startswith("update") for m, _ in site.calls)
+
+    def promote(body):
+        assert body == {"entryId": row["entryId"], "mode": "publish", "revId": "saved"}
+        row.update(publishedId="saved")
+        return {"entry": row, "warnings": []}
+
+    site.routes["updateHtmlPage"] = promote
+    result = site.invoke("object_publish", targets=[{**target, "expected_saved_revision": "saved"}],
+                         operation_id="promote")
+    _assert_success(site, result, "updateHtmlPage")
+    defs["GetHtmlPageArgs"]["properties"]["other"] = {"type": "boolean"}
+    defs["CreateHtmlPageArgs"]["allOf"][0]["properties"]["allowedEntryIds"]["maxItems"] = 6
+    defs["UpdateHtmlPageArgs"]["anyOf"][0]["properties"]["content"] = {"type": "string"}
+    caps.apply(doc)
+    assert caps.incompatible == set(methods)

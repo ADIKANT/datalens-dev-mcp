@@ -34,6 +34,8 @@ def describe(method: str, *, installation: str | None, detail: bool, section: st
     op["installation_available"] = (method in caps.available if active and version == caps.config.api_version and caps.available is not None else None)
     if active and version == caps.config.api_version and (issue := caps.diagnostic(method)):
         op["execution_blocked"] = True
+        if op["availability"] == "provider_mcp_disabled":
+            op["provider_mcp_disabled"] = True
         op["compatibility"] = issue
     return {"ok": True, "operation": op, "schema_kind": op["contract_kind"], "full_payload_schema": detail}
 

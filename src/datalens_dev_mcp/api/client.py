@@ -13,7 +13,13 @@ from urllib import error, request
 from datalens_dev_mcp.api.budget import check_dispatch, current_budget
 from datalens_dev_mcp.api.discovery import InstallationCapabilities
 from datalens_dev_mcp.api.enterprise import EnterpriseCredential
-from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError, UncertainWriteError, response_diagnostics
+from datalens_dev_mcp.api.errors import (
+    DataLensApiError,
+    InputContractError,
+    UncertainWriteError,
+    dataset_error_code,
+    response_diagnostics,
+)
 from datalens_dev_mcp.api.policy import STRICT_METHODS
 from datalens_dev_mcp.api.schemas import OperationRegistry, resolve
 from datalens_dev_mcp.config import DataLensConfig
@@ -170,14 +176,16 @@ class HttpJsonTransport:
                     chunks.append(chunk)
                 raw = b"".join(chunks)
         except error.HTTPError as exc:
-            # Only data query errors have a bounded, typed diagnostic envelope.
+            # Read only bounded data-query or validation rejections, never authentication bodies.
             retry_after = _retry_after(exc.headers.get("Retry-After") if exc.headers else None)
             diagnostics = response_diagnostics(exc.headers)
-            if method in {"getChartData", "getDatasetData"} and exc.code in {400, 422}:
+            code = None
+            if method in {"getChartData", "getDatasetData", "validateDataset"} and exc.code in {400, 422}:
                 try:
                     document = json.loads(exc.read(min(65536, self.max_response_bytes)))
-                    failure = _data_failure(document, method, exc.code, diagnostics)
-                    if failure:
+                    if method == "validateDataset" and isinstance(document, dict):
+                        code = dataset_error_code(document.get("code"))
+                    elif failure := _data_failure(document, method, exc.code, diagnostics):
                         raise failure from None
                 except (ValueError, TypeError, OSError, RecursionError):
                     pass
@@ -186,7 +194,7 @@ class HttpJsonTransport:
             else:
                 exc.close()
             raise DataLensApiError(f"{method} failed with HTTP {exc.code}", method=method, http_status=exc.code,
-                                   response_received=True, retry_after_sec=retry_after,
+                                   response_received=True, retry_after_sec=retry_after, remote_code=code or "",
                                    stage="provider_response", **diagnostics) from exc
         except (TimeoutError, ConnectionError, error.URLError) as exc:
             budget = current_budget.get()

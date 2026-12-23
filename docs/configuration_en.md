@@ -19,6 +19,8 @@ DATALENS_ENABLE_TOKEN_REFRESH_ON_401=true
 
 ### Enterprise
 
+This example assumes the installation permits service account exchange. If it disables exchange for MCP, replace the `DATALENS_SERVICE_ACCOUNT_KEY_FILE` setting with `DATALENS_TOKEN` and an existing authorized API access token. You can [check the schema without credentials](access_en.md#check-the-schema-without-a-key).
+
 ```dotenv
 DATALENS_INSTALLATION=enterprise
 DATALENS_API_BASE_URL=https://analytics.example.com/datalens
@@ -34,7 +36,7 @@ DATALENS_SERVICE_ACCOUNT_KEY_FILE=/secure/keys/datalens-sa.json
 | `DATALENS_IAM_TOKEN` | Cloud IAM token. Disable refresh for a static-only profile |
 | `DATALENS_YC_BINARY`, `DATALENS_YC_IMPERSONATE_SERVICE_ACCOUNT_ID` | YC executable and authorized service account impersonation |
 | `DATALENS_TOKEN` | Static Enterprise token, mutually exclusive with the key file |
-| `DATALENS_ENTERPRISE_VERSION` | Optional product version hint |
+| `DATALENS_ENTERPRISE_VERSION` | Optional numeric product version without a build suffix |
 | `DATALENS_SCHEMA_URL` | Explicit same-origin HTTPS OpenAPI URL |
 | `DATALENS_OPENAPI_FILE` | Local Swagger export of that installation and API version instead of a URL |
 | `DATALENS_SQL_TIMEOUT_SEC` | Synchronous [SQL](../skills/datalens-sql/SKILL.md) timeout in seconds, 1–1800, default 120 |

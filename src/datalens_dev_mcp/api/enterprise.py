@@ -14,6 +14,7 @@ import jwt
 from datalens_sdk.auth import EnterpriseServiceAccountCredentialsAuthProvider
 from datalens_sdk.errors import DataLensConfigurationError
 
+from datalens_dev_mcp.api.discovery import InstallationCapabilities
 from datalens_dev_mcp.api.errors import DataLensApiError
 from datalens_dev_mcp.config import DataLensConfig
 
@@ -24,8 +25,9 @@ def _failure(code: str, reason: str) -> DataLensApiError:
 
 
 class EnterpriseCredential:
-    def __init__(self, config: DataLensConfig) -> None:
+    def __init__(self, config: DataLensConfig, *, capabilities: InstallationCapabilities | None = None) -> None:
         self.config = config
+        self.capabilities = capabilities
         self.lock = threading.Lock()
         self._token = ""
         self._expiry = 0.0
@@ -51,6 +53,13 @@ class EnterpriseCredential:
             if (self._token and now < self._expiry - 60 and self._key_digest == signature
                     and (not refresh or previous != self._token)):
                 return self._token
+            # Older releases document bootstrap separately. If the installation
+            # declares the operation, its contract also governs refresh and SDK auth.
+            if self.capabilities and self.config.api_version == "3":
+                self.capabilities.refresh()
+                method = "exchangeServiceAccountToken"
+                if self.capabilities.state(method) != "not_available_in_installation":
+                    self.capabilities.require(method)
             try:
                 token = self._exchange(key, now)
                 if not isinstance(token, str) or not token or any(c.isspace() for c in token):

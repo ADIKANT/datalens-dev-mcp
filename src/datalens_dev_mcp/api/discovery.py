@@ -12,6 +12,7 @@ from typing import Any
 import httpx
 
 from datalens_dev_mcp.api.contracts import body_mismatch, compare, dependencies, digest, normalize
+from datalens_dev_mcp.api.enterprise_v3 import enterprise_variants
 from datalens_dev_mcp.api.errors import DataLensApiError
 from datalens_dev_mcp.api.schemas import OperationRegistry, resolve
 from datalens_dev_mcp.api.v3_variants import comparison_schemas
@@ -77,15 +78,21 @@ def _envelope_mismatch(prior: dict, found: dict, spec: dict, schemas: dict, *, e
 
     # The SDK's Enterprise subset can inherit Cloud IAM/organization labels.
     # Only the selected Enterprise v3 client actually sends this Bearer-only wire.
+    operation = spec["paths"][found["endpoint"]][found["http_method"].lower()]
     reviewed = enterprise and version == "3" and not candidate
+    tenant = (enterprise and version == "3" and candidate and prior["method"] == "getTenantDetails"
+              and prior["readonly"] and prior["authorization_scope"] == found["authorization_scope"] == "read"
+              and found["security"] == [{"Access token": []}])
+    disabled = operation.get("x-mcp-disabled") is True and "x-mcp-scope" not in operation
     # The credential exchange is owned by EnterpriseCredential only. Some
     # documents label the bootstrap operation with the privileged Bearer policy.
     exchange = (reviewed and prior["method"] == "exchangeServiceAccountToken"
                 and prior.get("backend") == "enterprise_credentials" and prior["security"] == []
-                and found["security"] == [{"Access token": []}] and found["authorization_scope"] == "privileged"
+                and found["security"] == [{"Access token": []}]
+                and (found["authorization_scope"] == "privileged" or disabled)
                 and all(resolve(found[part], schemas) == prior[part] and len(found[part]) == 1
                         for part in ("request_schema", "response_schema")))
-    bearer = (reviewed and (exchange or prior["security"] in (
+    bearer = ((reviewed or tenant) and (exchange or prior["security"] in (
                   [{"IAM token": []}, {"Organization ID": []}], [{"Access token": []}]))
               and _enterprise_bearer(found["security"], spec.get("components", {}).get("securitySchemes", {})))
     if not bearer:
@@ -97,11 +104,10 @@ def _envelope_mismatch(prior: dict, found: dict, spec: dict, schemas: dict, *, e
                 and found["security_scheme_digest"] != prior.get("security_scheme_digest")):
             return "security_scheme_changed", "/components/securitySchemes"
 
-    operation = spec["paths"][found["endpoint"]][found["http_method"].lower()]
     if (found["authorization_scope"] != prior["authorization_scope"]
             and not exchange and not (reviewed and "x-mcp-scope" not in operation)):
         return "scope_changed", "/x-mcp-scope"
-    if found["provider_mcp_disabled"] != prior["provider_mcp_disabled"]:
+    if found["provider_mcp_disabled"] != prior["provider_mcp_disabled"] and not (exchange and disabled):
         return "mcp_policy_changed", "/x-mcp-disabled"
     if found["request_required"] and not prior["request_required"]:
         return "request_body_required", "/request_required"
@@ -168,6 +174,7 @@ class InstallationCapabilities:
         self.available: set[str] | None = None
         self.changed: set[str] = set()
         self.incompatible: set[str] = set()
+        self.disabled: set[str] = set()
         self.diagnostics: dict[str, dict[str, str]] = {}
         self.new: set[str] = set()
         self.warnings: set[str] = set()
@@ -235,7 +242,7 @@ class InstallationCapabilities:
                 return
             self.available = None
             self.registry = self.packaged
-            self.new, self.changed, self.incompatible = set(), set(), set()
+            self.new, self.changed, self.incompatible, self.disabled = set(), set(), set(), set()
             self.diagnostics = {}
             self.source, self.status = "bundled", "unverified"
             self.newer_comparison = None
@@ -278,7 +285,7 @@ class InstallationCapabilities:
         self.warnings.difference_update({"api_version_mismatch", "incompatible_operations", "unreviewed_operations"})
         self.available = None
         self.registry = self.packaged
-        self.changed, self.new, self.incompatible = set(), set(), set()
+        self.changed, self.new, self.incompatible, self.disabled = set(), set(), set(), set()
         self.diagnostics = {}
         if active["api_version"] != cfg.api_version or cfg.api_version not in {"2", "3"}:
             self.status = "unsupported_version"
@@ -295,8 +302,10 @@ class InstallationCapabilities:
         for name, path in active.get("invalid_refs", {}).items():
             self.diagnostics[name] = _diagnostic("invalid_reference", path)
         self.revision = digest([sorted(rejected), {k: v["schema_digest"] for k, v in active["operations"].items()}])
-        reference, guards = (comparison_schemas(cfg.installation, self.packaged.schemas, active["schemas"])
-                             if cfg.api_version == "3" else (self.packaged.schemas, {}))
+        reference, guards = comparison_schemas(cfg.installation, self.packaged.schemas, active["schemas"],
+                                               version=cfg.api_version)
+        if cfg.installation == "enterprise" and cfg.api_version == "3":
+            enterprise_variants(reference, active["schemas"], OperationRegistry.load("yacloud").schemas)
         accepted = []
         for name, found in active["operations"].items():
             if name in rejected:
@@ -311,7 +320,9 @@ class InstallationCapabilities:
                 # supplies the actual contract, authorization and availability.
                 baseline = OperationRegistry.load("yacloud")
             prior = baseline.get(name)
-            same = _method_shape(found, active["schemas"]) == _method_shape(prior, baseline.schemas)
+            # V2 always requires exact equality of the full method and its transitive dependencies.
+            expected = reference if cfg.api_version == "2" else baseline.schemas
+            same = _method_shape(found, active["schemas"]) == _method_shape(prior, expected)
             if cfg.api_version == "2" and not same:
                 current = OperationRegistry.load(cfg.installation)
                 if name in current.catalog()["operations"]:
@@ -327,11 +338,15 @@ class InstallationCapabilities:
             if not same and not issue:
                 expected = reference if baseline is self.packaged else baseline.schemas
                 issue = body_mismatch(prior, found, expected, active["schemas"])
-                if cfg.api_version != "3" or extension:
+                if cfg.api_version != "3" or extension or (name == "getTenantDetails" and name in self.new):
                     issue = issue or ("exact_contract_required", "/paths")
             if issue:
                 self.incompatible.add(name)
                 self.diagnostics[name] = _diagnostic(*issue)
+                continue
+            if name == "exchangeServiceAccountToken" and found["provider_mcp_disabled"]:
+                # A recognized provider prohibition is neither contract drift nor an executable method.
+                self.disabled.add(name)
                 continue
             if extension:
                 prior = {**prior, "requires_installation_check": True, "has_reference_page": False,
@@ -368,6 +383,8 @@ class InstallationCapabilities:
             return self.status
         if method in self.incompatible:
             return "schema_mismatch"
+        if method in self.disabled:
+            return "provider_mcp_disabled"
         if self.available is None:
             return "unverified"
         if method not in self.available:
@@ -382,6 +399,8 @@ class InstallationCapabilities:
             return _diagnostic("api_version_mismatch", "/info/version")
         if state == "schema_mismatch":
             return dict(self.diagnostics.get(method, _diagnostic("invalid_swagger", "/")))
+        if state == "provider_mcp_disabled":
+            return _diagnostic(state, "/x-mcp-disabled")
         if state == "not_available_in_installation":
             return _diagnostic("method_absent", "/paths")
         return None
@@ -430,6 +449,8 @@ class InstallationCapabilities:
             "schema_source": self.source, "schema_status": self.status,
             "available_operations": None if self.available is None else len(self.registry.catalog()["operations"]),
             "incompatible_operations": len(self.incompatible),
+            "provider_disabled_operations": len(self.disabled),
+            "unreviewed_operations": sum(self.state(name) == "unreviewed" for name in self.new),
             "incompatibility_reasons": dict(sorted(Counter(d["reason"] for d in self.diagnostics.values()).items())),
         }
 

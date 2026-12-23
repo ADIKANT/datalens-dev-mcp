@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.0
+
+- Recognize reviewed Enterprise 26.10 API v3 contracts for workbooks, charts, reports, datasets, connections and access reads. Preserve older workbook installations and check the installed connector type before applying a partial update.
+- Check an Enterprise v3 schema without loading a credential profile. Report explicit provider restrictions separately from contract mismatches and unreviewed methods. Respect a disabled token exchange during automatic and explicit refresh.
+- Distinguish invalid datasets from incomplete validation evidence. Keep recognized provider codes while omitting error text, query details and parameter values from the default diagnostics.
+- Accept Cloud dashboards and reports with the segmented selector on API v2 and v3. Preserve the selector during edits and keep v2 HTML publication limited to an existing saved revision.
+
 ## 1.11.4
 
 - Keep provider timeouts within the remaining operation budget when repeated clock readings round an absolute deadline up. Nested reads respect the time reserved for the response and shorter parent deadlines.

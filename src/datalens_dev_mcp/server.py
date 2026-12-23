@@ -579,13 +579,16 @@ def dl_dataset_validate(
 ) -> dict[str, Any]:
     if provider:
         from datalens_dev_mcp.api.errors import InputContractError
-        from datalens_dev_mcp.dataset.contracts import validate_provider_dataset
+        from datalens_dev_mcp.dataset.contracts import validate_provider_dataset, validation_failure
 
         if not dataset_id or fields is not None:
             raise InputContractError("Provider validation requires dataset_id and reads its current fields")
-        readback = _read_service().object_get("dataset", dataset_id)
-        return validate_provider_dataset(get_runtime().api, readback, refresh_source_ids=refresh_source_ids,
-                                         include_state=include_provider_state)
+        try:
+            readback = _read_service().object_get("dataset", dataset_id)
+            return validate_provider_dataset(get_runtime().api, readback, refresh_source_ids=refresh_source_ids,
+                                             include_state=include_provider_state)
+        except DataLensApiError as exc:
+            return validation_failure(exc)
     if refresh_source_ids is not None or include_provider_state:
         from datalens_dev_mcp.api.errors import InputContractError
 
@@ -1102,7 +1105,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_dataset_validate",
-        "description": "Validate Dataset fields locally, or set provider=true to validate a saved Dataset through the provider without saving. Optional exact refresh_source_ids refresh source schemas without forcing field replacement. include_provider_state returns the full validation candidate for an explicit revision-guarded save; this is not a saved result or chart execution.",
+        "description": "Check fields locally or set provider=true to validate the saved Dataset without saving. Read validation.status, counts and recognized codes. A rejection leaves validation unverified. Optional refresh_source_ids refresh exact sources without forcing field replacement. Use include_provider_state=true only for a full candidate before a separate revision-guarded save.",
         "inputSchema": {
             "type": "object",
             "properties": {

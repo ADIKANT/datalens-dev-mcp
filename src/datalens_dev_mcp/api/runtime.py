@@ -33,10 +33,10 @@ class DataLensRuntime:
         self.bucket_lock = RLock()
         self._refresh_failure: DataLensApiError | None = None
         self._credential_refresher = credential_refresher
-        self.credential = EnterpriseCredential(config) if config.service_account_key_file else None
         self.capabilities = InstallationCapabilities(config, automatic=api_transport is None and sdk_client is None)
-        token_refresher = self._refresh_credentials if config.refresh_available or self.credential else None
         guard = self.capabilities if self.capabilities.automatic or config.openapi_file else None
+        self.credential = EnterpriseCredential(config, capabilities=guard) if config.service_account_key_file else None
+        token_refresher = self._refresh_credentials if config.refresh_available or self.credential else None
         self.api = DataLensApiClient(config, transport=api_transport, token_refresher=token_refresher,
                                      credential=self.credential, capabilities=guard)
         self.sdk = SdkAdapter(config, client=sdk_client, token_refresher=token_refresher,
