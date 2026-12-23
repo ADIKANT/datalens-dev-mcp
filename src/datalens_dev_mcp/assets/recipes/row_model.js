@@ -4,7 +4,7 @@ function rowModel(data, config, layout, numericKeys) {
   const unit = ['count', 'from_field'].includes(config.labels.unit) ? '' : config.labels.unit;
   const digits = Number.isInteger(config.labels.precision) ? config.labels.precision : 0;
   const format = config.labels.value_scale || (unit === '%' ? 'percent' : 'decimal' + digits);
-  const messages = dataMessages(en);
+  const messages = dataMessages(en, data?.coverage);
   const source = data?.rows;
   if (!Array.isArray(source) && (!data?.state || data.state === 'ready')) {
     throw new Error('Expected an array of rows');

@@ -9,6 +9,7 @@ from datalens_sdk.domain.specs.raw_resource import RawCreateSpec
 
 from datalens_dev_mcp.api.errors import InputContractError
 from datalens_dev_mcp.dataset.contracts import dataset_validation_summary, dataset_workbook_context
+from datalens_dev_mcp.dataset.parameters import bind_parameter_actions, check_parameter_result
 
 
 def _index(state: dict, key: str, identifier: str) -> dict:
@@ -34,6 +35,12 @@ def _check_actions(actions: list, state: dict) -> None:
     fields = _index(state, "result_schema", "guid")
     if set(sources) != {op["source"]["id"] for op in actions if op["action"] == "add_source"}:
         raise InputContractError("validateDataset changed the set of requested sources")
+    settings = {op["setting"]["name"]: op["setting"]["value"] for op in actions if op["action"] == "update_setting"}
+    if state.get("template_enabled", False) is not settings.get("template_enabled", False):
+        raise InputContractError("validateDataset changed Dataset source templating")
+    enabled = {a["field"]["guid"] for a in actions if a["action"] == "add_field" and a["field"].get("template_enabled")}
+    if enabled != {guid for guid, field in fields.items() if field.get("template_enabled")}:
+        raise InputContractError("validateDataset changed which parameters may be used by the source")
     for op in actions:
         if op["action"] == "add_source":
             expected = op["source"]
@@ -52,6 +59,10 @@ def _check_actions(actions: list, state: dict) -> None:
             actual = fields.get(expected["guid"])
             if actual is None:
                 raise InputContractError("validateDataset omitted an authored field GUID")
+            if expected.get("calc_mode") == "parameter":
+                check_parameter_result(expected, actual)
+            elif "default_value" in expected and expected["default_value"] != actual.get("default_value"):
+                raise InputContractError("validateDataset changed an authored field default")
             for key in (
                 "title",
                 "calc_mode",
@@ -60,7 +71,6 @@ def _check_actions(actions: list, state: dict) -> None:
                 "formula",
                 "cast",
                 "aggregation",
-                "default_value",
                 "parameter_type",
             ):
                 if key in expected and expected[key] != actual.get(key):
@@ -78,7 +88,7 @@ def check_create_policies(state: object) -> None:
             raise InputContractError("The Dataset create converter cannot preserve this rls policy")
 
 
-def validated_dataset_builder(client, builder, api, validation_registry, create_registry):
+def validated_dataset_builder(client, builder, api, validation_registry, create_registry, *, parameters):
     """Freeze the validated state and use SDK raw creation once, without a second validation round trip."""
     spec = builder.to_spec()
     payload = DatasetConverter.from_domain_create_validate_step(
@@ -88,6 +98,7 @@ def validated_dataset_builder(client, builder, api, validation_registry, create_
         refresh_sources=True,
         actions=spec.actions,
     )
+    bind_parameter_actions(payload["data"]["updates"], parameters)
     workbook_id = spec.location.value if spec.location.kind == "workbook" else None
     payload.update(dataset_workbook_context(validation_registry, "validateDataset", workbook_id))
     validation_registry.validate("validateDataset", payload)
@@ -105,5 +116,8 @@ def validated_dataset_builder(client, builder, api, validation_registry, create_
     body = DatasetConverter.from_raw_create(RawCreateSpec(**args)).to_payload()
     if body.get("workbook_id") != workbook_id:
         raise InputContractError("Validated and created Dataset destinations must match")
+    if parameters and (body["dataset"].get("template_enabled") != state.get("template_enabled")
+                       or body["dataset"].get("result_schema") != state.get("result_schema")):
+        raise InputContractError("The Dataset converter changed the validated parameter contract")
     create_registry.validate("createDataset", body)
     return client.raw.create.dataset(**args), {"name": spec.name, "dataset": body["dataset"]}

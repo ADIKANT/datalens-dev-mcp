@@ -16,7 +16,7 @@ module.exports = function renderHeatmap(data, presentation) {
         const columns = data.column_labels || [];
         const values = data.values || [];
         // @include dataMessages
-        const messages = dataMessages(en);
+        const messages = dataMessages(en, data?.coverage);
         // Сообщение об ошибке или пустой выборке выводится вместо таблицы.
         const status = key => Editor.generateHtml(
           `<div role="status">${messages[key]}</div>`);

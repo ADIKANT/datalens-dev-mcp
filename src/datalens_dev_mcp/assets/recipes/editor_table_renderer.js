@@ -4,6 +4,34 @@ module.exports = function editorTable(data, config) {
   // @include comparisonFormat
   const columns = config.table.columns;
   const facts = data.rows || [];
+  // Неполные строки не попадают в сортировку, итоги и выгрузку.
+  if (data.state === 'incomplete' && data.coverage?.complete === false &&
+    data.coverage.reason === 'source_row_limit') {
+    const en = config.locale === 'en';
+    const name = en ? 'Row limit reached' : 'Лимит строк достигнут';
+    const value = en ? 'Narrow the filters to see all matching rows.' :
+      'Сузьте отбор, чтобы увидеть все подходящие строки.';
+    const css = {
+      'text-align': 'left',
+      'white-space': 'normal'
+    };
+    return {
+      head: [{
+        id: 'notice',
+        name,
+        type: 'text',
+        css
+      }],
+      rows: [{
+        cells: [{
+          type: 'text',
+          value,
+          css
+        }]
+      }],
+      footer: []
+    };
+  }
   if (data.state && !['ready', 'no_data'].includes(data.state)) {
     throw new Error('Table data unavailable: ' + data.state);
   }

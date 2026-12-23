@@ -40,6 +40,10 @@ SOURCE_ACTIONS = {
         "The estimate does not measure elapsed time."
     ),
     "memory_limit": "Inspect the query plan and memory use with the source owner before retrying.",
+    "join_using_unsupported": (
+        "ClickHouse rejected multiple JOIN clauses with USING in one SELECT. Review explicit ON conditions "
+        "and verify the keys, row counts and totals before retrying."
+    ),
     "invalid_sql": "Check the SQL dialect and field references with the source owner. Keep SQL and values private.",
     "backend_timeout": "Check the DataLens backend request deadline separately from source execution and client time.",
     "processing_timeout": "Check chart response processing separately from source execution and client time.",
@@ -74,6 +78,9 @@ def public_source_code(value: Any) -> str | None:
     return value if isinstance(value, str) and value in _PUBLIC_SOURCE_CODES else None
 
 
+_MULTIPLE_USING = "Code: 48. DB::Exception: Multiple USING statements are not supported"
+
+
 def data_source_issue(item: dict, status: int | None = None) -> str | None:
     if status in {401, 403}:
         return "authentication" if status == 401 else "permission"
@@ -82,6 +89,13 @@ def data_source_issue(item: dict, status: int | None = None) -> str | None:
         return _SOURCE_CODES[code]
     if item.get("message") == "Data source refused connection":
         return "connection"
+    # Code 48 alone covers unrelated unsupported operations. Never retain the query suffix.
+    for field in ("exception", "message"):
+        text = item.get(field)
+        if isinstance(text, str) and (text == _MULTIPLE_USING or text.startswith(
+            (_MULTIPLE_USING + ": While processing ", _MULTIPLE_USING + " (NOT_IMPLEMENTED)")
+        )):
+            return "join_using_unsupported"
     return None
 
 

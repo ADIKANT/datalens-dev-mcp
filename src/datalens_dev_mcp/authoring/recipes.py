@@ -132,12 +132,16 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
     })
     dataset_recipes = {"kpi_sparkline", "comparison_matrix", "weekly_totals_table"}
     supports_rows = bool(recipe.get("row_shapes") or recipe_id in {"period_series", "kpi_sparkline", "heatmap"})
+    if supports_rows or recipe_id in dataset_recipes:
+        schema["properties"]["source_limit"] = {
+            "type": "integer", "minimum": 1, "maximum": 100000,
+            "description": "Output row budget for a Dataset binding. Inspect summary.source_plan for the extra coverage row.",
+        }
     if supports_rows:
         schema["properties"]["row_fields"] = {
             "type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1},
             "description": "Map output roles to saved Dataset GUIDs. KPI requires calendar_window. One record per output row.",
         }
-        schema["properties"]["source_limit"] = {"type": "integer", "minimum": 1, "maximum": 99999}
         schema["allOf"] = [{"if": {"required": ["row_fields"]},
                             "then": {"required": ["fields", "dataset_id"]}}]
     if recipe["technology"] == "wizard":
@@ -302,7 +306,7 @@ def compile_recipe(
     if "row_fields" in bindings:
         from datalens_dev_mcp.authoring.dataset_source import row_dataset_source
 
-        bindings = {**bindings, "source": row_dataset_source(bindings)}
+        bindings = {**bindings, "source": row_dataset_source(bindings, selector=recipe_id == "selector_group")}
     # Retain the input contract, not generated Sources, so validation recompiles
     # owned queries after a presentation change instead of trusting stale code.
     if "dataset_source" in bindings:

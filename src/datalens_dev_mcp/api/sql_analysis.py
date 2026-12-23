@@ -74,6 +74,39 @@ def literal_sql_issue(query: str) -> tuple[str, int] | None:
     return extra
 
 
+def join_using_warnings(query: object, path: str, *, parsed=None) -> list[dict[str, str]]:
+    """Review a ClickHouse compatibility risk, never infer an engine or echo SQL."""
+    if not isinstance(query, str) or len(query) > 1_000_000 or query.lower().count("using") < 2:
+        return []
+    from sqlglot import exp
+
+    if parsed is None:
+        try:
+            parsed = statements(query, "clickhouse")
+        except InputContractError:
+            # A draft can still contain provider placeholders or another dialect.
+            return []
+    for statement in parsed:
+        for select in statement.find_all(exp.Select):
+            seen = False
+            for join in select.args.get("joins") or ():
+                if join.kind == "ARRAY":
+                    break
+                keys = join.args.get("using")
+                if not keys:
+                    continue
+                if seen:
+                    line = keys[0].meta.get("line")
+                    location = f"Строка {line} в тексте SQL. " if line else ""
+                    return [{"code": "sql_multiple_join_using", "path": path, "message": (
+                        location + "В одном SELECT несколько JOIN с USING. Поддержка в ClickHouse зависит "
+                        "от анализатора. Проверьте движок и условия ON с явными именами таблиц. "
+                        "Сверьте ключи, число строк и итог после каждого соединения."
+                    )}]
+                seen = True
+    return []
+
+
 def validate_alert(query: str):
     from sqlglot import exp
 
@@ -209,7 +242,9 @@ def analyze(query: str, connector: str, *, environment: str, writable: bool, rea
                 )[:50],
             }
         )
+    warnings = join_using_warnings(query, "query", parsed=parts) if dialect == "clickhouse" else []
     return {
+        **({"warnings": warnings} if warnings else {}),
         "statements": statements_meta,
         "statement_count": len(parts),
         "dialect": dialect or "generic",

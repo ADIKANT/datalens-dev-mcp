@@ -457,7 +457,9 @@ def test_installed_metric_examples_render_the_claimed_shares_links_and_days(tmp_
 
     guide = Path(__file__).parents[2] / "skills/datalens-editor/references/metric-examples.md"
     body = guide.read_text(encoding="utf-8")
-    views = []
+    from test_source_runtime_contracts import _run_sources
+
+    drafts = []
     for i, sample in enumerate(body.split("```json\n")[1:]):
         args = json.loads(sample.split("```")[0])
         result = call_tool("dl_compile_recipe", dict(args, project_root=str(tmp_path),
@@ -465,12 +467,30 @@ def test_installed_metric_examples_render_the_claimed_shares_links_and_days(tmp_
         assert not result["isError"], result["structuredContent"]
         ref = result["structuredContent"]["draft_reference"]
         assert not call_tool("dl_editor_validate", {"drafts": [ref]})["isError"]
-        views.append(runtime(json.loads(Path(ref["artifact_path"]).read_text(encoding="utf-8"))))
-    contribution, table = views
+        drafts.append(json.loads(Path(ref["artifact_path"]).read_text(encoding="utf-8")))
+    contribution, table = runtime(drafts[0]), runtime(drafts[1])
+    groups = drafts[2]
     assert "25,0%" in contribution["html"] and "50,0%" in contribution["html"]
     assert table["native"]["rows"][0]["cells"][0]["link"]["href"].endswith("/x%2Fy")
     assert "link" not in table["native"]["rows"][1]["cells"][0]
     assert table["raw"][1:] == [["Группа 1", -12], ["Группа 2", 6]]
+    records = [{"Группа": k, "Объем": v} for k, v in zip("ABCD", (0, None, 2, 7))]
+    for selection in ([], ["A", "B", "C"], ["missing"], []):
+        query = _run_sources(groups["tabs"], {"group_filter": selection})
+        assert query["limit"] == 4
+        where = query["where"]
+        assert where == ([{"column": "Группа", "type": "title", "operation": "IN", "values": selection}]
+                         if selection else [])
+        rows = [r for r in records if not where or r["Группа"] in where[0]["values"]]
+        view = runtime(groups, records=rows)
+        if len(rows) == 3:
+            assert view["raw"][1:] == [["A", 0], ["B", None], ["C", 2]]
+        else:
+            assert "raw" not in view
+            if rows:
+                assert view["native"]["head"][0]["id"] == "notice"
+            else:
+                assert not view["native"]["rows"]
     adapter = body.split("```js\n")[1].split("```")[0]
     program = adapter + """
 const check = require("node:assert/strict");

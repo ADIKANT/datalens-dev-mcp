@@ -60,6 +60,36 @@ Follow the [Editor table contract](https://yandex.cloud/ru/docs/datalens/charts/
 
 Check the negative and positive extents, the numerical sort, the second row without a link and the exported columns. Confirm the destination before using real links. Keep totals numeric and compute non-additive totals at the source.
 
+## Row coverage
+
+Use this synthetic input with `dl_compile_recipe` and validate the returned draft. Replace the synthetic identifiers with confirmed Dataset metadata before any live work.
+
+```json
+{
+  "recipe_id": "editor_table",
+  "bindings": {
+    "client_ref": "volume-table",
+    "object_name": "Объем по группам",
+    "hint": "Количество единиц по каждой группе за выбранный период.",
+    "dataset_id": "sample-dataset",
+    "fields": [{"guid": "group", "title": "Группа"}, {"guid": "units", "title": "Объем"}],
+    "row_fields": {"group": "group", "units": "units"},
+    "columns": [{"key": "group", "label": "Группа"}, {"key": "units", "label": "Объем, шт.", "kind": "number"}],
+    "source_limit": 3,
+    "selectors": [{"param_name": "group_filter", "field_guid": "group", "operation": "IN",
+                   "empty_selection": "all", "default": []}]
+  }
+}
+```
+
+Inspect `summary.source_plan.queries` for `limit=4`, `output_limit=3` and `coverage=limit_plus_one`. Start with four matching groups. Expect a limit notice, no partial total and no raw data export. Select three groups with values 0, NULL and 2. All three must be present with distinct values in the raw output. Choose a missing group to check the empty state. Reset and wait for the limit notice again. A provider error must still surface separately.
+
+The packaged row templates, matrix, weekly totals and daily KPI check for one extra row. At the provider cap, equality can leave coverage unknown. A lower upstream cap, a failed source or an incomplete page still needs independent investigation. With separate period totals each total requests up to two rows to detect a grouping error. A full total can remain visible when the trend is incomplete. The card explains why the line is hidden and suppresses raw export until the series is complete.
+
+For a grouped selector, check the query limit and the visible choices separately. The list signals a partial result if either limit applies. A dynamic control keeps the current codes, search, other controls and reset. Static choices and date ranges remain independent. Confirm that the complete list can be reached through a narrowing selector or a supported search at the source. Local search only covers loaded choices.
+
+For an existing Editor chart, `source_row_limit_throw` flags common guards that abort Prepare on a row count. Inspect the exact path and query. Keep checks for incomplete results, bad columns, source errors and invalid grain. A threshold in code is specific to that chart. Verify the number of qualifying records independently, including the exact limit and the next row. Push filters or safe aggregation to the source. For detail, use stable paging only when the source provides it. A table paginator can only display rows that reached the chart. Never hide excess rows with a slice or show a partial total.
+
 ## Source shape and failures
 
 Check the named source event, cutoff and schema before extracting the payload. For a [ClickHouse sumMap](https://clickhouse.com/docs/sql-reference/aggregate-functions/reference/summap) with one value array, bind the two parallel arrays by position. A two-element array of pairs is ambiguous. Choose its shape from the verified source contract. The following adapter accepts a day-of-month tuple for **one month**. It preserves gaps, null and measured zero. For several months include the month in the key.

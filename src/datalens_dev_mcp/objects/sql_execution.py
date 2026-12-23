@@ -91,7 +91,8 @@ def _review(runtime, change):
     return preview_result(
         runtime,
         change,
-        evidence=[method, evidence, revision, body, book, source, analysis],
+        evidence=[method, evidence, revision, body, book, source,
+                  {key: value for key, value in analysis.items() if key != "warnings"}],
         method=method,
         workbook_id=book,
         revision_id=revision,

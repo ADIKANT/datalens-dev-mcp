@@ -514,6 +514,9 @@ def test_public_preview_rejects_schema_drift_on_every_page(install_runtime, drif
 @pytest.mark.parametrize("status,body,code,issue", [
     (422, {"code": "ERR.DS_API.DB.SOURCE_CONNECT_ERROR"}, "source_error", "connection"),
     (400, {"error": {"code": "ERR.DS_API.DB.SOURCE_ERROR.TIMEOUT"}}, "source_error", "query_timeout"),
+    (422, {"details": {"sources": [
+        {"exception": "Code: 48. DB::Exception: Multiple USING statements are not supported: While processing private-SQL"}
+    ]}}, "source_error", "join_using_unsupported"),
     (422, {"code": "ERR.DS_API.ROW_COUNT_LIMIT"}, "data_limit_exceeded", None),
     (422, {"details": {"sources": [{"status": 403, "code": "PRIVATE_FIELD"}]}}, "source_error", "permission"),
     (403, {"code": "ERR.DS_API.DB.SOURCE_CONNECT_ERROR"}, "permission_denied", None),

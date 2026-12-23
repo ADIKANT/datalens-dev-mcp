@@ -93,7 +93,9 @@ def dataset_builder(client: Any, connection: Any, specification: Mapping[str, An
     This function only configures a builder. Its caller owns the single external
     ``build()`` mutation and the subsequent readback.
     """
-    allowed = {"connection_id", "source", "fields", "parameters", "description"}
+    from datalens_dev_mcp.dataset.parameters import typed_parameters
+
+    allowed = {"connection_id", "source", "fields", "parameters", "description", "template_enabled"}
     if set(specification) - allowed:
         raise ValueError(f"unsupported Dataset settings: {sorted(set(specification) - allowed)}")
     connection_id = specification.get("connection_id")
@@ -181,26 +183,12 @@ def dataset_builder(client: Any, connection: Any, specification: Mapping[str, An
             if key in field:
                 kwargs[key] = field[key]
         builder.add_field(**kwargs)
-    parameters_spec = specification.get("parameters") or []
-    if not isinstance(parameters_spec, list):
-        raise TypeError("Dataset parameters must be a list")
-    for parameter in parameters_spec:
-        if not isinstance(parameter, Mapping):
-            raise TypeError("Dataset parameter must be an object")
-        required = (parameter.get("name"), parameter.get("type"), parameter.get("default"))
-        if (
-            not isinstance(required[0], str)
-            or not required[0]
-            or not isinstance(required[1], str)
-            or required[2] is None
-        ):
-            raise ValueError("Dataset parameter requires name, type and default")
-        builder.add_parameter(
-            name=required[0],
-            type=required[1],
-            default=required[2],
-            guid=str(parameter["guid"]) if parameter.get("guid") else None,
-        )
+    parameters = typed_parameters(specification)
+    if "template_enabled" in specification:
+        builder.update_setting(name="template_enabled", value=specification["template_enabled"])
+    for parameter in parameters:
+        builder.add_parameter(name=parameter["name"], type=parameter["type"],
+                              default=parameter["default"], guid=parameter.get("guid"))
     return builder
 
 

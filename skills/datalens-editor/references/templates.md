@@ -17,7 +17,7 @@ Use these defaults after selecting Editor for a new chart. A small edit to an ex
 
 ## Data slots
 
-Prefer a saved Dataset. Bind its exact `dataset_id`, saved `fields` with GUIDs and titles, and `row_fields` mapping output roles to those GUIDs. This generates Meta, Params, Sources and Prepare. Selectors use the same verified fields. Set `source_limit` to a bounded result size. The extra-row probe detects truncation. Never render a partial sum as a full total.
+Prefer a saved Dataset. Bind its exact `dataset_id`, saved `fields` with GUIDs and titles, and `row_fields` mapping output roles to those GUIDs. This generates Meta, Params, Sources and Prepare. Selectors use the same verified fields. Set `source_limit` to a bounded result size. Use the [row coverage example](metric-examples.md#row-coverage) to check the extra row, independent totals, partial choices and reset. At 100,000 rows no extra row can be requested. Treat a full page there as incomplete. Never render a partial sum as a full total.
 
 For multiple Dataset queries use `dataset_source.queries` and `dataset_source.prepare_js`. For an existing authorized API or explicitly requested QL connection, `direct_source` accepts the verified `connection_id` and the matching request. Map the observed `sourceEvents` into the selected data shape in `prepare_js`. Verify response shape and filter behavior first.
 

@@ -9,7 +9,7 @@ module.exports = function sourceStatus(data, config) {
         const escape = x => String(x ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
           .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
         const rows = data.rows || [];
-        const messages = dataMessages(en);
+        const messages = dataMessages(en, data?.coverage);
         const reason = messages[data.state] || (!rows.length ? messages.no_data : '');
         if (reason) return Editor.generateHtml('<div role="status">' + escape(reason) +
           '</div>');

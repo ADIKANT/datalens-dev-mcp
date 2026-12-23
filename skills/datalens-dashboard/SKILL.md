@@ -37,4 +37,6 @@ Route field/native chart changes to `datalens-dataset-wizard`, JavaScript runtim
 
 For unknown effects follow [repeat-effect recovery](references/authorized-scope.md#unknown-outcomes-and-repeat-effects): only proven non-application or separate informed repeat authorization permits another attempt. Failed reconciliation, absent inventory and a new operation_id do not make a retry safe.
 
+When a chart is reused across views, [keep parameters local to each widget tab](references/composition.md#parameters-in-a-group-of-charts). Check the default, explicit periods, no rows and reset. Time selectors separately.
+
 For a new dashboard use widget titles and methodology hints, left-aligned labels and two grid units per selector row. Let the group reserve space for its buttons. Use independent KPIs. Combine alternatives in a `chart_group` only if they answer one question. Give a time trend and a ranking separate widgets. Put the legend directly beside the mode controls. Explain derived fields on header hover. Check the [native placement example](references/composition.md#native-placement-in-api-v3). Verify every affected tab and inner view, scrolling each page to the bottom. Use [interactive acceptance](references/decision-quality.md#evidence-and-interactive-acceptance) for wide, laptop and 420 px layouts in both themes.

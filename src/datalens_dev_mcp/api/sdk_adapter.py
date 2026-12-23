@@ -763,6 +763,7 @@ class SdkAdapter:
                                           registry=self._registry("createDataset"))
                 builder, expected_readback = validated_dataset_builder(
                     client, request, self._direct_api(), self._registry("validateDataset"), self._registry("createDataset"),
+                    parameters=specification.get("parameters", []),
                 )
                 effect_started = True
                 value = builder.build()

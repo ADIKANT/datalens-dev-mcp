@@ -689,7 +689,9 @@ def _validate_wizard(draft: Mapping[str, Any], *, installation: str = "yacloud",
 
 def _validate_typed_dataset(specification: Mapping[str, Any]) -> list[dict[str, str]]:
     errors: list[dict[str, str]] = []
-    supported = {"connection_id", "source", "fields", "parameters", "description"}
+    from datalens_dev_mcp.dataset.parameters import typed_parameters
+
+    supported = {"connection_id", "source", "fields", "parameters", "description", "template_enabled"}
     for setting in sorted(set(specification) - supported):
         errors.append(
             _error(
@@ -788,15 +790,10 @@ def _validate_typed_dataset(specification: Mapping[str, Any]) -> list[dict[str, 
                         "Dataset calculation requires a nonempty formula",
                     )
                 )
-    parameters = specification.get("parameters", [])
-    if not isinstance(parameters, list):
-        errors.append(
-            _error(
-                "dataset_parameters_invalid",
-                "dataset/parameters",
-                "Dataset parameters must be an array",
-            )
-        )
+    try:
+        typed_parameters(specification)
+    except InputContractError as exc:
+        errors.append(_error("dataset_parameters_invalid", "dataset/parameters", str(exc)))
     return errors
 
 

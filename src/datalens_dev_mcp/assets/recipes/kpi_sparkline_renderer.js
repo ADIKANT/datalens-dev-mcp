@@ -50,11 +50,12 @@ module.exports = function renderKpi(data, config) {
   const role = assessment > 0 ? 'positive' : assessment < 0 ? 'negative' : 'neutral';
   const color = config.color_plan?.signals?.[role];
   const signal = /^#[0-9a-f]{6}$/i.test(color || '') ? color : null;
-  const changeInk = signal ?
-    'color-mix(in srgb, ' + signal + ' 46%, var(--g-color-text-primary,#111827))' :
-    assessment > 0 ? 'var(--g-color-text-positive,#0B8043)' :
-    assessment < 0 ? 'var(--g-color-text-danger,#B3261E)' :
-    'var(--g-color-text-secondary,#5F6368)';
+  // Смешиваем цвет изменения с цветом текста темы, чтобы сохранить контраст на темном фоне.
+  const mixInk = ink => `color-mix(in srgb, ${ink} 46%, var(--g-color-text-primary,#111827))`;
+  const changeInk = signal ? mixInk(signal) :
+    assessment > 0 ? `var(--g-color-text-positive,${mixInk('#0B8043')})` :
+    assessment < 0 ? `var(--g-color-text-danger,${mixInk('#B3261E')})` :
+    'var(--g-color-text-secondary,var(--g-color-text-primary,#5F6368))';
 
   // На точках других дат сохраняем обычную точность показателя.
   function pointLabel(point) {
@@ -100,7 +101,7 @@ module.exports = function renderKpi(data, config) {
         const state = prepared?.state || (Number.isFinite(prepared?.value) ? 'ready' :
           'no_data');
         // @include dataMessages
-        const messages = dataMessages(en);
+        const messages = dataMessages(en, prepared?.coverage);
         if (messages[state]) {
           return Editor.generateHtml('<div role="status">' + messages[state] + '</div>');
         }
@@ -175,10 +176,9 @@ module.exports = function renderKpi(data, config) {
           const positive = model.assessment > 0;
           const negative = model.assessment < 0;
           const signal = model.signal;
+          const tone = positive ? 'positive-light' : negative ? 'danger-light' : 'generic';
           const bg = signal ? 'color-mix(in srgb, ' + signal + ' 13%, transparent)' :
-            positive ? 'var(--g-color-base-positive-light,#E6F4EA)' :
-            negative ? 'var(--g-color-base-danger-light,#FDECEC)' :
-            'var(--g-color-base-generic,#F3F4F6)';
+            `var(--g-color-base-${tone},color-mix(in srgb, currentColor 7%, transparent))`;
           const style =
             `font-size:${deltaSize}px;background:${bg};color:${model.changeInk};font-weight:700;` +
             `padding:4px ${narrow ? 5 : 8}px;border-radius:6px;overflow-wrap:anywhere`;
@@ -198,10 +198,17 @@ module.exports = function renderKpi(data, config) {
             escape(model.previous) + unitFor(prepared.previous) + '</div>';
         }
 
+        // Отдельный итог не зависит от полноты ряда по датам.
+        if (state === 'trend_incomplete' && presentation.kpi.sparkline !== false) {
+          const notice = en ? 'Trend hidden. Narrow the filters.' :
+            'Динамика скрыта. Сузьте отбор.';
+          html +=
+            `<div role="status" style="font-size:12px;color:${muted}">${notice}</div>`;
+        }
         // Отделяем пропуски, чтобы линия не проходила через неизвестные даты.
-        const points = presentation.kpi.sparkline !== false && Array.isArray(prepared
-            .points) ?
-          prepared.points : [];
+        const points = state !== 'trend_incomplete' && presentation.kpi.sparkline !==
+          false &&
+          Array.isArray(prepared.points) ? prepared.points : [];
         const values = points.map(point => point?.value ?? point);
         const prior = points.map(point => point?.previous);
         const previousVisible = model.comparisonEnabled && prior.some(Number.isFinite);

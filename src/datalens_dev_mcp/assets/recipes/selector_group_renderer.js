@@ -1,6 +1,9 @@
 // При длинном списке сохраняем выбранные коды и соседние фильтры. Ошибки источника не скрываем.
 module.exports = function selectorGroup(data, definitions, config) {
-  if (!Array.isArray(data.rows) || data.state && !['ready', 'no_data'].includes(data.state)) {
+  const limited = data.state === 'incomplete' && data.coverage?.complete === false &&
+    data.coverage.reason === 'source_row_limit';
+  if (!Array.isArray(data.rows) || (!limited && data.state && !['ready', 'no_data'].includes(data
+      .state))) {
     throw new Error('Check selector rows');
   }
   const params = Editor.getParams();
@@ -49,7 +52,8 @@ module.exports = function selectorGroup(data, definitions, config) {
       if (visible.size >= limit) break;
       visible.set(value, title);
     }
-    const partial = items.size > limit || Array.from(items.keys()).some(k => !visible.has(k));
+    const partial = (limited && !spec.options) || items.size > limit ||
+      Array.from(items.keys()).some(k => !visible.has(k));
     const hint = en ? 'Limited list. Narrow the filters' : 'Неполный список. Уточните отбор';
     return {
       ...common,

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.13.3
+
+- Flag repeated JOIN clauses with USING in one SELECT on ClickHouse and in literal chart SQL. Distinguish the specific analyzer error from other source failures without returning provider text. Document how to check join keys, totals and query cost.
+- Preserve explicit Dataset parameter defaults, source settings and closed period constraints during typed creation. Check one reused chart across views and show individual paths in expanded dashboard previews when IDs stay aligned. Measure chart and selector readiness separately.
+- Detect Editor row guards that abort rendering. Probe for one extra Dataset row, keep full results at the requested limit and withhold partial facts and exports. Keep independent period totals visible when the trend is incomplete. Mark partial choices while preserving the selection and other controls.
+- Keep KPI changes readable when the host omits badge colors. Exercise the fallback palette in light and dark browser checks.
+
 ## 1.13.2
 
 - Count Wizard series on the measure axis. Keep legends for multiple measures, secondary axes, color and shape splits and gradients. Preserve explicit settings and warn only for a plain single series.

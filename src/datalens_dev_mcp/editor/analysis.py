@@ -212,48 +212,60 @@ def _composed_label(fragment: Node) -> bool:
     )
 
 
-_SELECTOR_GUARDS = Query(LANGUAGE, """
+_OVERFLOW_GUARDS = Query(LANGUAGE, """
     (lexical_declaration "const" (variable_declarator name: (identifier) value: (binary_expression)) @local)
+    (lexical_declaration "const" (variable_declarator name: (identifier) value: (number)) @bound)
     (if_statement
         condition: (parenthesized_expression) @condition
         consequence: [(throw_statement) (statement_block . (comment)* . (throw_statement))])
 """)
 
 
-def _length_cap(node: Node) -> bool:
+def _length_cap(node: Node, scope: int, bounds: dict, rows_only: bool) -> bool:
     # Ignore empty-list and uniqueness checks. These do not indicate pagination.
     if node.type != "binary_expression" or node.child_by_field_name("operator").text not in (b">", b">="):
         return False
     left = node.child_by_field_name("left")
     right = node.child_by_field_name("right")
-    return (
-        left.type == "member_expression"
-        and left.child_by_field_name("property").text == b"length"
-        and right.type == "number"
-        and bool(re.fullmatch(rb"(?:[2-9]|[1-9][0-9]+)", right.text))
-    )
+    if left.type != "member_expression" or left.child_by_field_name("property").text != b"length":
+        return False
+    if rows_only:
+        rows = left.child_by_field_name("object")
+        if rows.type == "member_expression":
+            rows = rows.child_by_field_name("property")
+        if rows.type not in ("identifier", "property_identifier") or not re.fullmatch(
+            rb"(?:rows|[A-Za-z_$][\w$]*(?:Rows|_rows))", rows.text
+        ):
+            return False
+    if right.type == "identifier":
+        decl = bounds.get((scope, right.text))
+        if not decl or decl.end_byte >= node.start_byte:
+            return False
+        right = decl.child_by_field_name("value")
+    return right.type == "number" and bool(re.fullmatch(rb"(?:[2-9]|[1-9][0-9]+)", right.text.replace(b"_", b"")))
 
 
-def _overflow_guards(root: Node):
+def _overflow_guards(root: Node, *, rows_only: bool = False):
     """Match direct bounds and preceding local constants in the same lexical block."""
-    nodes = QueryCursor(_SELECTOR_GUARDS).captures(root)
+    nodes = QueryCursor(_OVERFLOW_GUARDS).captures(root)
+    bounds = {(d.parent.parent.id, d.child_by_field_name("name").text): d for d in nodes.get("bound", ())}
     caps = {
         (decl.parent.parent.id, decl.child_by_field_name("name").text): decl.end_byte
         for decl in nodes.get("local", ())
-        if _length_cap(decl.child_by_field_name("value"))
+        if _length_cap(decl.child_by_field_name("value"), decl.parent.parent.id, bounds, rows_only)
     }
     for guard in sorted(nodes.get("condition", ()), key=lambda node: node.start_byte):
         # Do not classify mixed validation failures (e.g. unknown field OR damaged response).
         pending = [guard]
+        scope = guard.parent.parent.id
         while pending:
             node = pending.pop()
             if node.type == "parenthesized_expression" or (
                 node.type == "binary_expression" and node.child_by_field_name("operator").text == b"&&"
             ):
                 pending.extend(_children(node))
-            elif _length_cap(node) or (
-                node.type == "identifier"
-                and caps.get((guard.parent.parent.id, node.text), guard.end_byte) < guard.start_byte
+            elif _length_cap(node, scope, bounds, rows_only) or (
+                node.type == "identifier" and caps.get((scope, node.text), guard.end_byte) < guard.start_byte
             ):
                 yield guard
                 break
@@ -264,6 +276,10 @@ def _static_query(node: Node) -> str | None:
     parent = node.parent
     if not parent or parent.type == "binary_expression":
         return None
+    if node.type == "template_string":
+        if parent.type in ("call_expression", "array") or any(c.type != "string_fragment" for c in node.named_children):
+            return None
+        return node.text[1:-1].decode()
     if parent.type != "array" or parent.named_child_count == 1:
         return _literal(node)
     if parent.named_child(0) != node:
@@ -279,10 +295,13 @@ def _static_query(node: Node) -> str | None:
     return None
 
 
-def _sql_warnings(root: Node):
-    from datalens_dev_mcp.api.sql_analysis import literal_sql_issue
+_SQL_LITERALS = Query(LANGUAGE, "[(string) (template_string)] @literal")
 
-    literals = QueryCursor(_QUOTED_STRINGS).captures(root).get("literal", ())
+
+def _sql_warnings(root: Node, path: str, lines: list[int]):
+    from datalens_dev_mcp.api.sql_analysis import join_using_warnings, literal_sql_issue
+
+    literals = QueryCursor(_SQL_LITERALS).captures(root).get("literal", ())
     for node in sorted(literals, key=lambda token: token.start_byte):
         if not re.match(rb"(?:\s|\\[nrt])*(?:with|select)\b", node.text[1:], re.IGNORECASE):
             continue
@@ -290,8 +309,16 @@ def _sql_warnings(root: Node):
             sql = _static_query(node)
         except (SyntaxError, ValueError, TypeError, RecursionError):
             continue
-        if sql and (issue := literal_sql_issue(sql)):
-            yield node.start_byte, *issue
+        if not sql:
+            continue
+        location = f"{path}/{bisect_right(lines, node.start_byte) + 1}"
+        if issue := literal_sql_issue(sql):
+            code, line = issue
+            details = ("Проверьте парные скобки." if code == "sql_delimiter_mismatch" else
+                       "У if больше трех аргументов. Для нескольких условий в ClickHouse проверьте multiIf.")
+            yield {"code": code, "path": location, "message": f"Строка {line} в тексте SQL. {details}"}
+        else:
+            yield from join_using_warnings(sql, location)
 
 
 def source_advice(source: str, path: str) -> list[dict[str, str]]:
@@ -300,20 +327,22 @@ def source_advice(source: str, path: str) -> list[dict[str, str]]:
         result.append({"code": code, "path": f"{path}/{row + 1}", "message": message})
 
     root = tree(source)
+    lines = [m.start() for m in re.finditer(b"\n", source.encode())]
     if path.endswith("/controls.js") and not root.has_error and "throw" in source:
         for guard in _overflow_guards(root):
-            add("selector_overflow_throw", guard.start_point.row,
+            add("selector_overflow_throw", bisect_right(lines, guard.start_byte),
                 "Проверьте фильтр при превышении лимита вариантов. Ошибка остановит весь блок. "
                 "Оставьте доступными поиск, предыдущие поля и сброс выбора.")
+    if path.endswith("/prepare.js") and not root.has_error and "throw" in source:
+        for guard in _overflow_guards(root, rows_only=True):
+            add("source_row_limit_throw", bisect_right(lines, guard.start_byte),
+                "При достижении порога исключение остановит показ чарта. Сохраните защиту от неполных итогов. "
+                "Проверьте границу выборки, отбор на источнике и возможность показать следующую страницу.")
     nodes = sorted(QueryCursor(_ADVICE).captures(root).get("node", ()), key=lambda n: n.start_byte)
-    lines = [m.start() for m in re.finditer(b"\n", source.encode())]
     comments = [(bisect_right(lines, n.end_byte), n.text.decode()) for n in nodes if n.type == "comment"]
     lowered = source.lower()
     if path.endswith("/sources.js") and not root.has_error and "select" in lowered:
-        for offset, code, line in _sql_warnings(root):
-            details = ("Проверьте парные скобки." if code == "sql_delimiter_mismatch" else
-                       "У if больше трех аргументов. Для нескольких условий в ClickHouse проверьте multiIf.")
-            add(code, bisect_right(lines, offset), f"Строка {line} в тексте SQL. {details}")
+        result.extend(_sql_warnings(root, path, lines))
     if ("rel" in lowered or "vector-effect" in lowered or "data-role" in lowered) and any(
         n.type == "call_expression" and (fn := n.child_by_field_name("function")) and fn.text == b"Editor.generateHtml"
         for n in nodes

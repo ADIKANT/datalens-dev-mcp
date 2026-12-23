@@ -155,7 +155,19 @@ def test_refresh_rechecks_the_profile_before_schema_io(installation, monkeypatch
     assert result["status"] == "scope_mismatch" and not first.calls and not second.calls
 
 
+_USING_FAILURE = "Code: 48. DB::Exception: Multiple USING statements are not supported: While processing private-SQL"
+
+
 @pytest.mark.parametrize("http,document,code,issue,hint", [
+    (422, {"exception": _USING_FAILURE}, "source_error", "join_using_unsupported", "JOIN"),
+    (422, {"details": {"sources": [{"status": 500, "message": _USING_FAILURE}]}},
+     "source_error", "join_using_unsupported", "JOIN"),
+    (422, {"code": "ERR.DB", "exception": "Code: 48. DB::Exception: private-SQL"}, "source_error", None, "source"),
+    (422, {"code": "ERR.DB", "message": "private-SQL " + _USING_FAILURE}, "source_error", None, "source"),
+    (422, {"code": "ERR.DS_API.DB.SOURCE_ERROR.TIMEOUT", "message": _USING_FAILURE},
+     "source_error", "query_timeout", "execution"),
+    (422, {"details": {"sources": [{"exception": _USING_FAILURE}, {"status": 403}]}},
+     "source_error", None, "source"),
     (422, {"code": "ERR.DS_API.DB.SOURCE_CONNECT_ERROR"}, "source_error", "connection", "DNS"),
     (400, {"message": "Data source refused connection"}, "source_error", "connection", "DNS"),
     (400, {"code": "INVALID_ARGUMENT"}, "provider_rejected", None, "request"),

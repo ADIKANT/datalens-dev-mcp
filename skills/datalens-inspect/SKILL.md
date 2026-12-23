@@ -5,7 +5,7 @@ description: Use when reading DataLens metadata, authentication, navigation, ten
 
 # DataLens Inspect
 
-Recover an expired Cloud credential within the current task using [authentication recovery](references/installation-and-sdk.md#authentication-recovery). For chart timeouts follow [chart query evidence](references/direct-reads.md#chart-query-evidence). Keep direct results distinct from separate source checks.
+Recover an expired Cloud credential within the current task using [authentication recovery](references/installation-and-sdk.md#authentication-recovery). For chart timeouts follow [chart query evidence](references/direct-reads.md#chart-query-evidence). Keep direct results distinct from separate source checks. For a slow report, [isolate request fan-out and source cost](../datalens-sql/references/results.md#when-a-dashboard-slows-down).
 
 For differences between Cloud and Enterprise, [choose the active contract](references/installation-and-sdk.md#choose-the-active-contract) before selecting a data revision or relying on a version-specific feature. Use `method_check` from the exact method lookup. An empty page alone cannot establish availability.
 
@@ -14,6 +14,8 @@ Start from the exact project and target URL or ID. Reuse its configured installa
 For a known target confirmed by the current project and API, read that object and only the bindings needed for the question. A workbook URL alongside an exact dashboard/chart ID does not require another workbook card or inventory. Use the workbook's card and paginated inventory when selecting an unknown target, discovering a requested set or proving completeness/absence. Retain the returned completeness boundary; absence from a partial listing proves nothing. Classify actual type/subtype and renderer metadata, distinguishing Wizard, Editor, QL and HTML Page; resolve unknown subtypes with addressed reads. Project examples and browser tabs cannot replace the requested container.
 
 Use [direct reads](references/direct-reads.md) for tool selection, compact projections, pagination and completeness. Distinguish saved and published branches, target and reference, source/static validation and live data or Browser evidence. For a rendered-result request use read-only Browser inspection after scoped API and applicable data checks. Match each [requested behavior](../datalens-dashboard/references/decision-quality.md#checks-by-change) to the evidence that can confirm it. Report a timeout separately from a successful source preview.
+
+For slow dashboards, [measure chart and selector readiness separately](references/direct-reads.md#chart-and-selector-readiness). Include default and explicit parameter states.
 
 For HTTP 429 follow [rate-limit recovery](references/direct-reads.md#rate-limits), retaining the same payload and bounded read scope.
 

@@ -1,5 +1,5 @@
 // Причина отсутствия результата приходит от источника. По пустому массиву ее не угадываем.
-function dataMessages(english) {
+function dataMessages(english, coverage) {
   const result = Object.create(null);
   const pairs = {
     loading: ['Загрузка…', 'Loading…'],
@@ -18,5 +18,9 @@ function dataMessages(english) {
     unsupported_version: ['Версия API не позволяет проверить данные', 'Cannot verify on this API']
   };
   for (const key of Object.keys(pairs)) result[key] = pairs[key][english ? 1 : 0];
+  if (coverage?.complete === false && coverage.reason === 'source_row_limit') {
+    result.incomplete = english ? 'Row limit reached. Narrow the filters.' :
+      'Лимит строк достигнут. Сузьте отбор.';
+  }
   return result;
 }

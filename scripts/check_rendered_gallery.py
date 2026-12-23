@@ -14,7 +14,7 @@ from datalens_dev_mcp.authoring.recipes import compile_recipe, list_recipes
 from datalens_dev_mcp.authoring.template_bindings import editor_examples
 
 
-def gallery(root: Path):
+def gallery(root: Path, *, palette_only=False):
     rows = {}
     recipes = list_recipes()
 
@@ -77,6 +77,11 @@ def gallery(root: Path):
             {"value": v if i != 15 else None, "date": day} for i, (v, day) in enumerate(zip(curve(34), dates(34)))
         ]
         return {"value": amount, "previous": previous, "points": points}
+
+    if palette_only:
+        for direction in ("neutral", "higher_is_better", "lower_is_better"):
+            register(direction, "kpi_sparkline", kpi(), 160, {"kpi": {"direction": direction}})
+        return rows
 
     register("kpi", "kpi_sparkline", kpi(), 160)
     register(
@@ -391,12 +396,41 @@ def check_legend(page):
         raise RuntimeError("Clicking the selected key did not restore all series")
 
 
-def inspect(page, rows, output, width, skin):
+def check_kpi_palette(page, palette):
+    """Read the rendered change even when only primary and secondary theme text colors exist."""
+    page.evaluate(RENDER, palette)
+    ratios = page.evaluate("""() => {
+      const ctx = document.createElement('canvas').getContext('2d');
+      function paint(color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data]
+          .map(c => c / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      }
+      return Array.from(document.querySelectorAll('main section'), el => {
+        const badge = el.querySelector('[data-id="kpi-delta"]');
+        for (const name of ['base-generic', 'base-positive-light', 'base-danger-light',
+                            'text-positive', 'text-danger']) badge.style.setProperty('--g-color-' + name, 'initial');
+        const css = getComputedStyle(badge);
+        paint(getComputedStyle(el).backgroundColor);
+        const bg = paint(css.backgroundColor);
+        const fg = paint(css.color);
+        return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+      });
+    }""")
+    if len(ratios) != len(palette) or min(ratios) < 4.5:
+        raise RuntimeError(f"Low contrast in KPI changes without optional theme colors: {ratios}")
+    page.locator('main').evaluate("el => el.replaceChildren()")
+
+
+def inspect(page, rows, output, width, skin, palette):
     errors = []
     page.on("pageerror", lambda exc: errors.append(str(exc)[:135]))
     page.route("**/*", lambda route: route.abort())
     page.set_content(f'<!doctype html><html><style>{CSS}</style><body class="{skin}"><main></main></body></html>')
     check_toolbar(page)
+    check_kpi_palette(page, palette)
     page.evaluate(RENDER, rows)
     # Chromium paints this SVG attribute, but Editor rejects the entire chart before display.
     if page.locator("svg[vector-effect], svg [vector-effect]").count():
@@ -594,6 +628,7 @@ def main():
         args.output.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory() as tmp:
         rows = gallery(Path(tmp))
+        palette = gallery(Path(tmp), palette_only=True)
     with sync_playwright() as api:
         browser = api.chromium.launch(
             headless=True,
@@ -608,7 +643,7 @@ def main():
                         viewport={"width": width, "height": 870}, color_scheme=skin, service_workers="block"
                     )
                     try:
-                        inspect(page, rows, args.output, width, skin)
+                        inspect(page, rows, args.output, width, skin, palette)
                     finally:
                         page.close()
         finally:

@@ -70,7 +70,69 @@ A minimal manual Wizard draft uses this shape (replace synthetic GUIDs with read
 
 Before changing a formula or relative-date filter, read the exact field GUIDs and provider data types, validate the expression and preview the relevant values. A load-date-like name does not establish time semantics: `date` and `timestamp` are different. Resolve the supported relative-date syntax before saving, not afterward.
 
+## Constrained source parameters
+
+First inspect the [active contract](../../datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract) for the selected installation. Confirm that the connection supports [source parameters](https://yandex.cloud/ru/docs/tutorials/datalens/data-from-ch-dataset-parametrization) and that the source settings are authorized. A chart can reuse an existing parameter without a change to the Dataset.
+
+For typed creation, place ordinary parameters in `dataset.parameters`. Give each a unique name, type, scalar default and, for a stable binding, a unique GUID. Keep direct and calculated columns in `dataset.fields`. The server checks types, including zero and false, then prepares the tagged default for validation. Compare the saved native parameter by GUID, cast and default.
+
+Only opt in to SQL substitution when the request requires it. For a bounded period code, enable templating on the Dataset and on that string parameter, and use a closed list of literal codes in a regex. Typed creation accepts anchored alternatives of letters, digits and underscores, such as `^(full|day|week)$`. Include the default. Never interpolate user SQL, accept arbitrary input or broaden an existing constraint. Retain an existing native `snapshot.dataset` and its `result_schema` when that route is required, including field constraints, source identities and row policies.
+
+This synthetic draft exposes the received code so a test can detect a lost override. Its one-row result checks routing only. Run `dl_editor_validate(drafts=[dataset_draft])` without a destination. Prepare the separate Dashboard request with `dl_editor_validate(drafts=[dashboard_draft], destination={"workbook_id":"verified-id"}, output_dir="private-directory")` using a verified workbook and an absolute private directory. Neither static check executes a source query.
+
+```json
+{
+  "object_type": "dataset",
+  "client_ref": "window-data",
+  "name": "Period totals",
+  "dataset": {
+    "connection_id": "existing-connection-id",
+    "template_enabled": true,
+    "parameters": [
+      {
+        "name": "window_code",
+        "guid": "window_code",
+        "type": "string",
+        "default": "full",
+        "template_enabled": true,
+        "value_constraint": {
+          "type": "regex",
+          "pattern": "^(full|day|week|month|quarter|ytd|year)$"
+        }
+      }
+    ],
+    "source": {
+      "alias": "Totals",
+      "source_type": "CH_SUBSELECT",
+      "parameters": {
+        "manual": true,
+        "subsql": "SELECT '{{window_code}}' AS period_name, 1 AS amount"
+      }
+    },
+    "fields": [
+      {
+        "guid": "window-label",
+        "title": "Period",
+        "kind": "dimension",
+        "source": "period_name"
+      },
+      {
+        "guid": "amount",
+        "title": "Amount",
+        "kind": "measure",
+        "source": "amount",
+        "aggregation": "sum"
+      }
+    ]
+  }
+}
+```
+
+Check [each widget view](../../datalens-dashboard/references/composition.md#parameters-in-a-group-of-charts) on the actual report. Verify that the source receives the selected code and applies the expected date bounds. A successful save or a smaller query result cannot prove that a scan became cheaper. For an existing snapshot compare the native default, `template_enabled` flags, `value_constraint`, source query and `rls2` before and after a narrow edit.
+
 ## Current source readiness
+
+A valid Dataset can still fail when a chart executes its SQL. For a ClickHouse subquery, review `sql_multiple_join_using` at `dataset/source/parameters/subsql` in a typed draft or `dataset/sources/<index>/parameters/subsql` in saved state. Follow [the synthetic join control](../../datalens-sql/references/results.md#control-with-a-two-column-key). Keep identifiers, field mappings, workbook, both revisions, row policies and parameter types intact. Verify the same filters against a bounded preview. Preserve the existing chart technology.
 
 Source specialization has three separate costs: requests declared by the chart, physical Dataset SQL work, and Prepare work after loading. Returning fewer fields does not prove fewer physical scans or removed joins/CTEs. Use the actual request/SQL and available read-only plan/metrics; never assume universal CTE materialization. Preserve date/filter/sort fields even when they are not returning columns. Non-additive KPI totals need source aggregation without an accidental daily grain; distinct actor windows need their union, and ratio/Apdex measures need correct weights and denominators. Keep global daily denominators independent of team selection/top-N. A narrow recent-detail query retains its ordering/tie-breaker and exact requested limit. Do not change connections, credentials, RLS, physical DWH objects or share a result cache across users as an optimization shortcut. Existing Editor consumers may use [explicit Dataset query bindings](../../datalens-editor/references/editor-authoring.md#explicit-dataset-query-needs); preserve Wizard technology for native consumers.
 

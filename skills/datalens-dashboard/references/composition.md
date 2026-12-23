@@ -238,6 +238,37 @@ changes in each selected object, publish each intended revision explicitly, then
 read the published root and dependencies. The manifest is a preflight, not atomic CAS
 or authorization to publish other saved changes. Revision IDs are not object IDs.
 
+## Parameters in a group of charts
+
+One chart can serve several views with different `params`. Keep one native widget tab per view. `main` chooses the initial tab. A [Dataset parameter default](../../datalens-dataset-wizard/references/dataset-wizard-contracts.md#constrained-source-parameters) supplies the value when no override reaches the source. Check chart settings, [dashboard and URL parameters](https://yandex.cloud/ru/docs/datalens/dashboard/dashboard_parameters), aliases, active filters and reset before relying on that default.
+
+For example, place this object in `dashboard.tabs[0].items` after verifying the chart ID and parameter key. Confirm the meaning and timezone of each interval. Define the boundaries of the day, week to date, month to date, quarter to date, year to date and previous calendar year in the source contract. Reuse the existing chart only if the metric, grain and filter scope agree.
+
+```json
+{
+  "kind":"chart_group", "item_id":"totals", "at":[0,0,36,10],
+  "charts":[
+    {"chart_id":"volume","title":"День","params":{"window_code":["day"]},
+     "hint":"Только отчетный день."},
+    {"chart_id":"volume","title":"Неделя","params":{"window_code":["week"]},
+     "hint":"С понедельника по отчетную дату."},
+    {"chart_id":"volume","title":"Месяц","params":{"window_code":["month"]},"main":true,
+     "hint":"С первого дня месяца по отчетную дату."},
+    {"chart_id":"volume","title":"Квартал","params":{"window_code":["quarter"]},
+     "hint":"С начала квартала по отчетную дату."},
+    {"chart_id":"volume","title":"С начала года","params":{"window_code":["ytd"]},
+     "hint":"С 1 января по отчетную дату."},
+    {"chart_id":"volume","title":"Прошлый год","params":{"window_code":["year"]},
+     "hint":"Полный календарный год перед отчетным."}
+  ]
+}
+```
+
+- Check tab labels, hints and access to the last tab at the target widths. Put an independent widget without that override below the test group. Check its effective default, then each view and reset. Distinguish zero, no rows and a failed request.
+- Read `entry.data.tabs[].items[].data.tabs[]`. Compare each native tab ID, selected chart ID, title, order, `isDefault`, parameters and neighboring settings. A repeated chart ID cannot identify a specific view.
+- For a targeted edit, use the native view ID in `dashboard_patch.tabs[].items.update[].charts.update[]`. A patch like `{"params":{"window_code":["week"]}}` changes only the named key. Inspect `dl_object_diff` locally with `include_proposed=true`. Aligned collections with stable IDs give individual paths. A reorder or an ambiguous ID keeps a collection diff. Verify the saved and published revisions separately.
+- For an execution check, use the exact observed parameters. A standalone chart request does not inherit a dashboard view. Compare [chart and selector readiness](../../datalens-inspect/references/direct-reads.md#chart-and-selector-readiness) separately.
+
 ## Native placement in API v3
 
 Use a stable `item_id` for every addressed item. The following fragment fits into `dashboard.tabs[].items`. Replace synthetic identifiers using the exact project reads. Both a literal chart ID and `{"$object_ref":"trend"}` in `chart_id` are supported.

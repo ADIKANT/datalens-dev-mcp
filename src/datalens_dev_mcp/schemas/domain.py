@@ -66,7 +66,7 @@ EVIDENCE_TOOLS = [
     tool("dl_chart_data", "Execute a saved Wizard, QL or Editor chart on its source. Keep per-table order and rawData. "
          "Use timing_only=true for elapsed_ms on success or failed_after_ms on a timed failure, without values or files. "
          "Check dl_capabilities(method='getChartData') for revision_selectors before choosing branch or revision_id. "
-         "Without either, the provider chooses "
+         "Pass effective widget params for each view. Omit the override to check the default. Without either revision selector, the provider chooses "
          "the revision. Historical Editor and QL may require elevated source access.",
          {"chart_id": STR, **REVISION, "params": {"type": "object", "additionalProperties": {
              "anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}},
