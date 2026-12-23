@@ -52,7 +52,11 @@ def parameter_validation(body):
     assert field["cast"] == "string"
     assert field["default_value"] == ("full" if native else {"type": "string", "value": "full"})
     assert field["template_enabled"] is True and field["value_constraint"] == WINDOW["value_constraint"]
-    assert {"action": "update_setting", "setting": {"name": "template_enabled", "value": True}} in data["updates"]
+    setting = {"action": "update_setting", "setting": {"name": "template_enabled", "value": True}}
+    if native:
+        assert data["dataset"]["template_enabled"] is True and setting not in data["updates"]
+    else:
+        assert setting in data["updates"] and not data["dataset"].get("template_enabled")
     result["dataset"]["template_enabled"] = True
     result["dataset"]["result_schema"].append(dict(
         field, default_value="full", data_type="string", type="DIMENSION", valid=True,
@@ -279,6 +283,8 @@ def test_parameter_defaults_stay_typed_and_source_access_stays_off(profile, monk
     def validate(body):
         data, fields, native = _split_parameters(body)
         assert native == (profile.config.installation == "enterprise")
+        assert not data["dataset"].get("template_enabled")
+        assert any(op["action"] == "refresh_source" for op in data["updates"])
         reply = _dataset_validation({"data": data})
         for f, (kind, value, observed) in zip(fields, defaults, strict=True):
             if native:

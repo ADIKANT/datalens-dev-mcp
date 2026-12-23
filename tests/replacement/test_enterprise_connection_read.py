@@ -16,6 +16,7 @@ from test_typed_dashboard_graph import _dataset_validation
 
 from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError
 from datalens_dev_mcp.api.schemas import OperationRegistry, example
+from datalens_dev_mcp.dataset.parameters import parameters_in_result_schema
 
 METADATA = {"db_type": "clickhouse", "connection_request_limits": None, "allow_extracts": "off"}
 
@@ -42,8 +43,17 @@ def _validate_typed(body):
     for field in state["result_schema"]:
         if field["calc_mode"] == "parameter":
             field.update(data_type=field["cast"], valid=True, type="DIMENSION")
-    state["template_enabled"] = next(a["setting"]["value"] for a in body["data"]["updates"]
-                                     if a["action"] == "update_setting" and a["setting"]["name"] == "template_enabled")
+    for op in body["data"]["updates"]:
+        if op["action"] == "update_setting" and op["setting"]["name"] == "template_enabled":
+            state["template_enabled"] = op["setting"]["value"]
+        if state.get("template_enabled") and (
+            (op["action"] == "add_source_avatar" and not op.get("disable_fields_update"))
+            or (op["action"] == "refresh_source" and op["source"].get("force_update_fields"))
+        ):
+            # Automatic field generation and the explicit projection claim the same column titles.
+            state["component_errors"]["items"].append({
+                "type": "result_schema", "errors": [{"code": "ERR.DS_API.FIELD.TITLE.CONFLICT", "level": "error"}],
+            })
     choices = [{"conn_type": tag} for tag in ("mysql", "postgres", "clickhouse", "oracle", "file")]
     return {"dataset": state, "workbook_id": body["workbookId"],
             "options": {"source_listing": {"db_name_label": None},
@@ -74,7 +84,11 @@ def test_enterprise_validates_the_complete_projection_before_creating(wire, monk
     request = calls["validateDataset"]
     assert request["datasetId"] == "" and request["workbookId"] == "book"
     data = request["data"]
-    assert len(data["updates"]) == 29
+    # A valid final state can hide failed probes if the SQL template is enabled after add_source.
+    assert data["dataset"]["template_enabled"] is True and data["dataset"]["load_preview_by_default"] is False
+    assert "source_features" not in data["dataset"]
+    assert [op["action"] for op in data["updates"]] == ["add_source", "add_source_avatar"] + ["add_field"] * 25
+    assert data["updates"][1]["disable_fields_update"] is True
     assert [a["field"]["guid"] for a in data["updates"] if a["action"] == "add_field"] == [
         f["guid"] for f in spec["fields"]]
     params = data["dataset"]["result_schema"]
@@ -95,7 +109,7 @@ def test_enterprise_validates_the_complete_projection_before_creating(wire, monk
 
 @pytest.mark.parametrize("change,code", [
     ("workbook", "identity_mismatch"), ("metadata", "invalid_response"), ("extra", "input_error"),
-    ("missing", "input_error"), ("sql", "input_error"), ("default", "input_error"),
+    ("missing", "input_error"), ("sql", "input_error"), ("default", "input_error"), ("unverified", "input_error"),
 ])
 def test_validation_metadata_cannot_hide_other_drift(enterprise_26_10, monkeypatch, change, code):
     site = enterprise_26_10
@@ -112,6 +126,8 @@ def test_validation_metadata_cannot_hide_other_drift(enterprise_26_10, monkeypat
             fields.append(dict(fields[-1], guid="extra"))
         if change == "missing":
             fields.pop()
+        if change == "unverified":
+            del fields[-1]["valid"]
         if change == "sql":
             reply["dataset"]["sources"][0]["parameters"]["subsql"] = "private-changed"
         if change == "default":
@@ -125,6 +141,27 @@ def test_validation_metadata_cannot_hide_other_drift(enterprise_26_10, monkeypat
     assert not result["ok"] and "private-" not in str(result) and item["code"] == code
     assert item["effect_outcome"] == "not_applied" and item["dispatch_state"] == "not_dispatched"
     assert [m for m, _ in site.calls] == ["getConnection", "validateDataset"]
+
+
+def test_template_preparation_only_removes_the_generated_field_refresh():
+    added = {"action": "add_source", "source": {"id": "new"}}
+    refresh = {"action": "refresh_source", "source": {"id": "new", "force_update_fields": True}}
+    keep = [
+        {"action": "refresh_source", "source": {"id": "new", "force_update_fields": False}},
+        {"action": "refresh_source", "source": {"id": "existing", "force_update_fields": True}},
+        {"action": "update_setting", "setting": {"name": "data_export_forbidden", "value": True}},
+    ]
+    enable = {"action": "update_setting", "setting": {"name": "template_enabled", "value": True}}
+    parameter = {"action": "add_field", "field": {"calc_mode": "parameter", "template_enabled": True,
+                                                   "default_value": {"type": "date", "value": "2024-02-29"}}}
+    state = {"source_features": {"existing": {}}, "result_schema": []}
+    original = {"data": {"dataset": state, "updates": [added, refresh, *keep, enable, parameter]}}
+    before = deepcopy(original)
+    prepared = parameters_in_result_schema(original)["data"]
+    assert prepared["updates"] == [added, *keep] and prepared["dataset"]["source_features"] == state["source_features"]
+    assert prepared["dataset"]["result_schema"][0]["default_value"] == "2024-02-29"
+    prepared["updates"][0]["source"]["id"] = "different"
+    assert original == before
 
 
 def test_only_verified_matching_validation_moves_parameters(enterprise_26_10):

@@ -32,8 +32,11 @@ def _index(state: dict, key: str, identifier: str) -> dict:
 
 
 def _check_actions(actions: list, state: dict, *, exact_fields: bool = False) -> None:
-    if dataset_validation_summary(state)["status"] == "invalid":
+    status = dataset_validation_summary(state)["status"]
+    if status == "invalid":
         raise InputContractError("validateDataset returned component errors")
+    if exact_fields and status != "valid":
+        raise InputContractError("validateDataset did not confirm the requested sources and fields")
     sources = _index(state, "sources", "id")
     avatars = _index(state, "source_avatars", "id")
     fields = _index(state, "result_schema", "guid")

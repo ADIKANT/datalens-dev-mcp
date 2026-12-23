@@ -121,17 +121,36 @@ def _native_default(field: dict) -> str:
 
 
 def parameters_in_result_schema(payload: dict) -> dict:
-    """Enterprise 26.10 rejects tagged defaults in AddField. Keep the original actions as evidence."""
+    """Prepare Enterprise source parameters before add_source. Keep the original actions as evidence."""
     request = deepcopy(payload)
     data = request["data"]
+    dataset = data["dataset"]
+    actions = data["updates"]
+    source_ids = {op["source"]["id"] for op in actions if op["action"] == "add_source"}
+    template = any(op["action"] == "update_setting" and op["setting"] == {"name": "template_enabled", "value": True}
+                   for op in actions)
+    if template:
+        # Probes start at add_source, before a later update_setting would take effect.
+        dataset.update(template_enabled=True, load_preview_by_default=False)
+        if dataset.get("source_features") == {}:
+            del dataset["source_features"]
     updates = []
-    for op in data["updates"]:
+    for op in actions:
         if op["action"] == "add_field" and op["field"].get("calc_mode") == "parameter":
             field = op["field"]
             field["default_value"] = _native_default(field)
-            data["dataset"]["result_schema"].append(field)
-        else:
-            updates.append(op)
+            dataset["result_schema"].append(field)
+            continue
+        if template:
+            if op["action"] == "update_setting" and op["setting"]["name"] == "template_enabled":
+                continue
+            # The typed builder supplies every field. Auto-generation would duplicate their titles.
+            if op["action"] == "add_source_avatar" and op["source_avatar"]["source_id"] in source_ids:
+                op["disable_fields_update"] = True
+            if (op["action"] == "refresh_source" and op["source"]["id"] in source_ids
+                    and op["source"].get("force_update_fields") is True):
+                continue
+        updates.append(op)
     data["updates"] = updates
     return request
 
