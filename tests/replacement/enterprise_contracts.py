@@ -97,6 +97,9 @@ def modern_doc(path):
                 doc["components"]["schemas"][key] = schema
     _connection_read(doc)
     _dataset_validation_contract(doc)
+    location = doc["components"]["schemas"]["EntryLocationIdentifiers"]
+    del location["properties"]["key"]
+    location["required"] = ["workbookId", "name"]
     args = doc["components"]["schemas"]["GetChartDataArgs"]["properties"]
     for key in ("branch", "revId"):
         args.pop(key, None)

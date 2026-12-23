@@ -142,6 +142,9 @@ def _workbook(runtime, report, manifest, validate, timing):
             measured = chart_data(runtime, item["object_id"], timing_only=True)
             row.update(ok=measured["ok"], revision_selection="provider_default",
                        visual_verified=False, values_verified=False)
+            for key in ("has_params", "sql_query_count_verified"):
+                if type(measured.get(key)) is bool:
+                    row[key] = measured[key]
             if measured["ok"]:
                 row["elapsed_ms"] = measured["elapsed_ms"]
             else:

@@ -206,6 +206,18 @@ The compiler adds a field to the chart's source updates. It leaves the underlyin
 - An axis with one assigned field can set `mode` to `continuous` for elapsed time or `discrete` for equally spaced observations. A discrete date uses the field's `format`. Verify both ends of the axis at 420 px and on a wide screen. Check short ranges, a single observation, long periods and filters that leave calendar gaps. Explain skipped days when using observation order. Use `labels_view` only with a supported orientation. Turning labels sideways can still clip the last date.
 - Use `axis_settings` keyed by an assigned `x`, `y` or `y2` role. A numeric scale can set `title`, `precision`, `postfix` and increasing `limits`. For an already scaled percentage use `{"x":{"precision":1,"postfix":"%","limits":[0,100]}}`. Use `date_format` on a time axis. Check a filtered single point as well as the full range. Scale tick formatting must not round the underlying measures.
 
+## Flat table totals
+
+Before creating a Wizard `flat_table`, check `dl_capabilities(method="createWizardChart", refresh=true)` for the selected installation. Resolve each column, color and sort GUID against Dataset readback or `wizard.local_fields`. A numeric identifier can be a dimension. A date used only as a filter does not group rows.
+
+- On the verified Enterprise 26.10 v3 create contract, a table with only confirmed `MEASURE` fields and no grouping defaults to `wizard.table.totals=false`. A second total can repeat the same row and cause another source query. Pagination, bars and frozen columns do not establish grouping.
+- An explicit boolean wins. A configured `table.total_position` in the presentation, project or user profile takes precedence over the family default. Review `flat_table_totals_redundant` before retaining an explicit total on a single aggregate row. Preserve deliberate totals and existing charts.
+- A grouping dimension keeps the configured table behavior. For `flat_table_totals_unverified`, read the missing field roles by GUID. Do not infer a measure from a numeric type, a formula or a short result. For a confirmed single aggregate row that needs no separate total, set `wizard.table.totals=false`. Pivot subtotals have their own settings.
+
+For example, two measures in `roles.columns` can show actual and planned amounts in one row. Add a site dimension and the same measures now have a row per site. Check the intended population and the aggregation of each measure before showing a grand total. A ratio may require a separate calculation.
+
+With current `dataset_fields`, inspect the request prepared by `dl_editor_validate` using `drafts`, `destination` and `output_dir`. Check `data.visualization.chartSettings.totals` for `"off"` or `"on"`. After an authorized save and publication, read both revisions with `dl_object_get`. Verify the published setting, column order, row values and any total against a same-grain control. Compare [default and widget timings](../../datalens-inspect/references/direct-reads.md#chart-timing-by-parameter-set) separately.
+
 ## Series and legends
 
 For `bar` and `bar_100p`, count measures on `x`. For `column`, `column_100p`, `line`, `area` and `area_100p`, count measures on `y` and include `y2` where supported. Fields repeated in `labels` add no series. In this horizontal Wizard example, one category field on `y` groups two measures.

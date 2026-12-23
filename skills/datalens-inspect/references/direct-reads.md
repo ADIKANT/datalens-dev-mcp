@@ -144,6 +144,12 @@ Before checking many similar charts, start with one representative request per d
 
 For any control query, stay within the authorized project and data scope. A narrowly scoped temporary control belongs only in an authorized test area and requires exact dependency preview and cleanup. Compare physical values by stable keys, time window, fields and grain. Distinguish a successful native `getChartData`, a Dataset preview, locally evaluated Editor code, an API screenshot and direct Editor `rawData`. State exactly which evidence is missing. Never represent any of the other checks as a successful Editor query.
 
+### Chart timing by parameter set
+
+For each authorized `dl_chart_data` measurement keep the chart, revision policy and data window comparable. Run one baseline without `params` and a separate sample with the effective parameters for each widget tab. Include selector overrides and repeat after reset. Record the case alongside each duration without copying parameter values into shared evidence. Keep failed waits separate.
+
+On the verified Enterprise 26.10 v3 contract, a timed response reports `has_params=true` for a nonempty parameter map. Omitted and empty maps give `false`. This flag cannot distinguish two different nonempty maps or prove the source applied them. Check values separately. One API call may run multiple SQL statements, including a second query for a Wizard table total. The result table count and `elapsed_ms` cannot establish the SQL count. The response therefore reports `sql_query_count_verified=false`. Use separately authorized source telemetry to compare query counts under matching cache and concurrency conditions. If it is unavailable, leave the count unknown.
+
 ### Distinguish the failing layer
 
 Read the top-level `code`, `http_status` and any `source_issue`. A source response can contain its own status. Use the same checks for Cloud and Enterprise. Do not copy SQL, parameter values, credentials, raw errors or source details into a report.

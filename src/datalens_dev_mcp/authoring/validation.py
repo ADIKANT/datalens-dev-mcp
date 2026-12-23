@@ -649,7 +649,8 @@ def _validate_wizard(draft: Mapping[str, Any], *, installation: str = "yacloud",
         from datalens_dev_mcp.wizard.authoring import resolve_wizard_presentation, validate_unbound_wizard
 
         try:
-            compiled, _ = resolve_wizard_presentation(specification)
+            fields = draft.get("dataset_fields") or (draft.get("bindings") or {}).get("dataset_fields")
+            compiled, _ = resolve_wizard_presentation(specification, registry=registry, dataset_fields=fields or ())
             if compiled["title_mode"] not in {"show", "hide"}:
                 raise ValueError("wizard/title_mode: expected show or hide")
             if any(type(value) is not bool for value in compiled.get("grid", {}).values()):
@@ -660,7 +661,6 @@ def _validate_wizard(draft: Mapping[str, Any], *, installation: str = "yacloud",
                 raise ValueError("wizard/labels_position: unsupported position")
             # With readback fields available this runs the same builder and SDK
             # converter as the write route, still without a provider request.
-            fields = draft.get("dataset_fields") or (draft.get("bindings") or {}).get("dataset_fields")
             if fields:
                 from datalens_sdk import DataLensClientEnterprise, DataLensClientYC, Dataset, Workbook
 

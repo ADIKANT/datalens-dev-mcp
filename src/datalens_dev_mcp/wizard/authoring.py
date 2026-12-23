@@ -290,7 +290,56 @@ def _configure_wizard(client, dataset, specification, profile, *, name, location
     return builder
 
 
-def resolve_wizard_presentation(specification: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+def _flat_table_grain(spec: Mapping, dataset_fields) -> str:
+    """Only selected field roles establish grain. Numeric dimensions and filters are distinct."""
+    roles = spec["roles"]
+    columns = roles.get("columns")
+    if not columns or set(roles) - {"columns", "colors"}:
+        return "unknown"
+    # A sort by a dimension outside the visible columns can change the grouping.
+    used = {*columns, *roles.get("colors", []), *(order["field_guid"] for order in spec.get("sort", []))}
+    kinds = {}
+    for field in (*dataset_fields, *spec.get("local_fields", [])):
+        guid = field.get("guid")
+        if guid in used:
+            if guid in kinds:
+                return "unknown"
+            kinds[guid] = field.get("type")
+    if "DIMENSION" in kinds.values():
+        return "grouped"
+    if used and all(kinds.get(guid) == "MEASURE" for guid in used):
+        return "measures"
+    return "unknown"
+
+
+def flat_table_totals(spec: Mapping, dataset_fields, profile: Mapping | None = None) -> tuple[bool, str | None]:
+    """Apply a grain-aware default only to the reviewed Enterprise create contract."""
+    table = spec.get("table", {})
+    if "totals" in table:
+        enabled = table["totals"]
+        if type(enabled) is not bool:
+            raise ValueError("wizard/table/totals: expected a boolean")
+        explicit = True
+    else:
+        if profile is None:
+            profile = get_authoring_defaults(project_root=spec.get("project_root"),
+                                             family=spec.get("family") or "native_detail_table",
+                                             explicit=spec.get("presentation"))
+        enabled = profile["values"].get("table", {}).get("total_position") == "bottom"
+        explicit = "total_position" in profile["overrides"].get("table", {})
+    if not enabled:
+        return False, None
+    grain = _flat_table_grain(spec, dataset_fields)
+    if grain == "measures":
+        if not explicit:
+            return False, None
+        return True, "flat_table_totals_redundant"
+    return True, "flat_table_totals_unverified" if grain == "unknown" else None
+
+
+def resolve_wizard_presentation(
+    specification: Mapping[str, Any], *, registry=None, dataset_fields=(),
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """Apply the same effective contract to recipes and direct new Wizard objects."""
     result = deepcopy(dict(specification))
     visualization = result.get("visualization")
@@ -330,7 +379,10 @@ def resolve_wizard_presentation(specification: Mapping[str, Any]) -> tuple[dict[
                 raise ValueError("wizard/row_count: nonnegative integer required")
             settings["pagination"] = count > table.get("page_size", 100)
         if visualization == "flat_table":
-            settings["totals"] = table.get("total_position") == "bottom"
+            if registry is not None and registry.omit_redundant_table_totals:
+                settings["totals"], _ = flat_table_totals(specification, dataset_fields, profile)
+            else:
+                settings["totals"] = table.get("total_position") == "bottom"
         elif table.get("total_position") == "bottom_and_right":
             roles = result.get("roles") or {}
             result.setdefault("subtotals", roles.get("rows", [])[:1] + roles.get("columns", [])[:1])
@@ -454,7 +506,9 @@ def prepare_wizard_create(client: Any, dataset: Dataset, specification: Mapping[
         registry = capabilities.registry
     elif registry is None:
         registry = OperationRegistry.load(client.INSTALLATION)
-    resolved, profile = resolve_wizard_presentation(specification)
+    resolved, profile = resolve_wizard_presentation(
+        specification, registry=registry, dataset_fields=dataset.result_schema,
+    )
     legacy = registry.get("createWizardChart").get("legacy_format")
     projected = resolved if legacy else _slice_roles(resolved)
     if legacy and resolved.get("local_fields"):
