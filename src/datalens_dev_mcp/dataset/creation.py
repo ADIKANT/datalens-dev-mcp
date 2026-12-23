@@ -69,6 +69,15 @@ def _check_actions(actions: list, state: dict) -> None:
                 raise InputContractError("validateDataset changed a field role")
 
 
+def check_create_policies(state: object) -> None:
+    """SDK 3.4 strips every top-level rls* field except rls2 during creation."""
+    if not isinstance(state, dict):
+        raise InputContractError("Dataset creation requires a complete dataset object")
+    for key, value in state.items():
+        if isinstance(key, str) and key.startswith("rls") and key != "rls2" and not (key == "rls" and value == {}):
+            raise InputContractError("The Dataset create converter cannot preserve this rls policy")
+
+
 def validated_dataset_builder(client, builder, api, validation_registry, create_registry):
     """Freeze the validated state and use SDK raw creation once, without a second validation round trip."""
     spec = builder.to_spec()
@@ -85,6 +94,7 @@ def validated_dataset_builder(client, builder, api, validation_registry, create_
     state = deepcopy(reply["dataset"])
     _check_actions(payload["data"]["updates"], state)
     state["description"] = spec.description
+    check_create_policies(state)
     state = DatasetConverter.apply_rls2_changes(state, spec.rls2_changes)
     # SDK requires a local source identity when importing a snapshot. Only
     # name, location and validated content are serialized to the provider.

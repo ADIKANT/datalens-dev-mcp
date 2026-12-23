@@ -47,8 +47,20 @@ class SyntheticInstallation:
         client = cls(http_client=self.http_client)
         self.runtime = DataLensRuntime(self.config, api_transport=self, sdk_client=client)
 
-    def verify_export(self, routes, *, drift=None):
+    def verify_export(self, routes, *, drift=None, reviewed_writes=()):
         registry = self.registry
+        caps = self.runtime.capabilities
+        if reviewed_writes:
+            # Model an independently reviewed synthetic provider for positive adapter tests.
+            # The shipped reference and the disabled-command tests keep their original policy.
+            assert set(reviewed_writes) <= set(routes)
+            ops = registry.list()
+            for op in ops:
+                if op["method"] in reviewed_writes:
+                    assert op["effect"] == "write" and op["provider_mcp_disabled"]
+                    op.update(provider_mcp_disabled=False, authorization_scope="write")
+            registry = OperationRegistry(ops, schemas=registry.schemas, metadata=registry.metadata)
+        caps.packaged = registry
         paths = {}
         for name in routes:
             op = registry.get(name)
@@ -67,7 +79,6 @@ class SyntheticInstallation:
                     "responses": {"200": {"content": {"application/json": {"schema": op["response_schema"]}}}},
                 }
             }
-        caps = self.runtime.capabilities
         caps.apply(
             {"info": {"version": self.config.api_version}, "paths": paths, "components": {"schemas": registry.schemas}}
         )
@@ -196,8 +207,10 @@ def pytest_sessionfinish(session, exitstatus):
         expected = {(edition, version, op["method"], op["tool"]) for op in registry.list()}
         missing = expected - _observed
         if reporter:
+            restricted = sum(op["provider_mcp_disabled"] for op in registry.list())
             reporter.write_line(
                 f"{edition} v{version} offline public-tool round trips: {len(expected) - len(missing)}/{len(expected)}"
+                f" ({restricted} provider-disabled operations tested with synthetic permissions)"
             )
             for _, _, method, tool in sorted(missing):
                 reporter.write_line(f"  No valid {tool} round trip for {method}")

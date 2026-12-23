@@ -4,6 +4,10 @@
 
 Keep separate files outside the project. On POSIX use directory mode 700 and file mode 600. On Windows follow the [private file and ACL instructions](installation.md). Never put credentials in command arguments, MCP calls, chat, GitHub issues or artifacts.
 
+## Command availability
+
+Check the exact operation with `dl_capabilities`. When the provider marks it `provider_mcp_disabled`, the server stops before dispatch. For example, `getQLChart` can remain available while QL creation and updates are disabled. Check Wizard writes separately on API v2, and check upload and download links in Cloud. Do not retry a disabled command with different credentials.
+
 ## Cloud
 
 Confirm [Public API access](https://yandex.cloud/en/docs/datalens/operations/api-start), organization, entry and source roles. Set `DATALENS_ORG_ID` and either `DATALENS_IAM_TOKEN` or an authorized YC CLI profile with `DATALENS_ENABLE_TOKEN_REFRESH_ON_401=true`. The existing profile can use an authorized service account or impersonation. The global profile stays unchanged. The client supplies `Authorization`, `x-dl-org-id` and the numeric API version.

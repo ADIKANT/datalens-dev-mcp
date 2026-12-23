@@ -10,6 +10,10 @@ The December 21 review keeps the qualified provider inventories. The Cloud v3 va
 
 Enterprise 26.10 can present local connection models, partial updates, a different set of sources and two forms of entry permissions. Match these contracts on the selected installation. The synthetic tests cover saved readback after a change, a parameterized Dataset, rejection before dispatch, and older workbook deployments without chart execution. A product version alone never enables a method.
 
+When the verified Enterprise v3 request guard excludes `DatasetContentInternal.rls`, a read can still contain `rls={}`. Project out only that empty object for validation and replacement. The registry still rejects an unprojected request. Compare the entire outgoing dataset, including populated `rls2`, parameter defaults and the inner revision. Recheck both revisions before publication and verify the rules on readback. The SDK create converter discards older policy fields, so both validated creation and snapshot import reject rules it cannot carry.
+
+The provider's `x-mcp-disabled` flag excludes a command from dispatch even if the schema matches the catalog. Exercise refusal on the shipped policy and use a separate synthetic provider with reviewed writes to test the positive adapter path. Successful adapter tests do not establish availability on any particular installation.
+
 Cloud v2 and v3 advertise a segmented control in recent Swagger documents. Verify its required default and preserve the existing options when editing a tab. An unreadable HTML page on v2 still permits only selection of an existing saved revision for publication.
 
 SDK support for Measure Names on regular areas is exercised through the converted Wizard request, including a zero-opacity fill and an explicit map of colors. The typed chart-data and revision-specific preview handlers retain their existing response limits, field checks, error handling and transport ownership. The SDK upgrade grants no additional rights.

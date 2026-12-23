@@ -75,6 +75,17 @@ def bucket(monkeypatch):
     return requests, state
 
 
+def test_disabled_link_command_stops_before_bucket_access(installation, tmp_path, bucket):
+    site = installation()
+    objects(site)
+    site.verify_export(["createBucketUploadUrl", "createBucketDownloadUrl", "getTenantDetails", "listBucketObjects"])
+    for change in (upload(site, tmp_path), {**DEST, "action": "download", "sha256": SHA}):
+        plan = site.invoke("storage_preview", **change)
+        assert not plan["ok"] and plan["code"] == "provider_mcp_disabled"
+        assert plan["dispatch_state"] == "not_dispatched" and "preview_digest" not in plan
+    assert not site.calls and not bucket[0]
+
+
 def test_upload_link_and_transfer_are_separate_and_scoped(installation, tmp_path, bucket):
     site = installation()
     objects(site)

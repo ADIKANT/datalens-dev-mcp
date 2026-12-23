@@ -61,6 +61,23 @@ def validation_failure(exc: DataLensApiError) -> dict[str, Any]:
             "persisted": False, "provider_writes": 0}
 
 
+def dataset_request_content(api: Any, method: str, dataset: dict[str, Any], *,
+                            observed: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Project a provider read for validation or replacement. Keep the original and its revisions intact."""
+    caps = getattr(api, "capabilities", None)
+    if not caps or ("rls" not in dataset and "rls" not in (observed or {})):
+        return dataset
+    caps.require(method)
+    if not caps.registry.omits_legacy_dataset_rls:
+        return dataset
+    # A read may still echo an empty legacy slot next to rls2. Check the
+    # fresh target as well so a replacement cannot erase an unknown policy.
+    for state in (dataset, observed):
+        if state is not None and "rls" in state and state["rls"] != {}:
+            raise InputContractError("The installed Dataset contract cannot preserve the returned rls policy")
+    return {key: value for key, value in dataset.items() if key != "rls"}
+
+
 def validate_provider_dataset(api: Any, readback: dict[str, Any], *, refresh_source_ids: list[str] | None = None,
                               include_state: bool = False) -> dict[str, Any]:
     """Validate current saved state and optionally refresh exact source schemas without saving."""
@@ -74,7 +91,7 @@ def validate_provider_dataset(api: Any, readback: dict[str, Any], *, refresh_sou
                                              for value in refresh_source_ids)
             or len(set(refresh_source_ids)) != len(refresh_source_ids)):
         raise InputContractError("refresh_source_ids must be distinct source IDs from this Dataset")
-    data: dict[str, Any] = {"dataset": dataset}
+    data: dict[str, Any] = {"dataset": dataset_request_content(api, "validateDataset", dataset)}
     if refresh_source_ids:
         data["updates"] = [{"action": "refresh_source", "source": {"id": value, "force_update_fields": False}}
                            for value in refresh_source_ids]

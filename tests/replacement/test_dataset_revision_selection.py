@@ -146,7 +146,7 @@ def test_open_ql_metadata_without_revision_cannot_replace_a_chart(installation, 
 
     site = installation()
     current = _stub(site, "QLChart", False, monkeypatch)
-    site.verify_export(["getQLChart", "updateQLChart"])
+    site.verify_export(["getQLChart", "updateQLChart"], reviewed_writes=["updateQLChart"])
     row = current.get("entry", current)
     for key in ("savedId", "revId"):
         row.pop(key, None)

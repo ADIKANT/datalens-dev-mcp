@@ -464,6 +464,10 @@ class SdkAdapter:
                 continue
             try:
                 kind = draft.get("object_type")
+                if kind == "dataset" and isinstance(draft.get("snapshot"), dict):
+                    from datalens_dev_mcp.dataset.creation import check_create_policies
+
+                    check_create_policies(draft["snapshot"].get("dataset"))
                 if legacy_write_registry(self, kind, creating=True) and "snapshot" in draft:
                     raise InputContractError("Legacy creation requires a typed draft. Raw artifacts cannot be converted safely")
             except (DataLensApiError, InputContractError) as exc:
@@ -764,6 +768,9 @@ class SdkAdapter:
                     from datalens_sdk.converter.dataset import DatasetConverter
                     from datalens_sdk.domain.specs.raw_resource import RawCreateSpec
 
+                    from datalens_dev_mcp.dataset.creation import check_create_policies
+
+                    check_create_policies(snapshot.get("dataset"))
                     # The import identity/revisions decode the template only.
                     # Compare the content actually forwarded by the SDK; the
                     # provider's new target identity is verified separately.
@@ -1080,6 +1087,7 @@ class SdkAdapter:
                 identity = {key: latest[key] for key in ("name", "key", "type") if key in latest}
                 snapshot = {"id": object_id, **identity, **fields_to_write}
             if canonical == "dataset":
+                from datalens_dev_mcp.dataset.contracts import dataset_request_content
                 from datalens_dev_mcp.dataset.observed import source_warnings
 
                 if self.capabilities and source_warnings(latest, self.capabilities.registry.schemas):
@@ -1103,12 +1111,13 @@ class SdkAdapter:
                     raise WritePreconditionError("Dataset update with null inner revision requires the saved revision")
                 if self._config is None:
                     raise RuntimeError("DataLensConfig is required for Dataset update")
+                api = self._direct_api()
+                wire = dataset_request_content(api, "updateDataset", content, observed=observed)
                 effect_started = True
                 direct = True
-                value = self._direct_api().write(
-                    "updateDataset", {"datasetId": object_id, "data": {"dataset": deepcopy(content),
-                                                                       "mode": "publish" if publish else "save"}}
-                )
+                value = api.write("updateDataset", {"datasetId": object_id, "data": {
+                    "dataset": deepcopy(wire), "mode": "publish" if publish else "save",
+                }})
             elif canonical == "connection" and "mode" not in fields_to_write:
                 # The public SDK patch builder accepts installed connector
                 # types not yet known to the raw-import converter. It reserves

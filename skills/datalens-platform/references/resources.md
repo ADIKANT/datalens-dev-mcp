@@ -8,6 +8,8 @@ Use `dl_catalog` with `search` to locate metadata, then `list` to check REST cat
 
 ## Storage
 
+Check the provider command for the requested link in `dl_capabilities`. Stop before preparing a transfer if `createBucketUploadUrl` or `createBucketDownloadUrl` is disabled for that direction. Storage listing permission does not establish link availability.
+
 Inspect the relative object path and parent environment. Check prefix boundaries. For a local upload provide an owner-only file and SHA-256. For external upload provide size in bytes and base64 MD5. Confirm an existing version by ETag and require explicit overwrite authority. Issue only the requested temporary link. It stays in this process unless explicitly exported into a protected file. Protect and remove that file when done.
 
 Transferring bytes is a separate action. Use `link_operation_id` and explicit transfer authority. Local transfers require the original process. Verify size, checksum and remote metadata. Do not retry an ambiguous PUT. Inspect the current version first. Never claim that exporting a URL proves a transfer.

@@ -135,6 +135,8 @@ def _assert_success(site, result, method):
 @pytest.mark.parametrize("edition,family,installation", supported_objects(writes=True), indirect=["installation"])
 def test_create_with_registered_provider_contract(installation, edition, family, monkeypatch):
     site = installation(edition)
+    if family == "QLChart":
+        site.verify_export(["getQLChart", "getConnection", "createQLChart"], reviewed_writes=["createQLChart"])
     _stub(site, family, True, monkeypatch)
     location = {"collection_id": "collection"} if family == "Workbook" else {"workbook_id": "book"}
     if family == "Connection" and edition == "enterprise":
@@ -148,6 +150,8 @@ def test_create_with_registered_provider_contract(installation, edition, family,
 )
 def test_update_with_registered_provider_contract(installation, edition, family, monkeypatch):
     site = installation(edition)
+    if family == "QLChart":
+        site.verify_export(["getQLChart", "getConnection", "updateQLChart"], reviewed_writes=["updateQLChart"])
     _stub(site, family, False, monkeypatch)
     kind = OBJECTS[family]
     patches = {

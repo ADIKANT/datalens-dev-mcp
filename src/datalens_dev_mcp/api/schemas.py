@@ -297,6 +297,14 @@ class OperationRegistry:
             branch["required"].remove("name")
         return branch
 
+    @property
+    def omits_legacy_dataset_rls(self) -> bool:
+        """Only the reviewed Enterprise v3 variant installs this request-only guard."""
+        key = "DatasetContentInternal"
+        return (self.metadata.get("installation_verified") is True
+                and "rls" not in self.schemas.get(key, {}).get("properties", {})
+                and self._request_schemas.get(key, {}).get("properties", {}).get("rls") is False)
+
     def _verified_enterprise_entries(self, operation: JSON) -> bool:
         if (not self.metadata.get("installation_verified") or operation.get("installation") != "enterprise"
                 or operation["api_version"] != "3"):
