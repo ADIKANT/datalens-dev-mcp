@@ -7,7 +7,7 @@ description: Use when creating, updating, validating, or previewing DataLens dat
 
 Use the [active contract](../datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract) for the exact Dataset or Wizard operation. For an indicator, check `visualization="indicator"` and its `metricComparison` settings before choosing [the comparison period and direction](references/dataset-wizard-contracts.md#seven-days-or-a-calendar-week). If the requested comparison is unavailable, preserve the request and explain the gap. Never silently remove the comparison or switch chart technology.
 
-For new chart sets and requested color changes, resolve the [shared color plan](../datalens-dashboard/references/decision-quality.md#shared-color-plan) against GUIDs and the full authorized domain. Keep manually assigned colors. Inspect `mountedColors` on the saved chart and verify real bars and series after filtering.
+For new chart sets and requested color changes, resolve the [shared color plan](../datalens-dashboard/references/decision-quality.md#shared-color-plan) against GUIDs and the full authorized domain. Keep manually assigned colors. [Match the legend to the plotted series](references/dataset-wizard-contracts.md#series-and-legends). Count horizontal bar measures on `x` and column measures on `y`. Inspect `mountedColors` on the saved chart and verify real bars and series after filtering.
 
 Use [chart-local fields and styling](references/dataset-wizard-contracts.md#chart-local-fields-and-styling) for isolated calculations, read-only file sources, series identity and axis precision. Follow [widget copy and calendars](../datalens-dashboard/references/decision-quality.md#widget-copy-and-calendars) for business labels, date ranges, MTD and YTD.
 

@@ -153,7 +153,7 @@
       "object_type": "wizard_chart",
       "wizard_visualization": "bar",
       "required_bindings": ["category", "metric"],
-      "visual_contract": {"axes_gridlines": {"x_grid": false, "y_grid": false, "zero_baseline": true}, "labels": {"visible": true, "position": "outside"}, "legend": {"mode": "hidden"}},
+      "visual_contract": {"axes_gridlines": {"x_grid": false, "y_grid": false, "zero_baseline": true}, "labels": {"visible": true, "position": "outside"}, "legend": {"mode": "dynamic_series"}},
       "example": {"data_class": "synthetic", "states": ["positive", "zero", "missing", "long_label"]}
     },
     "comparison_matrix": {

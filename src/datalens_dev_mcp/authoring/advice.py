@@ -6,6 +6,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from datalens_dev_mcp.authoring.series import series_legend
 from datalens_dev_mcp.editor.analysis import has_copy_separator, source_advice
 
 
@@ -97,7 +98,9 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
             add("visual_review_required", "visual_contract/labels", "Проверьте подписи в реальных размерах виджета.")
     wizard = _mapping(draft.get("wizard"))
     roles = _mapping(wizard.get("roles"))
-    if wizard.get("legend") == "show" and not roles.get("colors") and len(_array(roles.get("y"))) == 1:
+    if wizard.get("legend") == "show" and series_legend(
+        wizard.get("visualization"), roles, gradient="gradient" in wizard
+    ) == "hide":
         add("legend_redundant", "wizard/legend", "Легенда повторяет единственную серию.")
     spec = _mapping(draft.get("dashboard") or draft.get("report") or draft.get("snapshot") or draft)
     if "dashboard" in draft or "tabs" in spec and isinstance(spec["tabs"], list):

@@ -10,6 +10,7 @@ from datalens_sdk.converter.ql_chart import QLChartConverter
 from datalens_dev_mcp.api.connections import connector_features
 from datalens_dev_mcp.api.errors import InputContractError
 from datalens_dev_mcp.api.schemas import OperationRegistry, resolve
+from datalens_dev_mcp.authoring.series import series_legend
 
 VISUALIZATIONS = {"line", "area", "area_100p", "bar", "column", "bar_100p", "column_100p",
                   "pie", "donut", "scatter", "indicator", "treemap", "flat_table"}
@@ -147,8 +148,11 @@ def prepare_ql(client, specification: Mapping, *, name, location, registry: Oper
         settings = placeholder.get("settings") or {}
         if "grid" in settings:
             settings["grid"] = "off"
-    multi = roles.get("colors") or len(roles.get("y", [])) + len(roles.get("y2", [])) > 1
-    extra = {"titleMode": "hide", "legendMode": "show" if multi else "hide"}
+    legend = series_legend(kind, roles)
+    if legend is None:
+        multi = roles.get("colors") or len(roles.get("y", [])) + len(roles.get("y2", [])) > 1
+        legend = "show" if multi else "hide"
+    extra = {"titleMode": "hide", "legendMode": legend}
     if "legend_position" in specification:
         position = specification["legend_position"]
         if position not in ql_legend_positions(registry):

@@ -9,6 +9,7 @@ from datalens_sdk import Dataset, WizardLocalField
 from datalens_dev_mcp.api.sdk_adapter import SDK_VERSION, WIZARD_VARIANTS
 from datalens_dev_mcp.authoring.colors import series_colors, wizard_colors
 from datalens_dev_mcp.authoring.profiles import get_authoring_defaults
+from datalens_dev_mcp.authoring.series import SERIES_CHARTS, measure_axis, series_legend
 from datalens_dev_mcp.dataset.contracts import (
     TECHNICAL_MEASURES,
     formula_references,
@@ -276,13 +277,14 @@ def _configure_wizard(client, dataset, specification, profile, *, name, location
     if colors is not None:
         if not isinstance(colors, Mapping) or not colors:
             raise ValueError("wizard/measure_colors must map measure GUIDs to stable colors")
-        axis = "x" if visualization in {"bar", "bar_100p"} else "y"
+        axis = measure_axis(visualization)
         measures = set(roles.get(axis, []) + roles.get("y2", []))
         if set(colors) != measures:
-            raise ValueError("wizard/measure_colors must assign every y/y2 measure GUID exactly once")
+            axes = "x" if axis == "x" else "y/y2"
+            raise ValueError(f"wizard/measure_colors must assign every {axes} measure GUID exactly once")
         if len(colors) > 1:
             _setter(builder, "color_by_measure_name")(colors_map={lookup(k): v for k, v in colors.items()})
-        elif visualization not in {"line", "column", "bar", "area", "bar_100p", "column_100p", "area_100p"}:
+        elif visualization not in SERIES_CHARTS:
             raise ValueError("wizard/measure_colors: unsupported single-measure chart")
     _style_builder(builder, specification, lookup)
     return builder
@@ -304,13 +306,15 @@ def resolve_wizard_presentation(specification: Mapping[str, Any]) -> tuple[dict[
     if visualization not in {"flat_table", "pivot_table", "indicator", "treemap"}:
         mode = values.get("legend", {}).get("mode", "dynamic_series")
         roles = result.get("roles") or {}
-        axis = "x" if visualization in {"bar", "bar_100p"} else "y"
-        single = (
-            isinstance(roles, dict) and isinstance(roles.get(axis), list) and len(roles[axis]) == 1
-            and not any(roles.get(key) for key in ("y2", "colors", "color", "shapes"))
-        )
-        hide = mode == "hidden" or (mode == "dynamic_series" and single)
-        if values.get("legend") or single:
+        automatic = series_legend(visualization, roles, gradient="gradient" in result)
+        # Other chart types retain their existing SDK projection. A single y
+        # field there does not establish that a visible key would be redundant.
+        if (visualization not in SERIES_CHARTS and isinstance(roles, Mapping)
+                and isinstance(roles.get("y"), list) and len(roles["y"]) == 1
+                and not any(roles.get(key) for key in ("y2", "colors", "color", "shapes"))):
+            automatic = "hide"
+        if values.get("legend") or automatic:
+            hide = mode == "hidden" or (mode == "dynamic_series" and automatic == "hide")
             result.setdefault("legend", "hide" if hide else "show")
         native_settings = result.get("chartSettings", {})
         if (result.get("legend") == "show" and visualization in {"line", "bar", "column", "area"}
@@ -333,13 +337,13 @@ def resolve_wizard_presentation(specification: Mapping[str, Any]) -> tuple[dict[
         result["table"] = {**settings, **result.get("table", {})}
         if isinstance(table.get("widths"), Mapping):
             raise ValueError("wizard/presentation/table/widths: explicit column widths require a supported Editor table family")
-    if visualization in {"line", "column", "bar", "column_100p", "bar_100p", "area", "area_100p"}:
+    if visualization in SERIES_CHARTS:
         roles = result.get("roles")
         if isinstance(roles, dict):
             if any(not isinstance(guids, list) or any(not isinstance(guid, str) or not guid for guid in guids)
                    for guids in roles.values()):
                 raise ValueError("wizard/roles: fields must be nonempty GUID strings in arrays")
-            measures = roles.get("x" if visualization in {"bar", "bar_100p"} else "y", []) + roles.get("y2", [])
+            measures = roles.get(measure_axis(visualization), []) + roles.get("y2", [])
             if (len(measures) > 1 and visualization in {"line", "column", "bar", "area"}
                     and not roles.get("colors") and not any(k in result for k in ("palette", "measure_colors", "gradient"))):
                 result["measure_colors"] = series_colors(measures, values.get("color_plan") or {})
