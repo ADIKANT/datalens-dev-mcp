@@ -15,6 +15,8 @@ Start in the exact project. Follow [authorized scope](../datalens-dashboard/refe
 
 ## Review the effect
 
+Check `warnings` in the definition and execution previews. For `sql_multiple_join_using` confirm the connector and follow [join keys and query cost](references/results.md#join-keys-and-query-cost). Preserve the original SQL until an edit is in scope. A performance change needs a same-grain control and a separate timing comparison.
+
 Check each statement, CTE, nested query, external table and function, including potential writes. Use an appropriately restricted database role. The parser estimates risk and cannot prove purity, binding, permissions at the source, cost or dialect support. Verify workload bounds and active compute. Restrict rows early, select explicit fields and preserve the exact business logic. Check time zones, grain, joins, denominators, currencies and distinct counts. Keep user SQL unchanged unless editing it is requested.
 
 A dashboard check allows scoped analytical reads. It does not authorize DML, DDL, multiple statements, heavy scans, production writes or external transfers on its own. Use `allow_heavy`, `allow_multiple`, `allow_external`, `allow_data_change`, `allow_structure_change` and `allow_production_write` only when the corresponding effect was explicitly authorized. Treat unknown environments as production for changes. Never invent an environment to avoid a restriction.

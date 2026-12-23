@@ -108,6 +108,12 @@ Read an existing state with `dl_entry_state_get(entry_id=...,state_hash=...)`, e
 
 An expired credential, disabled API, unsupported version, incompatible schema, denied permission and hidden object have different remedies. A 403 leaves method existence unresolved. A 404 can conceal an inaccessible object. Preserve safe correlation IDs. A newly observed route or version stays unavailable for execution until reviewed. Never probe availability by mutation.
 
+## Chart and selector readiness
+
+Measure the time from the same action until each group of consumers settles. Separate the plotted metrics from the queries that load selector choices, including a separate `SELECT DISTINCT` when observed. Record chart readiness, usable selector options and final dashboard readiness separately. Concurrent durations overlap. Do not sum them or infer that the whole dashboard is ready because one chart finished.
+
+For [grouped views](../../datalens-dashboard/references/composition.md#parameters-in-a-group-of-charts), compare the same chart without a parameter override, with each approved period, with a selection that returns no rows and after reset. Pass the effective view parameters to `dl_chart_data`. Verify effective defaults and distinguish an omitted key, an empty selector, no rows and an observed zero. Use authorized value checks for the comparison. Timing alone says nothing about values or rendering. After a source change, check the selector query plan and scan volume separately where permitted.
+
 ## Navigation and tenant scope
 
 Use `dl_tenant_details` for installed flags when available. Check `foldersEnabled` before directory operations. Start `dl_navigation` with the narrowest set of IDs, scopes, types and authors. Its actions include `entries`, `directory`, `suggest`, `favorites` and `favorite_status`. Read breadcrumbs, collection content, batch IDs and root permissions using `dl_collections`. Follow the exact numeric page, page token or continuation for that operation in its original scope. Distinguish mirrors and shared references from independent objects. Missing entries can indicate filters or rights. Read `report` with the saved, published or exact revision selected. A provider that lacks a search or report route will report that limitation through `dl_capabilities`.
@@ -147,6 +153,8 @@ Read the top-level `code`, `http_status` and any `source_issue`. A source respon
 | API `authentication_failed` (401) or `permission_denied` (403) | Verify the selected API identity or the exact object's permissions respectively. A 403 alone gives no reason to renew a token. |
 | `source_error` with `authentication` or `permission` | Check the connection identity or source rights with the owner. Nested 401 and 403 concern the source. Keep the API profile and grants unchanged. |
 | `connection` | DataLens could not connect to the source. Ask the authorized operator to distinguish DNS resolution time, network reachability and connection settings from the DataLens service's location. A healthy database elsewhere cannot settle the question. Never infer a DNS fault from duration alone. |
+| `join_using_unsupported` | ClickHouse rejected repeated USING in one SELECT. Review [join keys and query cost](../../datalens-sql/references/results.md#join-keys-and-query-cost). Do not retry the same query or change server settings. |
+| `data_limit_exceeded` or a row warning in Prepare | Distinguish a provider response limit from an exception in chart code. Verify source filtering and [row coverage](../../datalens-editor/references/metric-examples.md#row-coverage) before reporting figures. |
 | `query_timeout`, `query_estimate`, `memory_limit` or `invalid_sql` | Distinguish a source execution deadline from a plan estimate, resource limit or SQL error. Confirm the intended filters and grain before proposing changes. A smaller page alone may leave the same SQL work. |
 | `backend_timeout`, `processing_timeout`, gateway 504 or local timeout | Locate the affected layer and keep these timings separate from SQL execution. Avoid repeating an unchanged query. |
 | No specific hint or mixed failures | Keep the cause open. Report separate evidence for each source when available. Check the same parameters and revision. |

@@ -13,7 +13,7 @@ from datalens_dev_mcp.api.errors import (
     WritePreconditionError,
 )
 from datalens_dev_mcp.api.private import check_portable
-from datalens_dev_mcp.api.sql_analysis import DIALECTS
+from datalens_dev_mcp.api.sql_analysis import DIALECTS, join_using_warnings
 from datalens_dev_mcp.api.sql_sdk import saved_queries
 from datalens_dev_mcp.objects.access import effective
 from datalens_dev_mcp.objects.inventory import fingerprint, reference_edges, require_right, workbook_entries
@@ -239,11 +239,15 @@ def _review(runtime, change):
     else:
         body.update(workbookId=book, name=change["name"])
     runtime.api.operation_registry.validate(method, body)
+    warnings = []
+    if DIALECTS[source["connector"]] == "clickhouse" and (text != data.get("query") or conn != data.get("connectionId")):
+        warnings = join_using_warnings(text, "query")
     return (
         preview_result(
             runtime,
             change,
             evidence=[*evidence, source, body],
+            **({"warnings": warnings} if warnings else {}),
             connection=source,
             affected_entries=deps,
             executed=False,

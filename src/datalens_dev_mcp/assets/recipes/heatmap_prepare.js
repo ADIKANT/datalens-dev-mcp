@@ -24,6 +24,7 @@ function prepareMatrix(data) {
   const labels = Array.from(columns);
   return {
     state: data.state,
+    coverage: data.coverage,
     grain: data.grain,
     column_ranges: data.column_ranges,
     format: data.format,

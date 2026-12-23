@@ -73,7 +73,16 @@ def semantic_merge(base: Any, patch: Any) -> Any:
     return deepcopy(patch)
 
 
-def semantic_diff(current: Any, proposed: Any, path: str = "") -> list[dict[str, Any]]:
+def semantic_diff(current: Any, proposed: Any, path: str = "", *, address_items: bool = False) -> list[dict[str, Any]]:
+    # Only an explicitly expanded dashboard preview may expose individual view settings.
+    # Reordered collections and ambiguous IDs remain one atomic change.
+    if address_items and isinstance(current, list) and isinstance(proposed, list) and len(current) == len(proposed):
+        ids = [item.get("id") for item in current if isinstance(item, dict)]
+        if (len(ids) == len(current) and all(isinstance(key, str) and key for key in ids)
+                and len(set(ids)) == len(ids)
+                and all(isinstance(item, dict) and item.get("id") == key for item, key in zip(proposed, ids))):
+            return [change for i, item in enumerate(current)
+                    for change in semantic_diff(item, proposed[i], f"{path}/{i}", address_items=True)]
     if isinstance(current, dict) and isinstance(proposed, dict):
         changes: list[dict[str, Any]] = []
         for key in sorted(set(current) | set(proposed)):
@@ -83,7 +92,7 @@ def semantic_diff(current: Any, proposed: Any, path: str = "") -> list[dict[str,
             elif key not in proposed:
                 changes.append({"path": child, "before": deepcopy(current[key]), "after": None})
             else:
-                changes.extend(semantic_diff(current[key], proposed[key], child))
+                changes.extend(semantic_diff(current[key], proposed[key], child, address_items=address_items))
         return changes
     return (
         [] if _json_equal(current, proposed) else [{"path": path or "/", "before": deepcopy(current), "after": deepcopy(proposed)}]
@@ -244,7 +253,8 @@ class ObjectMutationService:
         _check_patch_identity(current["object"], proposed)
         self._validate_visual_change(object_type, current["object"], proposed)
         validate_legacy_edit(self.backend, object_type, current["object"], proposed, addressed=dashboard_patch is not None)
-        changes = semantic_diff(_recordable(current["object"], object_type), _recordable(proposed, object_type))
+        changes = semantic_diff(_recordable(current["object"], object_type), _recordable(proposed, object_type),
+                                address_items=dashboard_patch is not None and include_proposed)
         result = {
             "ok": True,
             "identity": current["identity"],

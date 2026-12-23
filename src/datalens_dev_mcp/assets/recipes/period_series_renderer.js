@@ -1005,7 +1005,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
         }
 
         // @include dataMessages
-        const messages = dataMessages(presentation.locale === 'en');
+        const messages = dataMessages(presentation.locale === 'en', data.coverage);
         const empty = !data.categories?.length || !data.series.length;
         const status = messages[data.state] || (empty ? messages.no_data : '');
         const body = status ? `<div role="status">${status}</div>` : renderCombo();

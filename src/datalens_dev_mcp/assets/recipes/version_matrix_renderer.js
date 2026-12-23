@@ -147,9 +147,7 @@ module.exports = function renderVersionMatrix(data, config) {
         const state = prepared && prepared.state ? prepared.state : rows.length ? 'ready' :
           'no_data';
         // @include dataMessages
-        const messages = dataMessages(en);
-        messages.incomplete = en ? 'Incomplete data: source row limit reached' :
-          'Достигнут лимит строк источника. Показана часть данных.';
+        const messages = dataMessages(en, prepared?.coverage);
         const title = presentation.visible_title || {};
         const spacing = Number.isFinite(Number(presentation.geometry.spacing)) ?
           Math.max(0, Number(presentation.geometry.spacing)) : 8;

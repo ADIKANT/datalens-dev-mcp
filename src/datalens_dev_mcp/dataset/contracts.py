@@ -22,6 +22,32 @@ def formula_references(formula: str) -> list[str]:
     return re.findall(r"\[([^\]]+)\]", _formula_code(formula, retain_fields=True))
 
 
+def dataset_sql_warnings(dataset: Mapping, *, prefix: str = "dataset/", previous: Mapping | None = None) -> list[dict]:
+    """Check typed sources and changed provider subqueries without returning source metadata."""
+    from datalens_dev_mcp.api.sql_analysis import join_using_warnings
+
+    def queries(spec):
+        rows = spec.get("sources")
+        sources = [(f"sources/{i}", row) for i, row in enumerate(rows)] if isinstance(rows, list) else []
+        sources.append(("source", spec.get("source")))
+        for path, source in sources:
+            if not isinstance(source, Mapping) or source.get("source_type") not in ("CH_SUBSELECT", "CHYT_YTSAURUS_SUBSELECT"):
+                continue
+            params = source.get("parameters")
+            if isinstance(params, Mapping) and isinstance(params.get("subsql"), str):
+                yield path, source, params["subsql"]
+
+    before = {source["id"]: (source.get("connection_id"), source["source_type"], sql)
+              for _, source, sql in queries(previous or {}) if isinstance(source.get("id"), str)}
+    warnings = []
+    for path, source, sql in queries(dataset):
+        key = source.get("id")
+        if isinstance(key, str) and before.get(key) == (source.get("connection_id"), source["source_type"], sql):
+            continue
+        warnings.extend(join_using_warnings(sql, prefix + path + "/parameters/subsql"))
+    return warnings
+
+
 def dataset_validation_summary(dataset: Mapping[str, Any]) -> dict[str, Any]:
     """Provider metadata only; never echo component messages, SQL or data."""
     sources, fields = dataset.get("sources"), dataset.get("result_schema")
@@ -133,6 +159,8 @@ def validate_provider_dataset(api: Any, readback: dict[str, Any], *, refresh_sou
     elif validation["status"] == "unverified":
         result.update(status="dataset_validation_unverified", code="dataset_validation_unverified",
                       next_action="Check source, field and component error metadata before treating the Dataset as valid.")
+    if warnings := dataset_sql_warnings(dataset):
+        result["warnings"] = warnings
     if include_state:
         result["validated_dataset"] = state
     return result

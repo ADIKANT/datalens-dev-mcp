@@ -10,7 +10,8 @@ function calendarWindow(data, windowSpec, locale, timeZone) {
   };
   if (data?.state && data.state !== 'ready') return {
     ...empty,
-    state: data.state
+    state: data.state,
+    coverage: data.coverage
   };
   if (!Array.isArray(data?.rows)) throw new Error('Expected daily rows');
   if (!data.rows.length) return empty;

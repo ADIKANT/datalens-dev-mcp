@@ -46,6 +46,21 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
     for name, text in source_tabs(draft).items():
         if text and text != previous.get(name):
             result.extend(source_advice(text, f"{prefix}tabs/{name}"))
+    snapshot = _mapping(draft.get("snapshot"))
+    if "dataset" in draft or "dataset" in snapshot:
+        from datalens_dev_mcp.dataset.contracts import dataset_sql_warnings
+
+        nested = "dataset" not in draft
+        dataset = _mapping((snapshot if nested else draft).get("dataset"))
+        result.extend(dataset_sql_warnings(
+            dataset, prefix=prefix + ("snapshot/dataset/" if nested else "dataset/"),
+            previous=_mapping(_mapping(current).get("dataset")),
+        ))
+    ql = _mapping(draft.get("ql"))
+    if ql.get("language") == "sql" and ql.get("query") != _mapping(_mapping(current).get("ql")).get("query"):
+        from datalens_dev_mcp.api.sql_analysis import join_using_warnings
+
+        result.extend(join_using_warnings(ql.get("query"), prefix + "ql/query"))
     contract = _mapping(draft.get("visual_contract"))
     if contract:
         title = _mapping(contract.get("visible_title"))

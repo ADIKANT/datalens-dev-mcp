@@ -1106,7 +1106,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_dataset_validate",
-        "description": "Check fields locally or set provider=true to validate the saved Dataset without saving. Read validation.status, counts and recognized codes. A rejection leaves validation unverified. Optional refresh_source_ids refresh exact sources without forcing field replacement. Use include_provider_state=true only for a full candidate before a separate revision-guarded save.",
+        "description": "Check fields locally or set provider=true to validate the saved Dataset without saving. Read validation.status, counts and recognized codes. Review SQL warnings separately from execution. A rejection leaves validation unverified. Optional refresh_source_ids refresh exact sources without forcing field replacement. Use include_provider_state=true only for a full candidate before a separate revision-guarded save.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1187,7 +1187,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_editor_validate",
-        "description": "Validate one Editor draft or a mixed typed draft batch, including artifact references, without execution. With destination and output_dir, prepare a typed Dashboard or v3 Wizard request in a private local artifact. Provide top-level dataset_fields for Wizard previews (static_validity_only, zero provider calls). An Editor draft uses the observed variant and filename-keyed tabs (meta.json, params.js, etc.), not raw provider data keys. Required tabs depend on subtype; a static draft does not replace the full saved snapshot.",
+        "description": "Validate one Editor draft or a mixed typed draft batch, including artifact references, without execution. With destination and output_dir, prepare a typed Dashboard or v3 Wizard request in a private local artifact. Provide top-level dataset_fields for Wizard previews (static_validity_only, zero provider calls). An Editor draft uses the observed variant and filename-keyed tabs (meta.json, params.js, etc.), not raw provider data keys. Required tabs depend on subtype. Check warnings for query compatibility and row limits. Keep the full saved snapshot for edits.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1204,7 +1204,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_object_diff",
-        "description": "Preview one saved object by object_type and object_id. For inline patch or dashboard_patch omit expected_revision. For a custom Editor artifact supply artifact_path, artifact_sha256 and expected_revision. Use include_proposed only for a full proposed snapshot.",
+        "description": "Preview one saved object by object_type and object_id. For inline patch or dashboard_patch omit expected_revision. For a custom Editor artifact supply artifact_path, artifact_sha256 and expected_revision. Set include_proposed=true for the full snapshot and precise paths within stable dashboard views.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1231,7 +1231,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_object_create",
-        "description": "Create typed DataLens drafts or local JSON artifact references ({artifact_path: absolute path}) in dependency order, save, and read back. A typed Dataset uses top-level object_type/name/client_ref and nested dataset.connection_id/source/fields. References may override client_ref/depends_on only.",
+        "description": "Create typed DataLens drafts or local JSON artifact references ({artifact_path: absolute path}) in dependency order, save, and read back. A typed Dataset uses top-level object_type/name/client_ref and nested dataset.connection_id/source/fields. For source period codes use dataset.template_enabled and dataset.parameters with explicit template_enabled, a scalar default and a closed regex value_constraint. References may override client_ref/depends_on only.",
         "inputSchema": {
             "type": "object",
             "properties": {

@@ -6,3 +6,45 @@
 - Keep successful statements on `partial_success`. Explain the failed index and any prior changes. An empty successful result differs from a failed, unavailable, truncated or expired result. Do not infer a rollback from an error. Verify changed data or schema independently within the authorized scope. Keep diagnostics free of row contents, raw server messages and credentials.
 - Only an explicit cancellation request authorizes `dl_sql_cancel`. Pass the original `start_operation_id` and a distinct cancellation operation ID. Verify `cancelled` with status readback. An execution may finish first. Report that outcome as observed.
 - For a lost response use `dl_operation_get` and `dl_operation_reconcile` with the original ID. When there is no execution ID, resolve through authorized source history before considering a new run. Never repeat an uncertain statement, switch modes or submit a second operation to obtain confirmation.
+
+## Join keys and query cost
+
+Treat `sql_multiple_join_using` as an advisory. On a ClickHouse connection, inspect each SELECT with two or more JOIN clauses using USING. A compound key in one USING counts once. A separate SELECT inside a CTE, a subquery or another UNION branch starts its own group. In literal Editor SQL and QL drafts the connector can be unknown. Confirm it from the actual binding. A question about a draft never requires execution.
+
+In ClickHouse 25.8 the [older analysis path](https://github.com/ClickHouse/ClickHouse/blob/25.8/src/Interpreters/CrossToInnerJoinVisitor.cpp#L142-L184) can reject a second USING. The same request can succeed with another analyzer. Keep the installation settings unchanged. Static review does not prove that SQL runs. In `timing_only`, a specific source rejection may yield `source_issue=join_using_unsupported`. Error number 48 alone cannot identify this issue.
+
+When a rewrite is authorized, review explicit [ON conditions](https://clickhouse.com/docs/reference/statements/select/join) and qualify every key, including dates, dimensions and any comparison offsets. Check duplicate names in the output, join type, multiplicity, unmatched rows, NULL behavior and the key exposed by outer joins. Keep filter placement on both sides. Moving a right-side condition into WHERE can discard unmatched rows. Avoid automatic substitution, ANY, DISTINCT and arbitrary LIMIT as fixes for inflated totals.
+
+### Control with a two-column key
+
+This synthetic example uses only generated numbers. With NULLs for unmatched right rows, the three output rows have current amounts 10, 20 and 30. Their previous amounts are 5, 6 and NULL. The plan totals 39. The keys in this example are `(k, region)`. Dropping the region from the first ON produces five rows and inflates the current sum from 60 to 90. Check the expected output independently before comparing durations.
+
+```sql
+WITH
+  actual AS (
+    SELECT intDiv(number, 2) AS k, number % 2 AS region, 10 * (number + 1) AS value
+    FROM numbers(3)
+  ),
+  prior AS (
+    SELECT intDiv(number, 2) AS k, number % 2 AS region, number + 5 AS value
+    FROM numbers(2)
+  ),
+  plan AS (
+    SELECT intDiv(number, 2) AS k, number % 2 AS region, number + 12 AS value
+    FROM numbers(3)
+  )
+SELECT a.k, a.region, a.value AS actual_value, p.value AS prior_value, t.value AS plan_value
+FROM actual AS a
+LEFT JOIN prior AS p ON a.k = p.k AND a.region = p.region
+LEFT JOIN plan AS t ON a.k = t.k AND a.region = t.region
+ORDER BY a.k, a.region
+```
+
+### When a dashboard slows down
+
+If several views reuse one chart, compare their [source parameter contracts](../../datalens-dataset-wizard/references/dataset-wizard-contracts.md#constrained-source-parameters). Prefer a verified period code over fragments of SQL. Confirm source-side filtering at the correct date boundary. Time [selector options separately](../../datalens-inspect/references/direct-reads.md#chart-and-selector-readiness), including any independent `SELECT DISTINCT` scan. A faster indicator may still leave the filter list waiting.
+
+1. Compare the same installation, publication, parameters, time range, security context and chart type. If execution chose the revision, record that limitation. Separate a single chart, all consumers of one filter and full-page load. Distinguish cold runs, cache hits, retries and time to failure.
+2. Trace the active path from each widget to its Dataset or direct source and to Prepare. Count the distinct requests. Identify repeated scans and unused comparisons before changing source grain. A short response or a client-side row limit does not bound the scan.
+3. With suitable authorization, measure one representative path first. Check rows read, intermediate join cardinality and the plan using permitted diagnostics. Choose a representative busy interval. Bound each input by the dates it actually needs, including earlier comparison windows. Aggregate to a unique join key only where measure semantics allow. Recompute ratios from matching numerators and denominators. Check distinct counts across overlapping groups.
+4. Compare the old and new results at the same keys, totals, missing periods and an adverse high-cardinality selection. Test selection and reset with every dependent widget. Report times separately from correctness. A source timeout needs investigation before further runs. Avoid unapproved infrastructure access or changes to server settings.

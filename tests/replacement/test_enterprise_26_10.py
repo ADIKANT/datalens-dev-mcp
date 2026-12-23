@@ -345,6 +345,11 @@ def test_verified_dataset_round_trip_preserves_policies_and_both_revisions(enter
 
     site = enterprise_26_10
     row = site.routes["getDataset"] = _secured_dataset()
+    row["dataset"]["template_enabled"] = True
+    row["dataset"]["result_schema"][1].update(
+        cast="string", template_enabled=True, default_value="full",
+        value_constraint={"type": "regex", "pattern": "^(full|day|week)$"},
+    )
     original = deepcopy(row)
     with pytest.raises(InputContractError):
         site.registry.validate("validateDataset", {"datasetId": row["id"], "data": {"dataset": row["dataset"]}})

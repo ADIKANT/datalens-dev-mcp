@@ -1,0 +1,115 @@
+"""Preserve typed Dataset parameters across SDK actions and native validation results."""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Mapping
+from copy import deepcopy
+from datetime import date, datetime
+
+from datalens_dev_mcp.api.errors import InputContractError
+
+# Avoid running arbitrary regular expressions or enabling free-form SQL substitutions.
+_CHOICES = re.compile(r"\^\((?:\?:)?([A-Za-z0-9_]+(?:\|[A-Za-z0-9_]+)*)\)\$")
+_OPTIONS = {"name", "guid", "type", "default", "template_enabled", "value_constraint"}
+
+
+def _valid_default(kind, value):
+    if kind == "string":
+        return isinstance(value, str)
+    if kind == "integer":
+        return type(value) is int
+    if kind == "float":
+        return type(value) is int or (type(value) is float and math.isfinite(value))
+    if kind == "boolean":
+        return type(value) is bool
+    if isinstance(value, str):
+        try:
+            if kind == "date":
+                return date.fromisoformat(value).isoformat() == value
+            if kind == "datetime" and "T" in value:
+                datetime.fromisoformat(value)
+                return True
+        except ValueError:
+            return False
+    return False
+
+
+def typed_parameters(specification: Mapping) -> list[dict]:
+    parameters = specification.get("parameters", [])
+    enabled = specification.get("template_enabled", False)
+    if type(enabled) is not bool or not isinstance(parameters, list):
+        raise InputContractError("Dataset parameters must be an array and template_enabled a boolean")
+    fields = specification.get("fields")
+    guids, names = set(), set()
+    for field in fields if isinstance(fields, list) else ():
+        if not isinstance(field, Mapping):
+            continue
+        if (field.get("calc_mode") == "parameter" or "template_enabled" in field or "value_constraint" in field):
+            raise InputContractError("Declare source parameters under dataset.parameters, separately from fields")
+        if isinstance(field.get("guid"), str):
+            guids.add(field["guid"])
+        title = field.get("title") or field.get("name")
+        if isinstance(title, str):
+            names.add(title)
+    for index, param in enumerate(parameters):
+        path = f"Dataset parameter {index}"
+        if not isinstance(param, dict) or set(param) - _OPTIONS:
+            raise InputContractError(f"{path} requires a supported parameter definition")
+        name, guid = param.get("name"), param.get("guid")
+        if not isinstance(name, str) or not name.strip() or name in names:
+            raise InputContractError(f"{path} requires a unique nonempty name")
+        names.add(name)
+        if "guid" in param:
+            if not isinstance(guid, str) or not guid.strip() or guid in guids:
+                raise InputContractError(f"{path} requires a unique nonempty field GUID")
+            guids.add(guid)
+        if not _valid_default(param.get("type"), param.get("default")):
+            raise InputContractError(f"{path} requires a default matching the declared type")
+        allow = param.get("template_enabled", False)
+        if type(allow) is not bool or (allow and not enabled):
+            raise InputContractError(f"{path} requires explicit Dataset and parameter template_enabled flags")
+        if allow or "value_constraint" in param:
+            limit = param.get("value_constraint")
+            if (param["type"] != "string" or not isinstance(limit, dict) or set(limit) != {"type", "pattern"}
+                    or limit["type"] != "regex" or not isinstance(limit["pattern"], str)
+                    or not (match := _CHOICES.fullmatch(limit["pattern"]))
+                    or param["default"] not in match.group(1).split("|")):
+                raise InputContractError(f"{path} requires a closed string list such as ^(full|day)$ including its default")
+    if enabled and not any(p.get("template_enabled") for p in parameters):
+        raise InputContractError("Enable a constrained source parameter before enabling Dataset templating")
+    return parameters
+
+
+def bind_parameter_actions(actions: list, parameters: list[dict]) -> None:
+    """SDK 3.4 emits a scalar. AddField needs a tagged Value and the explicit source constraints."""
+    definitions = {p["name"]: p for p in parameters}
+    for op in actions:
+        if op.get("action") != "add_field" or op["field"].get("calc_mode") != "parameter":
+            continue
+        field = op["field"]
+        param = definitions.pop(field["title"], None)
+        if (not param or field.get("cast") != param["type"] or field.get("default_value") != param["default"]
+                or type(field.get("default_value")) is not type(param["default"])
+                or ("guid" in param and param["guid"] != field.get("guid"))):
+            raise InputContractError("Dataset parameter identity or default changed during compilation")
+        field["default_value"] = {"type": param["type"], "value": param["default"]}
+        for key in ("template_enabled", "value_constraint"):
+            if key in param:
+                field[key] = deepcopy(param[key])
+    if definitions:
+        raise InputContractError("Dataset parameter omitted during compilation")
+
+
+def check_parameter_result(expected: dict, actual: dict) -> None:
+    """The provider returns a string default in a result_schema parameter."""
+    value = expected["default_value"]["value"]
+    observed = actual.get("default_value")
+    default = str(value).lower() if type(value) is bool else str(value)
+    if observed != default or actual.get("data_type", expected["cast"]) != expected["cast"]:
+        raise InputContractError("validateDataset changed a parameter type or default")
+    if expected.get("template_enabled", False) is not actual.get("template_enabled", False):
+        raise InputContractError("validateDataset changed a parameter's source permission")
+    if "value_constraint" in expected and actual.get("value_constraint") != expected["value_constraint"]:
+        raise InputContractError("validateDataset changed a parameter constraint")

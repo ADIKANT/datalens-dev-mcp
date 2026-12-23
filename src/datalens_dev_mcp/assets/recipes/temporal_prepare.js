@@ -2,6 +2,8 @@
 // Итоговые значения KPI приходят из источника и здесь не пересчитываются.
 function prepareTime(data, date, recipe) {
   if (!data || typeof data !== 'object') return data;
+  if (data.state === 'incomplete' && data.coverage?.complete === false &&
+    data.coverage.reason === 'source_row_limit') return data;
   const kpi = recipe === 'kpi_sparkline';
   // Обычный датасет возвращает строки. Каждой паре даты и серии соответствует одно значение.
   if (!kpi && Array.isArray(data.rows)) {

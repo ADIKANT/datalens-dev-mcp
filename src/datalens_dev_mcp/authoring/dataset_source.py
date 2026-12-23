@@ -223,6 +223,17 @@ const normalizeDateInput = (values, selector) => {
     }
 
 
+def _row_overflow(bindings: Mapping, variable: str) -> str:
+    """Match the extra row requested by coverage_probe. At the cap we cannot prove completeness."""
+    limit = bindings.get("source_limit", 1000)
+    return f"{variable}.length {'>=' if limit == 100000 else '>'} {limit}"
+
+
+def _incomplete_guard(bindings: Mapping, variable: str, empty: str) -> str:
+    return (f"if ({_row_overflow(bindings, variable)}) {{ module.exports = {{{empty}, state: 'incomplete', "
+            "coverage: {complete: false, reason: 'source_row_limit'}}; } else {\n")
+
+
 def matrix_dataset_source(bindings: Mapping[str, Any]) -> dict[str, Any]:
     by_guid = _field_index(bindings)
     rows = bindings.get("rows")
@@ -249,8 +260,9 @@ def matrix_dataset_source(bindings: Mapping[str, Any]) -> dict[str, Any]:
         + json.dumps(titles, ensure_ascii=False)
         + ";\n"
     )
-    prepare += """const rows = Dataset.getDatasetRows({datasetName: 'source'});
-const number = value => value === null || value === undefined || value === '' ? null :
+    prepare += "const rows = Dataset.getDatasetRows({datasetName: 'source'});\n"
+    prepare += _incomplete_guard(bindings, "rows", "rows: []")
+    prepare += """const number = value => value === null || value === undefined || value === '' ? null :
   (Number.isFinite(Number(value)) ? Number(value) : null);
 const preparedRows = rows.map(row => ({
   label: names.slice(0, -2).map(name => row[name] == null ? '—' : String(row[name])).join(' / '),
@@ -259,10 +271,7 @@ const preparedRows = rows.map(row => ({
 }));
 module.exports = {rows: preparedRows, state: preparedRows.length ? 'ready' : 'no_data'};
 """
-    limit = bindings.get("source_limit", 1000)
-    guard = f"rows.length {'>=' if limit == 100000 else '>'} {limit}"
-    prepare = prepare.replace("const number =", "if (" + guard + ") { module.exports = {rows: [], state: 'incomplete', "
-                              "coverage: {complete: false, reason: 'source_row_limit'}}; } else {\nconst number =") + "}\n"
+    prepare += "}\n"
     return {"meta": query["meta"], "sources_js": query["sources_js"], "params": query["params"],
             "prepare_js": prepare, "source_plan": query["source_plan"]}
 
@@ -288,7 +297,7 @@ def kpi_dataset_source(bindings: Mapping[str, Any], presentation: Mapping[str, A
     titles = [by_guid[guid].get("title") for guid in guids]
     if any(not isinstance(title, str) or not title for title in titles) or len(set(titles)) != len(titles):
         raise ValueError("KPI requires distinct Dataset titles")
-    query = _dataset_query(bindings, guids, titles)
+    query = _dataset_query(bindings, guids, titles, coverage_probe=True)
     source = {key: query[key] for key in ("meta", "sources_js", "params", "source_plan")}
     source["prepare_js"] = query["prepare_prelude"] + "const Dataset = require('libs/dataset/v2');\n"
     source["prepare_js"] += "const names = " + json.dumps(titles, ensure_ascii=False) + ";\n"
@@ -299,7 +308,7 @@ def kpi_dataset_source(bindings: Mapping[str, Any], presentation: Mapping[str, A
 };
 const sourceRows = Dataset.getDatasetRows({datasetName: 'source'});
 """
-    source["prepare_js"] += "if (sourceRows.length >= " + str(bindings.get("source_limit", 1000)) + ") throw new Error('KPI rows may be truncated; increase source_limit');\n"
+    source["prepare_js"] += _incomplete_guard(bindings, "sourceRows", "value: null, points: []")
     source["prepare_js"] += "const rows = sourceRows.map(row => ({label: row[names[0]], timestamp: Date.parse(row[names[0]]), current: number(row[names[1]])"
     if comparison:
         source["prepare_js"] += ", previous: number(row[names[2]])"
@@ -320,7 +329,7 @@ const summary = key => {
         source["prepare_js"] += "previous: summary('previous'), previous_period: rows.length ? rows[rows.length - 1].label : '', "
     if sparkline:
         source["prepare_js"] += "points: rows.map(row => ({date: row.label, value: row.current})), "
-    source["prepare_js"] += "current_period: rows.length ? rows[rows.length - 1].label : '', state: value === null ? 'no_data' : 'ready'};\n"
+    source["prepare_js"] += "current_period: rows.length ? rows[rows.length - 1].label : '', state: value === null ? 'no_data' : 'ready'};\n}\n"
     return source
 
 
@@ -367,8 +376,11 @@ def _period_kpi_source(bindings: Mapping[str, Any], presentation: Mapping[str, A
     if comparison:
         needs.append(("previous_total", "previous", [metric_guid], [titles[1]]))
     for alias, period, guids, columns in needs:
+        # The independent period total must contain at most one row. Request a second to detect drift.
+        limit = bindings.get("source_limit", 1000) if alias == "source" else 1
         queries[alias] = _dataset_query(
-            {**bindings, "selectors": [*common_selectors, selectors[period]]}, guids, columns, source_alias=alias,
+            {**bindings, "source_limit": limit, "selectors": [*common_selectors, selectors[period]]},
+            guids, columns, source_alias=alias, coverage_probe=True,
         )
     params = {key: value for query in queries.values() for key, value in query["params"].items()}
     if any(len(params[period["param_name"]]) != 2 for period in selectors.values()):
@@ -393,10 +405,9 @@ const total = alias => {
 };
 """
     if sparkline:
-        prepare += "const limit = " + str(bindings.get("source_limit", 1000)) + ";\n"
-        prepare += """const rows = Dataset.getDatasetRows({datasetName: 'source'});
-if (rows.length >= limit) throw new Error('KPI trend may be truncated; increase source_limit');
-const points = rows.map(row => ({date: row[names[0]], value: number(row[names[1]])}));
+        prepare += "const rows = Dataset.getDatasetRows({datasetName: 'source'});\n"
+        prepare += f"const trendIncomplete = {_row_overflow(bindings, 'rows')};\n"
+        prepare += """const points = trendIncomplete ? [] : rows.map(row => ({date: row[names[0]], value: number(row[names[1]])}));
 points.sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
 if (points.some(point => !Number.isFinite(Date.parse(point.date))) ||
     new Set(points.map(point => Date.parse(point.date))).size !== points.length)
@@ -410,8 +421,10 @@ const value = total('current_total');
     if comparison:
         prepare += "previous: total('previous_total'), previous_period: periodLabel(periodParams[1]), "
     if sparkline:
-        prepare += "points, "
-    prepare += "state: value === null ? 'no_data' : 'ready'};\n"
+        # Non-ready states prevent a raw export from silently switching from a series to a total.
+        prepare += "points, state: value === null ? 'no_data' : trendIncomplete ? 'trend_incomplete' : 'ready'};\n"
+    else:
+        prepare += "state: value === null ? 'no_data' : 'ready'};\n"
     plan = {**queries["current_total"]["source_plan"], "queries": []}
     for alias, period, _, _ in needs:
         item = queries[alias]["source_plan"]["queries"][0]
@@ -499,8 +512,9 @@ def weekly_dataset_source(bindings: Mapping[str, Any]) -> dict[str, Any]:
     prepare = query["prepare_prelude"] + "const Dataset = require('libs/dataset/v2');\n"
     prepare += "const missingValue = " + ("0" if missing == "zero" else "null") + ";\n"
     prepare += "const names = " + json.dumps(titles, ensure_ascii=False) + ";\n"
-    prepare += """const sourceRows = Dataset.getDatasetRows({datasetName: 'source'});
-const isoDate = date => date.toISOString().slice(0, 10);
+    prepare += "const sourceRows = Dataset.getDatasetRows({datasetName: 'source'});\n"
+    prepare += _incomplete_guard(bindings, "sourceRows", "weeks: [], rows: [], total_values: [], grand_total: null")
+    prepare += """const isoDate = date => date.toISOString().slice(0, 10);
 const isoWeek = value => {
   const date = new Date(value);
   if (value == null || !Number.isFinite(date.getTime())) throw new Error('weekly dates must be parseable dates');
@@ -547,11 +561,7 @@ const total_values = weeks.map((week, index) => sum(rows.map(row => row.values[i
 const grand_total = sum(total_values);
 module.exports = {weeks, rows, total_values, grand_total, state: rows.length ? 'ready' : 'no_data'};
 """
-    limit = bindings.get("source_limit", 1000)
-    guard = f"sourceRows.length {'>=' if limit == 100000 else '>'} {limit}"
-    prepare = prepare.replace("const isoDate =", "if (" + guard + ") { module.exports = {weeks: [], rows: [], "
-                              "total_values: [], grand_total: null, state: 'incomplete', "
-                              "coverage: {complete: false, reason: 'source_row_limit'}}; } else {\nconst isoDate =") + "}\n"
+    prepare += "}\n"
     return {
         "meta": query["meta"],
         "sources_js": query["sources_js"],
@@ -621,7 +631,7 @@ def compile_direct_source(binding: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def row_dataset_source(bindings: Mapping[str, Any]) -> dict[str, Any]:
+def row_dataset_source(bindings: Mapping[str, Any], *, selector: bool = False) -> dict[str, Any]:
     """Project saved field titles onto the template roles, without editing Prepare."""
     fields = _field_index(bindings)
     # JSON artifact storage sorts object keys. Query and mapping order must be
@@ -636,17 +646,19 @@ def row_dataset_source(bindings: Mapping[str, Any]) -> dict[str, Any]:
     query = _dataset_query(bindings, guids, titles, coverage_probe=True)
     source = {key: query[key] for key in ("meta", "sources_js", "params", "source_plan")}
     mapping = [(key, fields[guid]["title"]) for key, guid in roles.items()]
+    # Only controls may display a labelled subset. Never feed partial facts to a chart or export.
+    limited = f"rows.slice(0, {bindings.get('source_limit', 1000)}).map(project)" if selector else "[]"
     source["prepare_js"] = query["prepare_prelude"] + (
         "// Названия берем из сохраненного датасета. Роли остаются одинаковыми для разных источников.\n"
         "const Dataset = require('libs/dataset/v2');\n"
         "const rows = Dataset.getDatasetRows({datasetName:'source'});\n"
         "const mapping = " + json.dumps(mapping, ensure_ascii=False) + ";\n"
         "if (!Array.isArray(rows)) throw new Error('Dataset rows missing');\n"
-        "if (rows.length > " + str(min(bindings.get("source_limit", 1000), 99999)) + ") "
-        "throw new Error('Incomplete Dataset rows. Narrow the filters or aggregate at source');\n"
-        "module.exports = {rows: rows.map(row => Object.fromEntries(mapping.map(([role, title]) => {\n"
+        "const project = row => Object.fromEntries(mapping.map(([role, title]) => {\n"
         "  if (!Object.prototype.hasOwnProperty.call(row, title)) throw new Error('Missing column: ' + title);\n"
         "  return [role, row[title]];\n"
-        "})))};\n"
+        "}));\n"
+        + _incomplete_guard(bindings, "rows", f"rows: {limited}")
+        + "module.exports = {rows: rows.map(project)};\n}\n"
     )
     return source

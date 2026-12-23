@@ -64,7 +64,7 @@ EXECUTION = {
 PREVIEW = action_tool(
     "dl_sql_preview",
     "Review SQL in the selected dialect, connection, environment and query revision. This metadata check never executes SQL. "
-    "Async execution is Trino only. Use a reviewed current query or exact supplied text.",
+    "Review warnings separately from required_authority. Async execution is Trino only. Use a reviewed current query or exact supplied text.",
     {
         "raw": ({**EXECUTION, "connection_id": STR, "query": QUERY}, ("connection_id", "query", "mode")),
         "saved": ({**EXECUTION, **SAVED, "params": SAVED_PARAMS, "expected_revision": STR}, ("sql_query_id", "mode")),

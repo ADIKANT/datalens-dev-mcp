@@ -46,6 +46,27 @@ def resolve(schema: JSON, definitions: JSON) -> JSON:
     return schema
 
 
+def _parameter_action_definitions(definitions: JSON) -> JSON:
+    """Honor only the reviewed AddField Value discriminator in Dataset validation requests.
+
+    Several generated Value branches accept the same strings. Require both fields and
+    narrow each branch by its declared tag. Keep all subtype constraints intact.
+    """
+    reviewed = _resource("yacloud-schemas.json")["schemas"]
+    if any(definitions.get(key) != reviewed[key] for key in ("Value", "AddField")):
+        return definitions
+    value = reviewed["Value"]
+    mapping = value["discriminator"]["mapping"]
+    keys = {ref: key for key, ref in mapping.items()}
+    typed = {**value, "required": ["type", "value"], "additionalProperties": False,
+             "properties": {"type": {"enum": list(mapping)}, "value": {}},
+             "oneOf": [{"allOf": [branch, {"properties": {"type": {"const": keys[branch["$ref"]]}}}]}
+                       for branch in value["oneOf"]]}
+    field = deepcopy(definitions["AddField"])
+    field["properties"]["default_value"] = {"anyOf": [typed, {"type": "null"}]}
+    return {**definitions, "AddField": field}
+
+
 def _provider_fields(validator, allowed, instance, schema):
     # Some generated wrappers have properties:{} and forbid *all* keys,
     # including the discriminator. Field closure belongs to each subtype.
@@ -375,6 +396,10 @@ class OperationRegistry:
             raise DataLensApiError(f"{method}: expected object result", method=method,
                                    remote_code="invalid_response", response_received=True, stage="response_validation")
         definitions = self.schemas if response else self._request_schemas
+        if method == "validateDataset" and not response and isinstance(value.get("data"), dict):
+            updates = value["data"].get("updates")
+            if isinstance(updates, list) and any(isinstance(a, dict) and a.get("action") == "add_field" for a in updates):
+                definitions = _parameter_action_definitions(definitions)
         validator = ProviderValidator({"components": {"schemas": definitions}, "allOf": [schema]})
         error = next(validator.iter_errors(value), None)
         if error is None:

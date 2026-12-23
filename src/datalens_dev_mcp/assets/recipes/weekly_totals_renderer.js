@@ -33,10 +33,10 @@ module.exports = function renderWeeklyTotals(data, config) {
       ?.total_values) ||
     data?.grand_total === undefined || rows.some(row => row.total === undefined));
   // @include dataMessages
-  const messages = dataMessages(en);
+  const messages = dataMessages(en, data?.coverage);
   const state = data?.state || (!rows.length ? 'no_data' : '');
-  const message = messages[state] || (incomplete ? messages.incomplete : unavailable ? messages
-    .totals : '');
+  const message = messages[state] || (incomplete ? messages.incomplete :
+    unavailable ? messages.totals : '');
 
   return {
     render: Editor.wrapFn({
