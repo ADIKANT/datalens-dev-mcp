@@ -14,6 +14,15 @@ def safe_diagnostic_id(value: Any) -> str | None:
     return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", value) else None
 
 
+def dataset_error_code(value: Any) -> str | None:
+    """Validation codes are machine identifiers. Messages, details and arbitrary strings stay private."""
+    if isinstance(value, str) and len(value) <= 96 and (
+        value == "TITLE_CONFLICT" or re.fullmatch(r"(?:ERR|WARN)\.(?:DS_API|DL_API)(?:\.[A-Z][A-Z0-9_]*)+", value)
+    ):
+        return value
+    return None
+
+
 def response_diagnostics(headers: Any) -> dict[str, str | None]:
     # Read this allowlist only; do not copy response headers or parse login/error bodies.
     return {"request_id": safe_diagnostic_id(headers.get("x-request-id")) if headers else None,
@@ -148,7 +157,10 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
     effect_possible = effect_possible and not not_dispatched
     if not_dispatched and isinstance(error, DataLensApiError) and error.stage in {"compatibility", "enterprise_auth"}:
         code = error.remote_code or "unverified"
-        if error.compatibility:
+        if code == "provider_mcp_disabled":
+            action = ("Token exchange is reserved for the configured Enterprise credential provider. "
+                      "Use dl_auth_check to test the profile. Direct invocation is disabled.")
+        elif error.compatibility:
             action = ("Refresh dl_capabilities for this method and check the reported Swagger path. "
                       "The call stopped before dispatch. No permissions were tested by this call.")
         else:

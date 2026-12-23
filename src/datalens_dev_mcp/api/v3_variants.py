@@ -1,4 +1,4 @@
-"""Reviewed v3 differences. Never replace the installed schema used for dispatch."""
+"""Reviewed schema differences. Never replace the installed schema used for dispatch."""
 from __future__ import annotations
 
 from copy import deepcopy
@@ -81,19 +81,35 @@ def local_connector(name: str, original: dict) -> dict:
     return schema
 
 
-def comparison_schemas(edition: str, packaged: dict, active: dict) -> tuple[dict, dict]:
+# These complete public components have independent synthetic contract tests.
+# Both versions add the segmented selector and split revision publication from
+# HTML content saves. A v2 publication still cannot overwrite unreadable content.
+_CLOUD_HTML_UPDATE = "289db89c9b070099ccab5953e2d75096bbb11a7844d5fb5257afae17cd98cf4b"
+_CLOUD = {
+    "2": {
+        "DashControlElement": "f74894f813188b9cd7c0269defc9afd8e30f99f530334b9dbe2f2a7d6014ddb4",
+        "GetHtmlPageArgs": "9cdb4ac4c649e23d1c77c9ef2498fceaa01f306437155eb8f38098b424fdbc37",
+        "CreateHtmlPageArgs": "6181a4deaeb5805b44254f5cdb30ebb3512b66b378846e4cabbe1c0d0dfc0a8b",
+        "UpdateHtmlPageArgs": _CLOUD_HTML_UPDATE,
+    },
+    "3": {
+        "DashControlElementV2": "c445767792b899c440b7097dc4967ce3a59b9025e50f0d902fa456bf5cbce9ec",
+        "UpdateHtmlPageArgs": _CLOUD_HTML_UPDATE,
+        "WizardV1ConfigSchema": "385da636430c5714497e9364c92b7f85f22e2767a582995439460da0ca66ba6d",
+    },
+}
+
+
+def comparison_schemas(edition: str, packaged: dict, active: dict, *, version: str = "3") -> tuple[dict, dict]:
     """Prepare the comparison baseline and request-only guards without changing either catalog."""
     reference = dict(packaged)
     guards = {}
     if edition == "yacloud":
-        # Public v3 splits content saves from revision publication and forbids
-        # mixing both. Only the exact reviewed union and indicator settings qualify.
-        for name, checksum in {
-            "UpdateHtmlPageArgs": "289db89c9b070099ccab5953e2d75096bbb11a7844d5fb5257afae17cd98cf4b",
-            "WizardV1ConfigSchema": "385da636430c5714497e9364c92b7f85f22e2767a582995439460da0ca66ba6d",
-        }.items():
+        for name, checksum in _CLOUD.get(version, {}).items():
             if name in active and digest(active[name]) == checksum:
                 reference[name] = active[name]
+        return reference, guards
+    if version != "3":
         return reference, guards
 
     for name in packaged.keys() & active.keys():

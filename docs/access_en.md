@@ -14,8 +14,12 @@ Check access with `dl_auth_check`. Explicit `dl_auth_refresh` permits the system
 
 Use `DATALENS_INSTALLATION=enterprise`, the real API base including any proxy prefix and exactly one credential. Cloud organization and YC are unnecessary.
 
-- Replace an expired static `DATALENS_TOKEN` in the protected profile and reconnect DataLens MCP.
+- With an authorized Public API access token, set `DATALENS_TOKEN` in the protected profile. MCP needs no separate private key in this mode. Replace an expired token and reconnect. A browser login does not authenticate the server.
 - For service accounts use `DATALENS_SERVICE_ACCOUNT_KEY_FILE` pointing to the exported JSON. Required fields are `id`, `service_account_id` and `private_key`. Additional fields are supported. A locally signed PS256 JWT carries `kid`, `iss`, `iat` and a five-minute `exp`. The `exchangeServiceAccountToken` exchange normally issues a 15-minute access token. SDK and HTTP calls share a credential renewed 60 seconds early. The provider notices a rotated key on subsequent use.
+
+The status `provider_mcp_disabled` on `exchangeServiceAccountToken` blocks direct MCP invocation. With `credential_provider_only=true`, the configured service account can obtain and renew its access token, as in the [official DataLens MCP sign-in test](https://github.com/datalens-tech/datalens-mcp/blob/b7c6ee4811b747dccd36653124342395a0f433b0/src/components/stdio/auth/__tests__/enterprise-auth-provider.test.ts#L266-L298). The credential provider keeps the key and token private. A changed exchange contract returns `schema_mismatch` before dispatch. Older installations can document the exchange separately from Swagger.
+
+Run `dl_auth_check` to test the profile. After signing in, it requests one workbook from the list. An `enterprise_auth` failure occurs while obtaining the token. A `provider_response` failure on `getWorkbooksList` concerns the subsequent read. Successful sign-in leaves access to individual reports untested.
 
 Check [Public API setup](https://datalens.ru/on-premises/docs/ru/operations/api-start.html), Swagger access and CA trust. Use a local Swagger export for a disconnected site. Installation contracts and licensing determine capability.
 
@@ -29,7 +33,18 @@ When Enterprise requires `workbookId` and `name`, create the object in a workboo
 2. For `not_available_in_installation`, check whether the selected Swagger includes the route. For `schema_mismatch`, inspect `compatibility.reason` and `compatibility.path`. A `type_changed` result at `/request_schema/properties/pageSize/type` identifies the page size type. The summary in `status.incompatibility_reasons` counts the first blocker per method.
 3. Once the probe method is available, run `dl_auth_check`. After a healthy response, read the target workbook with `dl_object_get`. Check write rights separately.
 
-For a shareable comparison, run the following command in the MCP environment with its active profile.
+### Check the schema without a key
+
+For Enterprise v3, specify the API base with any proxy prefix. The first command reads Swagger from that installation. The second reads a local export without network access. Both skip the connection profile and credentials.
+
+```text
+datalens-dev-mcp check-compatibility --enterprise-url https://analytics.example.com/datalens getWorkbookEntries getConnection getDataset validateDataset getEditorChart getChartData
+datalens-dev-mcp check-compatibility --enterprise-url https://analytics.example.com/datalens --openapi-file swagger.json createDataset updateDataset getPermissionsBulk
+```
+
+Check each selected method under `operations`. The summary separates recognized provider restrictions (`provider_disabled_operations`), unreviewed methods (`unreviewed_operations`) and contract mismatches (`incompatible_operations`). A compatible schema leaves account permissions untested.
+
+To use the active profile, run the following command in the MCP environment.
 
 ```text
 datalens-dev-mcp check-compatibility getWorkbooksList getWorkbook createWorkbook createDataset getEditorChart createEditorChart updateEditorChart getDashboard createDashboard updateDashboard

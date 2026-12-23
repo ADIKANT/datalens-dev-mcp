@@ -81,6 +81,7 @@ jobs:
         run: >-
           python -m pytest -q tests/replacement/test_enterprise_swagger.py
           tests/replacement/test_v3_variants.py
+          tests/replacement/test_enterprise_26_10.py
           tests/replacement/test_windows_transport.py
           tests/replacement/test_private_storage.py
           tests/replacement/test_sdk_v3_transport.py::test_native_stdio_http_fault_receipts

@@ -14,8 +14,12 @@
 
 Укажите `DATALENS_INSTALLATION=enterprise`, реальный адрес API с префиксом прокси и один способ входа. Организация Cloud и YC не нужны.
 
-- Статический `DATALENS_TOKEN` после истечения заменяется владельцем. Переподключите DataLens MCP.
+- Если у вас уже есть разрешенный токен Public API, передайте его как `DATALENS_TOKEN` через защищенный профиль. Отдельный ключ MCP не нужен. После истечения токена замените его и переподключите DataLens MCP. Открытая сессия браузера не авторизует сервер.
 - Для сервисного аккаунта задайте `DATALENS_SERVICE_ACCOUNT_KEY_FILE` с путем к штатному JSON. Обязательны `id`, `service_account_id` и `private_key`. Дополнительные поля разрешены. Плагин локально подписывает JWT алгоритмом PS256 с `kid`, `iss`, `iat` и `exp` на пять минут. Через `exchangeServiceAccountToken` он получает временный токен с обычным сроком 15 минут и обновляет его за минуту до истечения. Клиенты SDK и HTTP используют один источник. Подмена ключа учитывается при следующем обращении.
+
+Статус `provider_mcp_disabled` у `exchangeServiceAccountToken` запрещает прямой вызов из MCP. При `credential_provider_only=true` настроенный профиль сервисного аккаунта может получить и обновить токен для запроса. Так устроен [вход в официальном DataLens MCP](https://github.com/datalens-tech/datalens-mcp/blob/b7c6ee4811b747dccd36653124342395a0f433b0/src/components/stdio/auth/__tests__/enterprise-auth-provider.test.ts#L266-L298). Ключ и токен остаются внутри клиента. Если объявленный контракт обмена изменился, сервер вернет `schema_mismatch` до отправки. В прежних версиях Enterprise обмен может быть описан отдельно от Swagger.
+
+Проверьте профиль через `dl_auth_check`. После входа сервер читает одну страницу списка воркбуков с лимитом в одну запись. Отказ на этапе `enterprise_auth` относится к получению токена. Отказ на этапе `provider_response` с методом `getWorkbooksList` относится к самому запросу. Успешный вход не подтверждает доступ к конкретному отчету.
 
 Проверьте [настройку Public API](https://datalens.ru/on-premises/docs/ru/operations/api-start.html), доступ к Swagger или его локальному экспорту и доверенный CA. При отсутствии сети к публичным сервисам используйте локальный файл схемы. Спецификация и лицензия конкретной установки определяют доступные возможности.
 
@@ -29,7 +33,18 @@
 2. При `not_available_in_installation` проверьте версию API и наличие маршрута в Swagger. При `schema_mismatch` откройте `compatibility.reason` и `compatibility.path`. Например, `type_changed` по пути `/request_schema/properties/pageSize/type` означает, что изменился тип размера страницы. Счетчики `status.incompatibility_reasons` учитывают первую причину блокировки каждого метода.
 3. При `available` повторите `dl_auth_check`. После ответа `healthy` прочитайте целевой воркбук через `dl_object_get`. Проверяйте права на запись отдельно.
 
-Чтобы получить обезличенный отчет, запустите команду в том же окружении и с тем же профилем, что и MCP.
+### Как проверить схему без ключа
+
+Для Enterprise API v3 передайте адрес установки с префиксом прокси. Первая команда запрашивает Swagger с этого адреса. Вторая читает локальный файл без обращения к сети. Обе команды работают без профиля и учетных данных.
+
+```text
+datalens-dev-mcp check-compatibility --enterprise-url https://analytics.example.com/datalens getWorkbookEntries getConnection getDataset validateDataset getEditorChart getChartData
+datalens-dev-mcp check-compatibility --enterprise-url https://analytics.example.com/datalens --openapi-file swagger.json createDataset updateDataset getPermissionsBulk
+```
+
+Проверяйте наличие конкретных методов в `operations`. Счетчик `provider_disabled_operations` показывает явные блокировки, `unreviewed_operations` учитывает методы без проверенного обработчика. В `incompatible_operations` попадают расхождения контрактов. Нулевая величина этого счетчика сама по себе не подтверждает права на данные.
+
+Для проверки с настройками действующего профиля запустите команду в том же окружении, что и MCP.
 
 ```text
 datalens-dev-mcp check-compatibility getWorkbooksList getWorkbook createWorkbook createDataset getEditorChart createEditorChart updateEditorChart getDashboard createDashboard updateDashboard

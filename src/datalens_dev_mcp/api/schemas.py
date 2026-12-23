@@ -10,6 +10,7 @@ from typing import Any
 from jsonschema import Draft202012Validator, ValidationError, validators
 
 from datalens_dev_mcp.api.contracts import REF, dependencies, digest
+from datalens_dev_mcp.api.enterprise_v3 import entries_with_favorite_notice
 from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError
 from datalens_dev_mcp.api.policy import policy
 from datalens_dev_mcp.api.v3_variants import local_connector
@@ -302,8 +303,13 @@ class OperationRegistry:
             return False
         pinned = OperationRegistry.load("enterprise")
         schemas = [operation["request_schema"], operation["response_schema"]]
-        return (all(operation[k] == pinned.get("getEntries")[k] for k in ("request_schema", "response_schema"))
-                and dependencies(schemas, self.schemas) == dependencies(schemas, pinned.schemas))
+        if not all(operation[k] == pinned.get("getEntries")[k] for k in ("request_schema", "response_schema")):
+            return False
+        actual, expected = dependencies(schemas, self.schemas), dependencies(schemas, pinned.schemas)
+        if actual == expected:
+            return True
+        expected["GetEntriesV2Result"] = entries_with_favorite_notice(expected["GetEntriesV2Result"])
+        return digest(actual) == digest(expected)
 
     def validate_response(self, method: str, value: Any, *, request: JSON | None = None) -> None:
         """Validate live envelopes. The strict schema and evidence gate stay unchanged."""

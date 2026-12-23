@@ -8,12 +8,16 @@ The wheel and source archive on [PyPI](https://pypi.org/project/datalens-sdk/3.4
 
 The December 21 review keeps the qualified provider inventories. The Cloud v3 variant exposes additional day comparisons and area fill when the active schema confirms them. The comparison guard also checks the period on edits. Existing color validation accepts either reviewed HEX pattern. The public API catalog remains closed to new skill writes, and the newer Enterprise SDK specification alone cannot qualify additional SQL routes for a deployment.
 
+Enterprise 26.10 can present local connection models, partial updates, a different set of sources and two forms of entry permissions. Match these contracts on the selected installation. The synthetic tests cover saved readback after a change, a parameterized Dataset, rejection before dispatch, and older workbook deployments without chart execution. A product version alone never enables a method.
+
+Cloud v2 and v3 advertise a segmented control in recent Swagger documents. Verify its required default and preserve the existing options when editing a tab. An unreadable HTML page on v2 still permits only selection of an existing saved revision for publication.
+
 SDK support for Measure Names on regular areas is exercised through the converted Wizard request, including a zero-opacity fill and an explicit map of colors. The typed chart-data and revision-specific preview handlers retain their existing response limits, field checks, error handling and transport ownership. The SDK upgrade grants no additional rights.
 
 | Area | Current contract and verification |
 |---|---|
 | Transport | One credential provider, bounded reads, proxy prefix and corporate CA, no automatic write retry. Root arrays require an array response schema |
-| Enterprise | Static token or service account, no YC. PS256 exchange through the SDK where compatible, otherwise the same typed exchange under the selected endpoint and TLS policy |
+| Enterprise | Static API token or service account, no YC. Where supported, the SDK or the typed adapter exchanges a signed JWT under the selected endpoint and TLS policy. With `x-mcp-disabled`, the reviewed exchange stays private to the credential provider. A mismatched exchange contract blocks sign-in and renewal |
 | Local validation | Edition-specific SDK clients without network, tests for 29 Cloud and 13 Enterprise connection types and 42 and 24 dataset sources respectively |
 | Dashboard | Native selector width, switch, grouped chart tabs, hints, chart actions, global items and addresses checked on the converted entry |
 | Wizard | SDK builder plus schema-validated native additions. Keep unknown fields in narrow edits. Legacy line settings remain readable |

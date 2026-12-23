@@ -11,15 +11,25 @@ from datalens_dev_mcp.config import DataLensConfig
 from datalens_dev_mcp.server import serve_stdio
 
 
-def _check_compatibility(methods: list[str]) -> int:
+def _check_compatibility(methods: list[str], *, enterprise_url: str | None, openapi_file: str | None) -> int:
     """Check Swagger only. Do not create an authenticated runtime or emit provider data."""
     try:
-        caps = InstallationCapabilities(DataLensConfig.from_env())
+        if enterprise_url is not None:
+            if openapi_file is not None and not openapi_file.strip():
+                raise ValueError
+            cfg = DataLensConfig(installation="enterprise", base_url=enterprise_url, api_version="3",
+                                 openapi_file=openapi_file or "")
+        elif openapi_file is not None:
+            raise ValueError
+        else:
+            cfg = DataLensConfig.from_env()
+        caps = InstallationCapabilities(cfg)
     except (OSError, ValueError):
         print(json.dumps({"version": __version__, "error": "invalid_configuration"}))
         return 2
     reviewed = caps.packaged.catalog()["operations"]
-    if any(name not in reviewed for name in methods):
+    candidates = caps.packaged.metadata.get("release_candidates", ())
+    if any(name not in reviewed and name not in candidates for name in methods):
         print(json.dumps({"version": __version__, "error": "unknown_catalog_method"}))
         return 2
     caps.refresh(force=True)
@@ -38,10 +48,12 @@ def main(argv: list[str] | None = None) -> int:
     subcommands = parser.add_subparsers(dest="command")
     subcommands.add_parser("stdio", help="Run the MCP stdio server.")
     check = subcommands.add_parser("check-compatibility", help="Compare Swagger without authentication or RPC calls.")
+    check.add_argument("--enterprise-url", help="Check Enterprise API v3 without loading a connection profile.")
+    check.add_argument("--openapi-file", help="Read a local export with --enterprise-url. No network requests.")
     check.add_argument("methods", nargs="*", default=["getWorkbooksList"], help="Reviewed methods to check.")
     args = parser.parse_args(argv)
     if args.command == "check-compatibility":
-        return _check_compatibility(args.methods)
+        return _check_compatibility(args.methods, enterprise_url=args.enterprise_url, openapi_file=args.openapi_file)
     if args.command in (None, "stdio"):
         # MCP JSON-RPC uses UTF-8 even when redirected Windows pipes inherit a legacy code page.
         for stream in (sys.stdin, sys.stdout):

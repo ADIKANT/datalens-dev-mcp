@@ -4,7 +4,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError, safe_diagnostic_id
+from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError, dataset_error_code, error_response
 
 TECHNICAL_MEASURES = frozenset({"measure names", "measure values"})
 _LOD_RE = re.compile(r"\b(FIXED|INCLUDE|EXCLUDE)\b", re.IGNORECASE)
@@ -36,7 +36,7 @@ def dataset_validation_summary(dataset: Mapping[str, Any]) -> dict[str, Any]:
             return {"status": "unverified", "evidence": "provider_metadata_only"}
         for error in item["errors"]:
             count += 1
-            code = safe_diagnostic_id(error.get("code")) if isinstance(error, Mapping) else None
+            code = dataset_error_code(error.get("code")) if isinstance(error, Mapping) else None
             if code:
                 codes.add(code)
     invalid_sources = sum(isinstance(source, Mapping) and source.get("valid") is False for source in sources)
@@ -48,6 +48,17 @@ def dataset_validation_summary(dataset: Mapping[str, Any]) -> dict[str, Any]:
     return {"status": status, "error_count": count, "error_codes": sorted(codes)[:20],
             "invalid_source_count": invalid_sources, "invalid_field_count": invalid_fields,
             "evidence": "provider_metadata_only"}
+
+
+def validation_failure(exc: DataLensApiError) -> dict[str, Any]:
+    """The saved read or validation request failed before the provider confirmed a Dataset state."""
+    failure = error_response(exc)
+    allowed = ("ok", "status", "code", "next_action", "method", "stage", "dispatch_state", "response_received",
+               "http_status", "retry_after_sec", "request_id", "trace_id", "compatibility")
+    return {**{k: failure[k] for k in allowed if k in failure},
+            "provider_code": dataset_error_code(failure.get("provider_code")),
+            "validation": {"status": "unverified", "evidence": "provider_metadata_only"},
+            "persisted": False, "provider_writes": 0}
 
 
 def validate_provider_dataset(api: Any, readback: dict[str, Any], *, refresh_source_ids: list[str] | None = None,
@@ -75,6 +86,12 @@ def validate_provider_dataset(api: Any, readback: dict[str, Any], *, refresh_sou
     validation = dataset_validation_summary(state)
     result = {"ok": validation["status"] == "valid", "identity": identity, "validation": validation,
               "proof_level": "provider_validation_only", "persisted": False, "provider_writes": 0}
+    if validation["status"] == "invalid":
+        result.update(status="dataset_invalid", code="dataset_invalid",
+                      next_action="Review the component codes and invalid fields or sources before saving.")
+    elif validation["status"] == "unverified":
+        result.update(status="dataset_validation_unverified", code="dataset_validation_unverified",
+                      next_action="Check source, field and component error metadata before treating the Dataset as valid.")
     if include_state:
         result["validated_dataset"] = state
     return result
