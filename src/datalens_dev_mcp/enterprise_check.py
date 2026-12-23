@@ -8,7 +8,13 @@ from pathlib import Path
 
 from datalens_dev_mcp import __version__
 from datalens_dev_mcp.api.budget import read_budget
-from datalens_dev_mcp.api.errors import CHART_QUERY_RESTRICTIONS, DataLensApiError, error_response, safe_diagnostic_id
+from datalens_dev_mcp.api.errors import (
+    CHART_QUERY_RESTRICTIONS,
+    SOURCE_ACTIONS,
+    DataLensApiError,
+    error_response,
+    safe_diagnostic_id,
+)
 from datalens_dev_mcp.api.evidence import chart_data
 from datalens_dev_mcp.api.runtime import DataLensRuntime
 from datalens_dev_mcp.config import DataLensConfig
@@ -142,6 +148,8 @@ def _workbook(runtime, report, manifest, validate, timing):
                 row["code"] = _safe_code(measured)
                 if row["code"] == "chart_data_unsupported" and measured.get("provider_code") in CHART_QUERY_RESTRICTIONS:
                     row.update(provider_code=measured["provider_code"], next_action="Check dashboard rendering in a browser.")
+                elif row["code"] == "source_error" and (issue := measured.get("source_issue")) in SOURCE_ACTIONS:
+                    row.update(source_issue=issue, next_action=SOURCE_ACTIONS[issue])
         else:
             row["ok"] = True
     report.pop("index", None)

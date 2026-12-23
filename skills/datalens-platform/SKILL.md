@@ -5,7 +5,7 @@ description: Use for DataLens Platform environment, storage, catalog, data trans
 
 # DataLens Platform
 
-Begin in the exact project. Use [scope and authorization](../datalens-dashboard/references/authorized-scope.md) and [installation boundaries](../datalens-maintenance/references/boundaries.md#one-active-installation). Check `dl_server_info`, `dl_capabilities` and, when available, `dl_tenant_details`. Confirm the tenant, environment, collection, source, destination and effective permissions independently. Check Platform enablement. An Enterprise candidate requires the matching Swagger operation. Do not try a mutation to detect support.
+Begin in the exact project. Use [scope and authorization](../datalens-dashboard/references/authorized-scope.md) and [installation boundaries](../datalens-maintenance/references/boundaries.md#one-active-installation). Check `dl_server_info`, `dl_capabilities` and, when available, `dl_tenant_details`. Confirm the tenant, environment, collection, source, destination and effective permissions independently. Check Platform enablement. Check the [active contract](../datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract) for each required operation. A visible tenant or catalog cannot establish that a job, transfer or write is available. Do not try a mutation to detect support.
 
 ## Select the correct domain
 

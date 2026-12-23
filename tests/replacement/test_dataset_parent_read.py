@@ -304,7 +304,8 @@ def test_reverify_resolved_dataset_retains_evidence_and_releases_only_the_exact_
 
     result = site.invoke("operation_reconcile", operation_id="created")
     item = result["results"][0]
-    assert result["ok"] and not result["write_replayed"] and result.get("task_complete") is not False, result
+    assert result["status"] == "completed" and result["ok"] and not result["write_replayed"], result
+    assert result.get("task_complete") is not False
     assert item["code"] == "reconciled_applied" and item["write_verified"] and not item["readback_diff"]
     assert not item.get("continuation_requires_fresh_cas") and "private-" not in str(result)
     assert site.calls == [("getDataset", {"datasetId": "dataset"}),

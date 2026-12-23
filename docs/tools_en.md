@@ -50,6 +50,14 @@ Use `dl_chart_data` with `timing_only=true` to measure latency without returning
 
 Distinguish nonblocking `warnings` with code, path and message from contract errors or an unknown mutation outcome. Respect [read budgets](../skills/datalens-inspect/references/direct-reads.md#rate-limits). Use `dl_operation_get(operation_id="existing-operation",include_detail=true)` for a known receipt.
 
+### Check the method on the selected installation
+
+Use [the active contract](../skills/datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract). An exact `dl_capabilities` or `dl_method_schema` lookup returns `method_check`, even when a page or filter hides the operation. Check the installation, API version, schema source and `availability`. A catalog comparison leaves the selected installation unchanged. A schema match alone cannot establish access.
+
+Check `getChartData` and `getDatasetData` separately. Choose a supported `revision_selectors` entry for an exact read. `revision_selection=provider_default` leaves the revision unproven. A returned `metadata_revision` identifies only the Dataset field definitions. If a data call fails, use the [diagnostic guide](../skills/datalens-inspect/references/direct-reads.md#distinguish-the-failing-layer). A source error may include a safe `source_issue`.
+
+For a rechecked create, read the overall `status=completed` separately from the item's `results[i].code=reconciled_applied`, `write_verified=true` and empty `readback_diff`. Confirm `write_replayed=false` and the original result revision. Check remaining items separately.
+
 ## State, screenshots and data protection
 
 `dl_compile_recipe` saves each build in a separate directory under `output_dir`. You can use the same parent for several charts. Give each chart its own `client_ref`. Pass the complete `draft_reference`, including the path and digest, to `dl_editor_validate` and `dl_object_create`. If the bytes change, review the difference and recompile. An update also needs the target ID, type and fresh saved revision.

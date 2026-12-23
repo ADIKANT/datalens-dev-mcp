@@ -82,6 +82,7 @@ def test_chart_timing_only_never_returns_a_sample_or_writes_an_artifact(fake, mo
                               "params": {"group": "private-slice"}, "timing_only": True, "max_rows": 1})
     assert not result["isError"], result
     assert result["structuredContent"] == {"ok": True, "chart_id": "test", "revision_id": "r1", "branch": None,
+                                           "revision_selection": "revision_id",
                                            "evidence": "chart_request_timing", "elapsed_ms": 24.5,
                                            "visual_verified": False, "values_verified": False}
     assert "private-" not in str(result) and "raw-value" not in str(result)

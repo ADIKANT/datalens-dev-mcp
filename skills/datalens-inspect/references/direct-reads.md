@@ -59,6 +59,7 @@ another method-schema call. `dl_object_diff` previews read-only and takes no
 `changes[].expected_revision` for compact dashboard edits. See the canonical
 [addressed collection example](../../datalens-dashboard/references/composition.md#compact-edits-to-existing-tabs).
 
+## Reconcile without replay
 
 For a retained acknowledged update, `dl_operation_reconcile` can return
 `resolved` with `historical_content_unverified`. This is an applied historical
@@ -73,10 +74,11 @@ reported `applied_history_unverified` solely because the unscoped read returned
 `ERR.DS_API.REFERENCED_ENTRY_ACCESS_DENIED`. Call `dl_operation_reconcile` again
 with the original ID in the same profile. It checks the retained `typed_v2`
 receipt, workbook, provider result revision and complete saved Dataset without
-writing. Only `reconciled_applied` with `write_verified=true` clears that item's
-hold. A mismatch, true denial, missing evidence or changed revision keeps it.
-Check `reconciliation_error` if present. Never retry the creation to unblock
-another operation.
+writing. Read the operation and the affected item separately.
+
+- A fully completed operation has top-level `status=completed` and `write_replayed=false`.
+- For a newly verified item, check `results[i].code=reconciled_applied`, `write_verified=true`, the same result revision and empty `readback_diff`.
+- A verified item alone cannot close a partial batch. Check the other items independently. A mismatch, actual denial, missing evidence or changed revision preserves the hold. Check `reconciliation_error` and `continuation_requires_fresh_cas`. Never replay the creation to unblock another operation.
 
 
 Provider failures expose bounded `provider_diagnostics`: available/unusable body,
@@ -94,11 +96,11 @@ Workbook lists and entries return `continuation` scoped to the same filters and 
 
 ## Installation and data evidence
 
-Start with `dl_server_info` when active identity or version is unclear. Check `dl_capabilities` by group, method, object type, visualization, connector or Editor variant. Request `refresh=true` for an explicit compatibility check. Comparing another edition's catalog does not switch clients. Look for documented, contract-tested, implemented, present, permitted and provider-verified separately. A missing scope label is never permission to execute a call. `dl_method_schema(method="getChartData",detail=true,section="response")` returns the provider's response and reachable definitions. Tool arguments always come from `tools/list`.
+Choose the [active contract](installation-and-sdk.md#choose-the-active-contract) when identity, version or query selectors are unclear. Check `dl_capabilities` by group, method, object type, visualization, connector or Editor variant. Request `refresh=true` for an explicit compatibility check. Comparing another edition's catalog does not switch clients. Look for documented, contract-tested, implemented, present, permitted and provider-verified separately. A missing scope label is never permission to execute a call. `dl_method_schema(method="getChartData",detail=true,section="response")` returns the provider's response and reachable definitions. Tool arguments always come from `tools/list`.
 
 Use `dl_chart_data(chart_id=...,branch="saved",params=...)` for a scoped Wizard, Editor or QL query when supported. Choose either saved, published or one observed `revision_id`. Treat a data read as source work. Check access, especially draft QL and historical selections. Retain each result's schema with its positional rows, repeated column names, types, nulls and ordering. Editor can emit `rawData` separately. A source response need not contain displayed calculations. Inspect the private artifact for oversized responses. The `max_rows` display bound does not modify the source query. Use the chart's real pagination parameters and verify every relevant page. Do not assert completeness after one sample.
 
-For an authorized timing check where values must stay out of the handoff, set `timing_only=true`. Check the method's availability and `features.getChartData` with `dl_capabilities(method="getChartData", include_features=true)` after refreshing the active schema. Some versions only accept `chartId` and `params`. An explicit unsupported branch or revision stops before dispatch with `compatibility.reason=unsupported_revision_selector`. Keep that evidence. Run a separate query without either selector only when measuring the provider default is acceptable. Its `revision_selection=provider_default` cannot establish a particular revision, even if a separate object read shows equal saved and published pointers. If the method is absent, record chart execution as unverified. This still runs the chart query. Log the chart identity, selected revision and status. Keep successful `elapsed_ms` samples separate from `failed_after_ms` on provider errors and client timeouts. A missing duration is unknown. Exclude failures from successful latency percentiles and report their count separately. Keep only safe diagnostics such as HTTP status, retry delay and available request IDs. The timer includes network time and any retries inside the client read. It cannot certify query execution time, numerical agreement or a visible render. If querying the source is forbidden, skip this call. See [portable delivery](../../datalens-maintenance/references/portable-handoff.md) for scoped transfer checks.
+For an authorized timing check where values must stay out of the handoff, set `timing_only=true`. Check `method_check.availability` and `method_check.revision_selectors` with `dl_capabilities(method="getChartData", include_features=true)` on the current schema. Some versions only accept `chartId` and `params`. An explicit unsupported branch or revision stops before dispatch with `compatibility.reason=unsupported_revision_selector`. Keep that evidence. Run a separate query without either selector only when measuring the provider default is acceptable. Its `revision_selection=provider_default` cannot establish a particular revision, even if a separate object read shows equal saved and published pointers. If the method is absent, record chart execution as unverified. This still runs the chart query. Log the chart identity, selected revision and status. Keep successful `elapsed_ms` samples separate from `failed_after_ms` on provider errors and client timeouts. A missing duration is unknown. Exclude failures from successful latency percentiles and report their count separately. Keep only safe diagnostics such as HTTP status, retry delay and available request IDs. The timer includes network time and any retries inside the client read. It cannot certify query execution time, numerical agreement or a visible render. If querying the source is forbidden, skip this call. See [portable delivery](../../datalens-maintenance/references/portable-handoff.md) for scoped transfer checks.
 
 For `getChartData` HTTP 422, distinguish `chart_data_unsupported` from `source_error`. The provider code `CHART_RAW_DATA_REQUIRED` means this Editor widget supplies no raw output to this API. A working selector may legitimately have no `Editor.setRawData`. The code `UNSUPPORTED_CHART_DATA_VISUALIZATION` includes pivot tables. Check rendering and interactions in the dashboard using the browser after the API checks. Verify values independently. Keep failed requests out of successful latency samples. Do not rewrite a widget, change access, or diagnose a broken source from either restriction.
 
@@ -128,13 +130,28 @@ For a workbook inventory during concurrent edits, prefer a stable order such as 
 
 ## Chart query evidence
 
-Use `dl_chart_data` on the actual saved or published revision with the same parameters. For Editor check that Prepare calls `Editor.setRawData` on each relevant non-error path. Distinguish timeout before an HTTP response from a provider 504. Preserve status and available request IDs. A 504 by itself gives no reason to rotate a credential. A 401 calls for the configured authentication recovery, then the same safe read. Check write receipts before continuing any mutation.
+Use `dl_chart_data` for the selected revision with the same parameters where the contract supports that selection. When raw Editor data is expected, check `Editor.setRawData` in the relevant Prepare paths. A control can work without a raw response. Distinguish timeout before an HTTP response from a provider 504. Preserve status and available request IDs. A 504 by itself gives no reason to rotate a credential. A 401 calls for the configured authentication recovery, then the same safe read. Check write receipts before continuing any mutation.
 
 For a local `chart_request_timeout`, check `DATALENS_REQUEST_TIMEOUT_SEC`. The broader `read_budget_exhausted` concerns `DATALENS_READ_BUDGET_SEC` and can include discovery, authentication and time to consume a response. Neither establishes an HTTP status. Wait for an occupied worker to become available. Never increase every user's defaults in order to diagnose one call. A bounded test can allow a single request to finish with headroom for the whole read and zero transient retries.
 
 Before checking many similar charts, start with one representative request per distinct execution path. A timeout is a reason to isolate the failing path before repeating it across the dashboard. For either a client timeout or a 504, try a meaningful smaller slice where available. Compare a Dataset aggregate and an existing Wizard chart on the same source, filters and period. An existing static Editor chart can help check whether the symptom also occurs without a Dataset request. Avoid repeating an identical slow call on every widget. Continue independent checks. Name the specific charts that still lack direct evidence and complete remaining required queries when the route recovers.
 
 For any control query, stay within the authorized project and data scope. A narrowly scoped temporary control belongs only in an authorized test area and requires exact dependency preview and cleanup. Compare physical values by stable keys, time window, fields and grain. Distinguish a successful native `getChartData`, a Dataset preview, locally evaluated Editor code, an API screenshot and direct Editor `rawData`. State exactly which evidence is missing. Never represent any of the other checks as a successful Editor query.
+
+### Distinguish the failing layer
+
+Read the top-level `code`, `http_status` and any `source_issue`. A source response can contain its own status. Use the same checks for Cloud and Enterprise. Do not copy SQL, parameter values, credentials, raw errors or source details into a report.
+
+| Observation | Next check |
+| --- | --- |
+| API `authentication_failed` (401) or `permission_denied` (403) | Verify the selected API identity or the exact object's permissions respectively. A 403 alone gives no reason to renew a token. |
+| `source_error` with `authentication` or `permission` | Check the connection identity or source rights with the owner. Nested 401 and 403 concern the source. Keep the API profile and grants unchanged. |
+| `connection` | DataLens could not connect to the source. Ask the authorized operator to distinguish DNS resolution time, network reachability and connection settings from the DataLens service's location. A healthy database elsewhere cannot settle the question. Never infer a DNS fault from duration alone. |
+| `query_timeout`, `query_estimate`, `memory_limit` or `invalid_sql` | Distinguish a source execution deadline from a plan estimate, resource limit or SQL error. Confirm the intended filters and grain before proposing changes. A smaller page alone may leave the same SQL work. |
+| `backend_timeout`, `processing_timeout`, gateway 504 or local timeout | Locate the affected layer and keep these timings separate from SQL execution. Avoid repeating an unchanged query. |
+| No specific hint or mixed failures | Keep the cause open. Report separate evidence for each source when available. Check the same parameters and revision. |
+
+This diagnosis authorizes no infrastructure access, network probes, key creation or changes to access, TLS or runtime limits. See the [provider error index](https://yandex.cloud/ru/docs/datalens/troubleshooting/errors/all) for [source connectivity](https://yandex.cloud/ru/docs/datalens/troubleshooting/errors/ERR-DS_API-DB-SOURCE_CONNECT_ERROR) and [source execution time](https://yandex.cloud/en/docs/datalens/troubleshooting/errors/ERR-DS_API-DB-SOURCE_ERROR-TIMEOUT). Use the deployment's own limits.
 
 ### Tracing a failed chart request
 

@@ -14,6 +14,44 @@ Use the exact dashboard subproject's current configuration and installed tool ca
 
 If the API endpoint or target organization remains unresolved after scoped configuration reads, ask for that missing value. Never fall back to cloud merely because another installation is unavailable. An upstream example does not certify this installation's endpoint, API version or capability.
 
+## Choose the active contract
+
+Use the exact project and selected profile. `dl_server_info` identifies the installation (`yacloud` or `enterprise`), Public API version, schema source and server build. A product release number does not select an API version. Reuse a current check for the same profile and schema revision. If the installation, account or API version changes, resolve the target and its dependencies again. Never carry over IDs, drafts, receipts, links or access decisions.
+
+For a method that affects the next choice, call `dl_capabilities(method=...)`. If the active schema needs checking, use `refresh=true` once for that profile. It refreshes the schema for all methods. For a catalog comparison specify `installation` and `api_version` without refresh. This is a local lookup. It never selects a different profile.
+
+Read `method_check` even if a filter or page yielded no operations. `dl_method_schema` returns the same check with the provider contract. Use `tools/list` for the named MCP tool's actual arguments. A provider field such as `revId` is not an MCP argument.
+
+| Evidence | Decision |
+| --- | --- |
+| `active=false`, or `unverified` | Treat fields as reference information. Inspect the selected schema if support matters. Do not assume a grant or switch installations. |
+| `active=true` and `availability=available` | Check the returned tool, actual object, parent and rights. An export verifies the supplied contract only. A method match cannot prove access, execution or rendering. |
+| `not_in_catalog` or `unreviewed` | Check the provider method name. Report a missing adapter if there is no reviewed route. Do not send a raw request. |
+| `not_available_in_installation` or `provider_mcp_disabled` | Stop this route. Report the unavailable operation. A related read does not imply a write. The credential provider handles its own exchange. |
+| `schema_mismatch` or `unsupported_version` | Inspect the affected method, compatibility path and version. Preserve the active profile and independent work. |
+
+### Same question on different installations
+
+For a request to check a published chart against a Dataset, first read both objects and their published pointers. For the data queries, check only the needed methods. These independent MCP calls read the catalog.
+
+```json
+[
+  {"name":"dl_capabilities","arguments":{"method":"getChartData","include_features":true}},
+  {"name":"dl_capabilities","arguments":{"method":"getDatasetData","include_features":true}}
+]
+```
+
+Read each method's `revision_selectors`. Send exactly one supported selector when the selected revision matters. Use `branch="published"` for the current published branch or `revision_id` for one observed revision. Never retry an unsupported selector by silently dropping it. A separate default query can answer a question about the provider default only. `workbook_id` supplies context when supported. It never pins a revision.
+
+| Choice | Cloud | Enterprise |
+| --- | --- | --- |
+| Data evidence | The Cloud v3 query contracts can support both selectors. Compare field GUIDs, filters and the extract horizon. Check the actual methods. | On 26.10 a metadata read can select a revision while the query offers no selector. Keep the readback and the unpinned measurement separate. |
+| Workbook and source | Confirm the organization and the object's actual workbook, collection or folder. Preserve the current sharing model and row policies. | Confirm the workbook from provider reads and check shared bindings and delegation independently. The adapter supplies supported parent fields. Preserve policies and the inner Dataset revision. |
+| Metric and layout | Inspect the specific Wizard visualization and dashboard fields. Verify the comparison basis, selector targets, titles and layout after a change. | Use the same acceptance criteria. If a comparison or selector setting is missing, preserve explicit intent and report the gap. Do not invent defaults or change technology silently. |
+| Source or rendering failure | Separate API authentication and object rights from source access. Check the configured account and organization. | Check the selected profile and explicit grants. A source connection failure can involve DNS or reachability before SQL starts. Leave infrastructure inspection to the authorized operator. |
+
+A returned `metadata_revision` describes the field definitions. `revision_selection=provider_default` leaves the query revision unproven. Timing alone confirms no values or rendering. Use the [data evidence checks](direct-reads.md#installation-and-data-evidence) and [interaction checks](../../datalens-dashboard/references/decision-quality.md#checks-by-change) for the requested result.
+
 ## Check a pre-dispatch compatibility failure
 
 When `dl_auth_check` returns `stage=compatibility` and `dispatch_state=not_dispatched`, the `getWorkbooksList` probe never reached the API. Keep the selected account, CA and version. Run `dl_capabilities(method="getWorkbooksList", refresh=true)` once and inspect the relevant methods in the same runtime. A verified Swagger document can contain incompatible operations. Use `compatibility.reason` and `compatibility.path` to identify the first difference, or report an absent route separately. A missing MCP scope annotation retains the reviewed Enterprise scope. It grants no rights.

@@ -6,7 +6,7 @@ import uuid
 from typing import Any
 
 ERROR_DIAGNOSTIC_FIELDS = ("stage", "method", "http_status", "provider_code", "request_id", "trace_id", "retry_after_sec",
-                           "response_received", "provider_diagnostics", "compatibility")
+                           "response_received", "provider_diagnostics", "compatibility", "source_issue")
 
 
 REFERENCED_ENTRY_DENIED = "ERR.DS_API.REFERENCED_ENTRY_ACCESS_DENIED"
@@ -15,6 +15,74 @@ CHART_QUERY_RESTRICTIONS = {
     "CHART_RAW_DATA_REQUIRED": "This Editor chart does not provide the Editor.setRawData output required by getChartData.",
     "UNSUPPORTED_CHART_DATA_VISUALIZATION": "getChartData cannot query this visualization, including a pivot table.",
 }
+
+
+# Only these local categories and fixed actions can enter timing-only output.
+SOURCE_ACTIONS = {
+    "connection": (
+        "Ask the authorized operator to check source settings, DNS resolution and network reachability from DataLens. "
+        "A connection failure alone does not establish a DNS fault or a SQL timeout. Do not probe infrastructure."
+    ),
+    "authentication": (
+        "The source rejected authentication (for example, a nested 401). Check the connection identity with its owner. "
+        "Keep the DataLens API profile unchanged."
+    ),
+    "permission": (
+        "The source denied access (for example, a nested 403). Verify the target, binding and source rights with the "
+        "owner. Do not grant access or refresh the API credential."
+    ),
+    "query_timeout": (
+        "The source reported a query execution timeout. Check the SQL workload, filters and range with the owner. "
+        "Avoid replaying the unchanged query."
+    ),
+    "query_estimate": (
+        "The execution estimate exceeds the source limit. Inspect the plan before retrying. "
+        "The estimate does not measure elapsed time."
+    ),
+    "memory_limit": "Inspect the query plan and memory use with the source owner before retrying.",
+    "invalid_sql": "Check the SQL dialect and field references with the source owner. Keep SQL and values private.",
+    "backend_timeout": "Check the DataLens backend request deadline separately from source execution and client time.",
+    "processing_timeout": "Check chart response processing separately from source execution and client time.",
+}
+
+_SOURCE_CODES = {
+    "ERR.DS_API.DB.SOURCE_CONNECT_ERROR": "connection",
+    "ERR.DS_API.DB.AUTHENTICATION_FAILED": "authentication",
+    "ERR.DS_API.DB.CHYT.AUTH_FAILED": "authentication",
+    "ERR.DS_API.DB.CHYT.TABLE_ACCESS_DENIED": "permission",
+    "ERR.DS_API.DB.CHYT.CLIQUE.ACCESS_DENIED": "permission",
+    "ERR.DS_API.DB.SOURCE_ERROR.TIMEOUT": "query_timeout",
+    "ERR.DS_API.DB.EST_EXEC_TOO_LONG": "query_estimate",
+    "ERR.DS_API.DB.MEMORY_LIMIT_EXCEEDED": "memory_limit",
+    "ERR.DS_API.DB.INVALID_QUERY": "invalid_sql",
+    "ERR.DS_API.DB.CHYT.INVALID_SQL": "invalid_sql",
+    "ERR.DS_API.REQUEST_TIMEOUT": "backend_timeout",
+    "ERR.CHARTS.RUNTIME_TIMEOUT": "processing_timeout",
+}
+
+
+DATA_LIMIT_CODES = frozenset({
+    "CHART_DATA_LIMIT_EXCEEDED", "DATA_LIMIT_EXCEEDED", "ERR.DS_API.ROW_COUNT_LIMIT",
+    "ERR.CHARTS.REQUEST_SIZE_LIMIT_EXCEEDED", "ERR.DS_API.DB.CHYT.SUBQ_WEIGHT_LIMIT_EXCEEDED",
+})
+_PUBLIC_SOURCE_CODES = DATA_LIMIT_CODES.union(_SOURCE_CODES, CHART_QUERY_RESTRICTIONS, {
+    "ERR.DB.PERMISSION", "ERR.DS_API.DB.INDEX_NOT_USED", "ERR.DS_API.DB.CH.READONLY_USER",
+})
+
+
+def public_source_code(value: Any) -> str | None:
+    return value if isinstance(value, str) and value in _PUBLIC_SOURCE_CODES else None
+
+
+def data_source_issue(item: dict, status: int | None = None) -> str | None:
+    if status in {401, 403}:
+        return "authentication" if status == 401 else "permission"
+    code = item.get("code")
+    if isinstance(code, str) and code in _SOURCE_CODES:
+        return _SOURCE_CODES[code]
+    if item.get("message") == "Data source refused connection":
+        return "connection"
+    return None
 
 
 def safe_diagnostic_id(value: Any) -> str | None:
@@ -88,14 +156,14 @@ class DataLensApiError(RuntimeError):
         self.compatibility = compatibility
 
 
-class UnsupportedChartSelector(DataLensApiError):
-    """A reviewed chart endpoint can still lack a requested revision selector."""
+class UnsupportedRevisionSelector(DataLensApiError):
+    """Data queries can lack selectors available to metadata reads."""
 
-    def __init__(self, field: str) -> None:
+    def __init__(self, method: str, field: str) -> None:
         selector = {"branch": "branch", "revId": "revision_id (revId)"}[field]
         super().__init__(
-            f"getChartData does not support {selector} on this installation.",
-            method="getChartData", remote_code="schema_mismatch", stage="compatibility",
+            f"{method} does not support {selector} on this installation.",
+            method=method, remote_code="schema_mismatch", stage="compatibility",
             dispatch_state="not_dispatched",
             compatibility={"reason": "unsupported_revision_selector", "path": "/request_schema/properties/" + field},
         )
@@ -178,8 +246,9 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
     effect_possible = effect_possible and not not_dispatched
     if not_dispatched and isinstance(error, DataLensApiError) and error.stage in {"compatibility", "enterprise_auth"}:
         code = error.remote_code or "unverified"
-        if isinstance(error, UnsupportedChartSelector):
-            action = (f"{error} No chart query was sent. Check savedId and publishedId with dl_object_get. "
+        if isinstance(error, UnsupportedRevisionSelector):
+            subject = "chart" if error.method == "getChartData" else "Dataset"
+            action = (f"{error} No {subject} query was sent. Check savedId and publishedId with dl_object_get. "
                       "Omit the selector only for a separate query of the provider default. "
                       "That query cannot establish a specific revision.")
         elif code == "provider_mcp_disabled" and error.method == "exchangeServiceAccountToken":
@@ -269,7 +338,8 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
             "provider_error": "Retry the scoped read when the provider is available.",
             "data_limit_exceeded": "Narrow the query or use supported chart pagination. The response is not an empty table.",
             "sensitive_result": "Select only non-secret fields. Do not repeat the unchanged query.",
-            "source_error": "Inspect the affected source, connection access and selected revision before interpreting values.",
+            "source_error": ("Check each affected source separately. Distinguish connectivity, source access and "
+                             "SQL execution before interpreting values."),
             "response_too_large": "Use a smaller page or bounded query. For a required full object, configure a reviewed larger response limit; no truncated state is usable for writes.",
             "invalid_json": "Check the selected API endpoint and response contract; no response body is echoed.",
             "invalid_response": "Check the exact endpoint response contract; incomplete state cannot prove absence.",
@@ -306,6 +376,10 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
             result["provider_code"] = safe_diagnostic_id(error.remote_code)
         elif error.provider_diagnostics is not None:
             result["provider_diagnostics"] = error.provider_diagnostics
+            if code == "source_error" and error.method in {"getChartData", "getDatasetData"}:
+                issue = error.provider_diagnostics.get("source_issue")
+                if isinstance(issue, str) and issue in SOURCE_ACTIONS:
+                    result.update(source_issue=issue, next_action=SOURCE_ACTIONS[issue])
         if error.compatibility:
             result["compatibility"] = error.compatibility
         if error.retry_after_sec is not None:

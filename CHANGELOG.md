@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.13.1
+
+- Show the active installation, API version, schema revision, method availability and public tool together in exact lookups. Reject a refresh for a different installation or version before contacting a provider.
+- Report supported revision selectors for chart and Dataset queries separately. Identify a provider default explicitly. Reject an unsupported selection before querying data.
+- Distinguish source connectivity, source authentication and rights, SQL errors and timeouts from failures of the DataLens API. Keep timing output free of provider text and data. Apply the same checks to the default SDK Dataset preview.
+- Guide all eight skills through Cloud and Enterprise examples. Check metric comparison support before preparing a chart and verify native layout and hints. Explain operation status and item verification separately during recovery.
+
 ## 1.13.0
 
 - Recheck an embedded Enterprise source access denial with the Dataset's own workbook and selected revision. Reject mismatched identities, changed source configuration and unresolved errors. An acknowledged create can be verified again even after an earlier inconclusive reconciliation. Require the same profile, workbook, result revision and full Dataset. Preserve the history and the hold on any mismatch.

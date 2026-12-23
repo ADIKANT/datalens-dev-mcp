@@ -12,17 +12,17 @@ from pathlib import Path
 from time import perf_counter_ns
 from typing import Any
 
-from datalens_dev_mcp.api.discovery import unavailable
+from datalens_dev_mcp.api.discovery import query_fields, unavailable
 from datalens_dev_mcp.api.errors import (
     DataLensApiError,
     DataLensSafetyError,
     InputContractError,
-    UnsupportedChartSelector,
+    UnsupportedRevisionSelector,
     error_response,
     safe_diagnostic_id,
 )
 from datalens_dev_mcp.api.private import check_portable, check_query_output, create_private, secure_delivery_url
-from datalens_dev_mcp.api.schemas import OperationRegistry, resolve
+from datalens_dev_mcp.api.schemas import OperationRegistry
 from datalens_dev_mcp.operation_store import OperationStore
 
 
@@ -50,19 +50,35 @@ def scoped_result(runtime: Any, value: Any, extension: str = "json") -> dict:
     return private_result(json_bytes(value), extension, runtime.config.scope_id())
 
 
+def query_options(registry: OperationRegistry, method: str) -> dict:
+    """Expose public selector names from the same request fields checked at dispatch."""
+    fields = query_fields(registry, method)
+    options = {"revision_selectors": [name for name, key in (("branch", "branch"), ("revision_id", "revId"))
+                                      if key in fields],
+               "without_selector": "provider_default"}
+    if method == "getDatasetData":
+        options["workbook_id_supported"] = "workbookId" in fields
+    return options
+
+
+def revision_selection(branch: str | None, revision_id: str | None) -> str:
+    if branch is not None:
+        return "branch"
+    return "revision_id" if revision_id is not None else "provider_default"
+
+
 def revision_fields(registry: OperationRegistry, method: str, branch: str | None, revision_id: str | None,
                     workbook_id: str | None = None) -> dict:
     if branch is not None and revision_id is not None:
         raise InputContractError("branch and revision_id are mutually exclusive")
     fields = {k: v for k, v in {"branch": branch, "revId": revision_id, "workbookId": workbook_id}.items()
               if v is not None}
-    shape = resolve(registry.get(method)["request_schema"], registry.schemas)
-    missing = set(fields) - set(shape.get("properties", {}))
-    if method == "getChartData" and missing.intersection({"branch", "revId"}):
-        raise UnsupportedChartSelector("branch" if "branch" in missing else "revId")
+    missing = fields.keys() - query_fields(registry, method).keys()
+    if method in {"getChartData", "getDatasetData"} and missing.intersection({"branch", "revId"}):
+        raise UnsupportedRevisionSelector(method, "branch" if "branch" in missing else "revId")
     if missing:
         raise unavailable("schema_mismatch", f"{method} does not support {', '.join(sorted(missing))} here. "
-                          "Omit the revision only if the provider default is acceptable.", method)
+                          "Verify the supported workbook context before querying.", method)
     return fields
 
 
@@ -75,8 +91,8 @@ def chart_timing_failure(exc: Exception) -> dict:
     # A query error can contain response values, source text or filter parameters.
     failure = error_response(exc)
     fields = ("ok", "status", "code", "next_action", "dispatch_state", "response_received",
-              "http_status", "retry_after_sec", "request_id", "trace_id")
-    if isinstance(exc, UnsupportedChartSelector):
+              "http_status", "retry_after_sec", "request_id", "trace_id", "source_issue")
+    if isinstance(exc, UnsupportedRevisionSelector):
         fields += ("method", "compatibility")
     if failure["code"] == "chart_data_unsupported":
         fields += ("method", "provider_code", "visual_verified", "values_verified")
@@ -125,15 +141,15 @@ def chart_data(runtime: Any, chart_id: str, branch: str | None = None, revision_
         totals["columns"] += columns
         if max(totals[key] for key in ("rows", "cells", "columns")) > 100000:
             raise _invalid(method, "provider row, column or cell limit exceeded")
-    default = {"revision_selection": "provider_default"} if not selection else {}
+    selected = {"revision_selection": revision_selection(branch, revision_id)}
     if timing_only:
         # Keep the normal validation boundary, then discard all provider data
         # before sampling, serializing a response or creating a private file.
         return {"ok": True, "chart_id": chart_id, "branch": branch, "revision_id": revision_id,
-                **default, "evidence": "chart_request_timing", "elapsed_ms": round(elapsed / 1_000_000, 3),
+                **selected, "evidence": "chart_request_timing", "elapsed_ms": round(elapsed / 1_000_000, 3),
                 "visual_verified": False, "values_verified": False}
     out = {"ok": True, "chart_id": chart_id, "branch": branch, "revision_id": revision_id,
-           **default, "chart_type": data["chartType"], "statistics": totals, "visual_verified": False,
+           **selected, "chart_type": data["chartType"], "statistics": totals, "visual_verified": False,
            "evidence": "chart_query", "pagination": "chart_parameters", "complete": True}
     if totals["rows"] > max_rows or len(json_bytes(data)) > 131072:
         out.update(complete=False, truncated=True, artifact=scoped_result(runtime, data),

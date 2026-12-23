@@ -7,6 +7,8 @@ description: Use when authoring or diagnosing DataLens JavaScript Editor table, 
 
 Use [technology and source selection](../datalens-inspect/SKILL.md#technology-and-source-selection) first. For an existing chart, go directly to [targeted edits](#targeted-edits) unless the user requests a redesign.
 
+For a version-sensitive edit, check the [active contract](../datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract) for the actual Editor method and `editor_variant`. Use only supported tabs. A control can work without raw chart output. Keep its behavior and follow the [chart query checks](../datalens-inspect/references/direct-reads.md#installation-and-data-evidence).
+
 ## New charts and redesigns
 
 Start with the installed [template catalog](references/templates.md). Read `dl_authoring_defaults().editor_templates` once, then read `structuredContent.recipe_contract` from `dl_authoring_defaults(family=recipe_id)` once per selected family. Use the exact `bindings.template` name in `dl_compile_recipe`. Keep the packaged layout, legend, labels, hover, export, theme and empty states. Change the data, field roles, metric semantics, parameter values and business copy. Prefer a saved Dataset and `row_fields` when supported. If JavaScript is needed, confine it to the verified source and the data transform.

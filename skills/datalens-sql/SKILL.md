@@ -5,7 +5,7 @@ description: Use for DataLens SQL Editor queries, reviewed execution of saved or
 
 # SQL Editor
 
-Start in the exact project. Follow [authorized scope](../datalens-dashboard/references/authorized-scope.md) and [installation checks](../datalens-maintenance/references/boundaries.md#one-active-installation). Confirm the actual account, workbook, connection, engine, environment, business date and RLS. Use `dl_capabilities` first. Enterprise methods require the corresponding active contract. Do not change an access mode to make a query run.
+Start in the exact project. Follow [authorized scope](../datalens-dashboard/references/authorized-scope.md) and [installation checks](../datalens-maintenance/references/boundaries.md#one-active-installation). Confirm the actual account, workbook, connection, engine, environment, business date and RLS. Use `dl_capabilities` to check the [active contract](../datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract) for the requested saved or raw execution method. If unavailable, retain the SQL and report the limitation. An Editor source or a Dataset preview cannot authorize a SQL execution. Do not change an access mode to make a query run.
 
 ## Separate a definition from an execution
 

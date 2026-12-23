@@ -22,7 +22,7 @@ WORKBOOK_METHODS = (
     "getSharedEntryBindings", "getSharedEntryDelegation", "createSharedEntryBinding", "updateSharedEntryBinding",
     "deleteSharedEntryBinding", "getCollection", "getCollectionContent", "getCollectionBreadcrumbs",
     "getRootCollectionPermissions", "getCollectionsByIds", "getWorkbooksByIds", "createWorkbook", "deleteWorkbook",
-    "deleteWorkbooks", "getEntries", "exchangeServiceAccountToken", "getDashboard", "createDashboard", "updateDashboard",
+    "deleteWorkbooks", "getEntries", "getDatasetData", "exchangeServiceAccountToken", "getDashboard", "createDashboard", "updateDashboard",
     "getWizardChart", "createWizardChart", "updateWizardChart", "getEditorChart", "createEditorChart", "updateEditorChart",
 )
 

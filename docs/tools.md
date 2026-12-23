@@ -50,6 +50,14 @@
 
 В ответах различайте `warnings` с кодом, путем и сообщением, ошибки контракта и неопределенный исход записи. Учитывайте [ограничения частоты](../skills/datalens-inspect/references/direct-reads.md#rate-limits). Подробности известной операции доступны через `dl_operation_get(operation_id="existing-operation",include_detail=true)`.
 
+### Как проверить метод на выбранной установке
+
+Откройте [контракт выбранной установки](../skills/datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract). При запросе по имени метода `dl_capabilities` и `dl_method_schema` возвращают `method_check`. Он доступен и при пустой странице результатов. Сверьте редакцию, версию API, источник схемы и `availability`. Сравнение каталогов сохраняет текущий профиль. Права на объект нужно проверить отдельно.
+
+Проверьте `getChartData` и `getDatasetData` по отдельности. Для чтения нужной ревизии выберите один из вариантов в `revision_selectors`. При `revision_selection=provider_default` ревизия запроса остается неизвестной. Поле `metadata_revision` указывает только на версию описания полей датасета. При ошибке источника используйте [справку по диагностике](../skills/datalens-inspect/references/direct-reads.md#distinguish-the-failing-layer) и подсказку `source_issue`, если она есть.
+
+После повторной проверки создания объекта сверьте общий статус `status=completed` и признак `write_replayed=false`. У проверенного элемента должны быть `results[i].code=reconciled_applied`, `write_verified=true`, исходная ревизия результата и пустой `readback_diff`. Проверьте каждый элемент пачки отдельно.
+
 ## Состояние, снимки и защита данных
 
 `dl_compile_recipe` сохраняет каждую сборку в отдельной папке внутри `output_dir`. Для нескольких графиков можно выбрать один общий каталог. Задайте каждому графику свой `client_ref`. Передавайте в `dl_editor_validate` и `dl_object_create` всю ссылку `draft_reference` с путем и контрольной суммой. Если содержимое изменилось, проверьте правку и соберите черновик заново. Для обновления также нужны идентификатор объекта, его тип и свежая сохраненная ревизия.

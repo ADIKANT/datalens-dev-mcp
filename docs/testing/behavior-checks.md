@@ -36,12 +36,22 @@ python -m pytest -q tests/replacement/test_scope_and_version.py tests/replacemen
 
 При изменении графики выполните [проверку в Chrome](golden_runtime_gallery.md). В CI она запускается на Linux с Python 3.12. Для сравнения скорости выполните `python scripts/benchmark_editor.py --repeats 8` на исходной и измененной версиях в одной среде. Скрипт работает локально в отдельном временном каталоге. Он измеряет сборку пяти объектов и проверку их файлов через обработчики MCP. Первый запуск показан отдельно. Размер JSON относится к выдаче каталога и пяти описаний семейств. Запуск процесса, сеть и загрузка дашборда в эти времена не входят. Для них нужны отдельные измерения.
 
+### Как проверить выбор операции в Cloud и Enterprise
+
+Возьмите один запрос к опубликованному показателю и его датасету. Сравните `method_check` у двух методов со свойствами их схем запроса. Проверьте отправленное тело, версию полей и признак выбора ревизии. Если нужный аргумент отсутствует, запрос к источнику должен остановиться. При сравнении другого каталога проверьте отсутствие сетевых обращений и смены профиля.
+
+Для одного показателя проверьте сохранность периода и направления сравнения в Wizard. Если установка не поддерживает сравнение, проверьте отказ до подготовки запроса. Отдельно проверьте простой показатель, ширину фильтров и подсказки из примера дашборда. Через оба транспорта воспроизведите отказ подключения и таймаут источника, затем сравните с 401 и 403 самого API. Проверьте оба представления ответа MCP на случай утечки параметров или SQL.
+
+```sh
+python -m pytest -q tests/replacement/test_edition_evidence.py tests/replacement/test_public_instructions.py tests/replacement/test_sdk_v3_transport.py::test_default_dataset_preview_keeps_safe_source_hints
+```
+
 ### Проверка Enterprise v3 и повторных операций
 
 В тестах используется синтетический провайдер. Для проверки совместимости с конкретной сборкой 26.10 передайте локальный экспорт Swagger без учетных данных. Тесты прочитают этот JSON и проверят запросы и ответы на искусственных объектах. Профиль установки не требуется. Для отдельной проверки действующего профиля используйте [проверку сервисного аккаунта](../access.md#проверка-сервисного-аккаунта-на-enterprise-v3).
 
 ```sh
-python -m pytest tests/replacement -q --enterprise-26-10-openapi=swagger.json -k "enterprise or dataset_parent_read or dataset_workbook"
+python -m pytest tests/replacement -q --enterprise-26-10-openapi=swagger.json -k "enterprise or dataset_parent_read or dataset_workbook or edition_evidence"
 python scripts/benchmark_operations.py --objects 300 --batch 1
 python scripts/benchmark_operations.py --objects 300 --batch 10
 ```
