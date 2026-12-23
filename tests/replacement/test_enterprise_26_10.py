@@ -252,7 +252,7 @@ def _data_doc():
     for union, suffix in [("DataSource", "1"), ("DataSourceStrict", "")]:
         defs["STARROCKS_TABLE" + suffix] = deepcopy(defs["PG_TABLE" + suffix])
         defs["STARROCKS_TABLE" + suffix]["properties"]["source_type"]["const"] = "STARROCKS_TABLE"
-        refs = {kind: "#/components/schemas/" + kind + suffix for kind in ("CH_TABLE", "STARROCKS_TABLE", "YDB_TABLE")}
+        refs = {kind: "#/components/schemas/" + kind + suffix for kind in ("CH_TABLE", "CH_SUBSELECT", "STARROCKS_TABLE", "YDB_TABLE")}
         defs[union]["discriminator"]["mapping"] = refs
         defs[union]["oneOf"] = [{"$ref": v} for v in refs.values()]
     defs["CompatConnectionTypeListItem"]["properties"]["conn_type"] = {
@@ -355,10 +355,13 @@ def test_verified_dataset_round_trip_preserves_policies_and_both_revisions(insta
     assert read["object"] == original
     checked = site.invoke("dataset_validate", dataset_id="dataset", provider=True, include_provider_state=True)
     assert checked["ok"] and checked["validated_dataset"] == original["dataset"]
-    assert dict(site.calls)["validateDataset"] == {"datasetId": "dataset", "data": {"dataset": expected}}
-    candidate = {"identity": read["identity"], "object": {"dataset": checked["validated_dataset"]}}
+    assert dict(site.calls)["validateDataset"] == {
+        "datasetId": "dataset", "workbookId": "book", "data": {"dataset": expected},
+    }
+    candidate = {"identity": read["identity"], "object": {**read["object"], "dataset": checked["validated_dataset"]}}
     repeated = validate_provider_dataset(site.runtime.api, candidate, refresh_source_ids=["source"])
     assert repeated["ok"] and "private-" not in str(repeated)
+    assert site.calls[-1][1]["workbookId"] == "book"
     assert site.calls[-1][1]["data"] == {
         "dataset": expected, "updates": [{"action": "refresh_source", "source": {"id": "source", "force_update_fields": False}}],
     }
@@ -385,7 +388,9 @@ def test_verified_dataset_round_trip_preserves_policies_and_both_revisions(insta
             "object_type": "dataset", "object_id": row["id"], "expected_revision": revision, "patch": {"dataset": patch},
         }])
         assert result["ok"] and result["results"][0]["write_verified"], result
-        assert dict(site.calls)["updateDataset"] == {"datasetId": "dataset", "data": {"mode": mode, "dataset": expected}}
+        assert dict(site.calls)["updateDataset"] == {
+            "datasetId": "dataset", "workbookId": "book", "data": {"mode": mode, "dataset": expected},
+        }
         assert result["results"][0]["observed_revision"] == "outer-" + mode
         if mode == "save":
             assert row["publishedId"] == "published"
@@ -500,6 +505,9 @@ def test_dataset_creation_does_not_discard_legacy_rules(installation, tmp_path, 
             assert "private-" not in result["results"][-1]["error"]
         else:
             assert result["ok"], result
+            if typed:
+                assert dict(site.calls)["validateDataset"]["workbookId"] == "book"
+            assert dict(site.calls)["createDataset"]["workbook_id"] == "book"
             content = dict(site.calls)["createDataset"]["dataset"]
             assert content["rls2"] == rules and "rls" not in content and "revision_id" not in content
 
@@ -580,16 +588,26 @@ def test_enterprise_chart_timing_uses_supported_selection_only(installation, tmp
     args.pop("revId", None)
     site = _active_site(installation, tmp_path, doc)
     monkeypatch.setattr("datalens_dev_mcp.api.evidence.scoped_result", lambda *_: pytest.fail("unexpected file"))
+    support = site.invoke("capabilities", method="getChartData", include_features=True)
+    assert support["features"]["getChartData"] == ["chartId", "params"]
     args = {"chart_id": "chart", "params": {"period": "private-period"}, "timing_only": True}
-    unsupported = call_tool("dl_chart_data", {**args, "branch": "saved"})
-    assert unsupported["isError"] and not site.calls
-    assert unsupported["structuredContent"]["code"] == "schema_mismatch"
+    for option, value, field in [("branch", "saved", "branch"), ("branch", "published", "branch"),
+                                 ("revision_id", "private-revision", "revId")]:
+        unsupported = call_tool("dl_chart_data", {**args, option: value})
+        assert unsupported["isError"] and not site.calls and "private-" not in str(unsupported)
+        info = unsupported["structuredContent"]
+        assert info["code"] == "schema_mismatch" and info["dispatch_state"] == "not_dispatched"
+        assert info["method"] == "getChartData" and option in info["next_action"]
+        assert info["compatibility"] == {"reason": "unsupported_revision_selector",
+                                         "path": "/request_schema/properties/" + field}
+        assert not {"elapsed_ms", "failed_after_ms", "error", "results"} & info.keys()
     site.routes["getChartData"] = {"chartType": "editor", "results": [
         {"schema": [{"name": "private-field"}], "rows": [["private-value"]]},
     ]}
     passed = call_tool("dl_chart_data", args)
     info = passed["structuredContent"]
     assert info["ok"] and info["elapsed_ms"] >= 0 and not info["values_verified"]
+    assert info["revision_selection"] == "provider_default" and info["branch"] is info["revision_id"] is None
     assert not info["visual_verified"] and "private-" not in str(passed)
     assert site.calls == [("getChartData", {"chartId": "chart", "params": args["params"]})]
     site.routes["getChartData"] = DataLensApiError(

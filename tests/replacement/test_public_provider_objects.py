@@ -153,7 +153,7 @@ def test_dataset_validation_and_deterministic_source_preview(installation, editi
     )
     result = site.invoke("dataset_validate", dataset_id="dataset", provider=True)
     assert result["ok"], result
-    assert any(m == "validateDataset" for m, _ in site.calls)
+    assert dict(site.calls)["validateDataset"]["workbookId"] == raw["workbook_id"]
     if site.config.api_version == "2" and edition == "enterprise":
         assert not site.invoke("dataset_preview", dataset_id="dataset", columns=["field"])["ok"]
         assert all(name != "getDatasetData" for name, _ in site.calls)

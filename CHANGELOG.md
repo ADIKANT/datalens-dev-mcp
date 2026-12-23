@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.2
+
+- Pass the Dataset workbook to validation and updates when the contract supports it. Use the destination during creation and check the parent on return. Stop before a write if the workbook changes during preparation.
+- Omit the empty SDK comparison for single metrics on installations without that section. Reconcile an older acknowledged Wizard save against its revision and remaining content without repeating it. Missing measures or comparison settings still fail verification.
+- Show the supported chart query selectors and identify unsupported ones before dispatch. Label a query without a selector as using the provider default, including in timing-only mode.
+
 ## 1.12.1
 
 - Validate, save and publish Enterprise datasets that return an empty legacy `rls` object even though the verified v3 request omits that property. Preserve `rls2`, provider revisions and the source snapshot. Reject conversions that would discard rules and detect changed policies on readback.

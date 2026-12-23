@@ -1087,7 +1087,7 @@ class SdkAdapter:
                 identity = {key: latest[key] for key in ("name", "key", "type") if key in latest}
                 snapshot = {"id": object_id, **identity, **fields_to_write}
             if canonical == "dataset":
-                from datalens_dev_mcp.dataset.contracts import dataset_request_content
+                from datalens_dev_mcp.dataset.contracts import dataset_request_content, dataset_workbook_context
                 from datalens_dev_mcp.dataset.observed import source_warnings
 
                 if self.capabilities and source_warnings(latest, self.capabilities.registry.schemas):
@@ -1112,10 +1112,14 @@ class SdkAdapter:
                 if self._config is None:
                     raise RuntimeError("DataLensConfig is required for Dataset update")
                 api = self._direct_api()
+                if latest.get("workbook_id") != snapshot.get("workbook_id"):
+                    raise WritePreconditionError("Dataset workbook changed during target fetch. Read the current Dataset.")
+                context = dataset_workbook_context(self._registry("updateDataset"), "updateDataset",
+                                                   latest.get("workbook_id"))
                 wire = dataset_request_content(api, "updateDataset", content, observed=observed)
                 effect_started = True
                 direct = True
-                value = api.write("updateDataset", {"datasetId": object_id, "data": {
+                value = api.write("updateDataset", {"datasetId": object_id, **context, "data": {
                     "dataset": deepcopy(wire), "mode": "publish" if publish else "save",
                 }})
             elif canonical == "connection" and "mode" not in fields_to_write:

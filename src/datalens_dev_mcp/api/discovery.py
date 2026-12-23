@@ -159,6 +159,7 @@ def feature_summary(registry: OperationRegistry) -> dict:
     source_types = schemas.get("DataSourceStrict", {}).get("discriminator", {}).get("mapping", {})
     features = {}
     for method, names in {
+        "getChartData": {"chartId", "params", "branch", "revId"},
         "createWizardChart": {"metricComparison", "legendPosition", "shapes", "overlap", "totals", "interpolation"},
         "createQLChart": {"legendPosition", "overlap", "totals"},
         "createEditorChart": {"prepare", "sources", "controls", "config", "activities", "params", "meta"},

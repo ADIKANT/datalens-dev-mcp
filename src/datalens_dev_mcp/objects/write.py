@@ -504,6 +504,7 @@ class ObjectMutationService:
                 if object_type == "dataset" and isinstance(proposed.get("dataset"), dict):
                     # A description-only edit still replaces every row policy. Verify the
                     # full rules without copying them into a compact receipt or its diff.
+                    item["dataset_workbook_id"] = current["object"].get("workbook_id")
                     item["dataset_policy_digests"] = {
                         key: _digest(proposed["dataset"][key]) for key in ("rls", "rls2") if key in proposed["dataset"]
                     }
@@ -894,6 +895,11 @@ class ObjectMutationService:
             item["dataset_validation"] = dataset_validation_summary(payload["dataset"])
         payload_id, _ = object_identity(payload)
         correct_identity = correct_identity and (not payload_id or payload_id == target["object_id"])
+        if target["object_type"] == "dataset":
+            destination = item.get("intent", {}).get("destination", {})
+            if "dataset_workbook_id" in item or "workbook_id" in destination:
+                parent = item.get("dataset_workbook_id", destination.get("workbook_id"))
+                correct_identity = correct_identity and payload.get("workbook_id") == parent
         desired = item.get("desired") or {}
         actual_intent = _readback_intent(target["object_type"], _recordable(payload, target["object_type"]))
         desired_intent = _readback_intent(target["object_type"], desired)
@@ -901,11 +907,19 @@ class ObjectMutationService:
             caps = getattr(self.backend, "capabilities", None)
             _compare_dataset_policies(actual_intent, desired_intent, item.get("dataset_policy_digests", {}),
                                       omit_empty=bool(caps and caps.registry.omits_legacy_dataset_rls))
+        metric_differences = []
+        normalizations = _dashboard_normalizations(desired) if target["object_type"] == "dashboard" else []
         if target["object_type"] == "wizard_chart" and item.get("write_returned"):
             imported = _wizard_workbook_import(desired_intent, item.get("intent") or {}, target["object_id"])
             if imported is not None:
                 desired_intent = imported
                 actual_intent = actual_intent.get("entry", actual_intent)
+            caps = getattr(self.backend, "capabilities", None)
+            if (caps and caps.config.installation == "enterprise" and caps.config.api_version == "3"
+                    and caps.state("getWizardChart") == "available"):
+                from datalens_dev_mcp.wizard.native import compare_metric_default
+
+                normalizations, metric_differences = compare_metric_default(actual_intent, desired_intent, caps.registry)
         inline_created = False
         if target["object_type"] == "html_page":
             from datalens_dev_mcp.maintenance import html_semantic_content
@@ -930,11 +944,11 @@ class ObjectMutationService:
             item["content_status"] = "matching_created_bytes" if inline_created else readback.get("content_status", "unavailable")
         metadata_publish = target["object_type"] == "html_page" and bool(item.get("required_published_revision"))
         complete = _usable_full_read(readback) or inline_created or (metadata_publish and readback.get("metadata_verified") is True)
-        content_matches = _readback_contains(actual_intent, desired_intent)
-        differences = _readback_diff(_recordable(actual_intent), desired_intent)
+        content_matches = not metric_differences and _readback_contains(actual_intent, desired_intent)
+        differences = metric_differences + _readback_diff(_recordable(actual_intent), desired_intent)
         item["readback_diff"] = _compact_readback_diff(differences)
         item["readback_diff_complete"] = len(differences) <= 20
-        item["normalizations"] = _dashboard_normalizations(desired) if target["object_type"] == "dashboard" else []
+        item["normalizations"] = normalizations
         item["readback_identity_verified"] = complete and correct_identity
         item["observed_revision"] = identity.get("revision_id")
         content_matches = content_matches and all(_path_absent(payload, path) for path in item.get("absent_paths", []))

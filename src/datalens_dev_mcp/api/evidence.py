@@ -17,6 +17,7 @@ from datalens_dev_mcp.api.errors import (
     DataLensApiError,
     DataLensSafetyError,
     InputContractError,
+    UnsupportedChartSelector,
     error_response,
     safe_diagnostic_id,
 )
@@ -57,6 +58,8 @@ def revision_fields(registry: OperationRegistry, method: str, branch: str | None
               if v is not None}
     shape = resolve(registry.get(method)["request_schema"], registry.schemas)
     missing = set(fields) - set(shape.get("properties", {}))
+    if method == "getChartData" and missing.intersection({"branch", "revId"}):
+        raise UnsupportedChartSelector("branch" if "branch" in missing else "revId")
     if missing:
         raise unavailable("schema_mismatch", f"{method} does not support {', '.join(sorted(missing))} here. "
                           "Omit the revision only if the provider default is acceptable.", method)
@@ -73,6 +76,8 @@ def chart_timing_failure(exc: Exception) -> dict:
     failure = error_response(exc)
     fields = ("ok", "status", "code", "next_action", "dispatch_state", "response_received",
               "http_status", "retry_after_sec", "request_id", "trace_id")
+    if isinstance(exc, UnsupportedChartSelector):
+        fields += ("method", "compatibility")
     return {key: failure[key] for key in fields if key in failure}
 
 
@@ -118,14 +123,15 @@ def chart_data(runtime: Any, chart_id: str, branch: str | None = None, revision_
         totals["columns"] += columns
         if max(totals[key] for key in ("rows", "cells", "columns")) > 100000:
             raise _invalid(method, "provider row, column or cell limit exceeded")
+    default = {"revision_selection": "provider_default"} if not selection else {}
     if timing_only:
         # Keep the normal validation boundary, then discard all provider data
         # before sampling, serializing a response or creating a private file.
         return {"ok": True, "chart_id": chart_id, "branch": branch, "revision_id": revision_id,
-                "evidence": "chart_request_timing", "elapsed_ms": round(elapsed / 1_000_000, 3),
+                **default, "evidence": "chart_request_timing", "elapsed_ms": round(elapsed / 1_000_000, 3),
                 "visual_verified": False, "values_verified": False}
     out = {"ok": True, "chart_id": chart_id, "branch": branch, "revision_id": revision_id,
-           "chart_type": data["chartType"], "statistics": totals, "visual_verified": False,
+           **default, "chart_type": data["chartType"], "statistics": totals, "visual_verified": False,
            "evidence": "chart_query", "pagination": "chart_parameters", "complete": True}
     if totals["rows"] > max_rows or len(json_bytes(data)) > 131072:
         out.update(complete=False, truncated=True, artifact=scoped_result(runtime, data),

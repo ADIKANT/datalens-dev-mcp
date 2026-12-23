@@ -80,6 +80,19 @@ class DataLensApiError(RuntimeError):
         self.compatibility = compatibility
 
 
+class UnsupportedChartSelector(DataLensApiError):
+    """A reviewed chart endpoint can still lack a requested revision selector."""
+
+    def __init__(self, field: str) -> None:
+        selector = {"branch": "branch", "revId": "revision_id (revId)"}[field]
+        super().__init__(
+            f"getChartData does not support {selector} on this installation.",
+            method="getChartData", remote_code="schema_mismatch", stage="compatibility",
+            dispatch_state="not_dispatched",
+            compatibility={"reason": "unsupported_revision_selector", "path": "/request_schema/properties/" + field},
+        )
+
+
 class UncertainWriteError(DataLensApiError):
     """A mutation may have applied, including a partial composite effect."""
 
@@ -157,7 +170,11 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
     effect_possible = effect_possible and not not_dispatched
     if not_dispatched and isinstance(error, DataLensApiError) and error.stage in {"compatibility", "enterprise_auth"}:
         code = error.remote_code or "unverified"
-        if code == "provider_mcp_disabled" and error.method == "exchangeServiceAccountToken":
+        if isinstance(error, UnsupportedChartSelector):
+            action = (f"{error} No chart query was sent. Check savedId and publishedId with dl_object_get. "
+                      "Omit the selector only for a separate query of the provider default. "
+                      "That query cannot establish a specific revision.")
+        elif code == "provider_mcp_disabled" and error.method == "exchangeServiceAccountToken":
             action = ("Token exchange is reserved for the configured Enterprise credential provider. "
                       "Use dl_auth_check to test the profile. Direct invocation is disabled.")
         elif code == "provider_mcp_disabled":

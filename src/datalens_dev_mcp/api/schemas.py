@@ -343,6 +343,12 @@ class OperationRegistry:
         for error in validator.iter_errors(value):
             if not metadata_extension(method, error, self.schemas):
                 raise _response_mismatch(method, error)
+        if request is not None:
+            parent = request.get("workbook_id" if method == "createDataset" else "workbookId")
+            if parent is not None and "workbook_id" in value and value["workbook_id"] != parent:
+                raise DataLensApiError("Dataset response belongs to a different workbook", method=method,
+                                       remote_code="identity_mismatch", stage="response_validation",
+                                       response_received=True, dispatch_state="dispatched")
         if method == "getDataset" and request is not None:
             from datalens_dev_mcp.api.revisions import check_dataset_fetch
 
