@@ -2,6 +2,7 @@
 
 ## 1.13.5
 
+- Distinguish a source memory limit from its cause. Check concurrent requests and background work alongside the query before suggesting changes.
 - Prepare Enterprise 26.10 Dataset parameters before the first SQL source probe. Prevent duplicate field generation, disable the default preview for these templated sources and verify the full projection before creation.
 - Read the verified Enterprise 26.10 ClickHouse response with its three observed metadata fields intact. Keep connection writes strict and stop typed Dataset creation when the connector explicitly disables Dataset use.
 

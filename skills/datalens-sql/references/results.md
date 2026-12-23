@@ -42,6 +42,8 @@ ORDER BY a.k, a.region
 
 ### When a dashboard slows down
 
+For `source_issue=memory_limit`, separate where a request failed from what caused the pressure. A ClickHouse code 241 or a single low process memory reading cannot identify the workload responsible. With the source owner, compare the query peak, concurrent chart and selector requests, and background tasks such as part merges over the same time window. Include system tables if the authorized diagnostics cover them. Coincident failures alone do not establish causation. Keep limits unchanged. If that evidence is unavailable, report the cause as unconfirmed.
+
 If several views reuse one chart, compare their [source parameter contracts](../../datalens-dataset-wizard/references/dataset-wizard-contracts.md#constrained-source-parameters). Prefer a verified period code over fragments of SQL. Confirm source-side filtering at the correct date boundary. Time [selector options separately](../../datalens-inspect/references/direct-reads.md#chart-and-selector-readiness), including any independent `SELECT DISTINCT` scan. A faster indicator may still leave the filter list waiting.
 
 1. Compare the same installation, publication, parameters, time range, security context and chart type. If execution chose the revision, record that limitation. Separate a single chart, all consumers of one filter and full-page load. Distinguish cold runs, cache hits, retries and time to failure.
