@@ -16,6 +16,7 @@ from datalens_dev_mcp.dataset.contracts import (
     validate_visualization_fields,
 )
 from datalens_dev_mcp.wizard.native import FORMATS, NATIVE_SETTINGS, apply_native, closed, hex_color
+from datalens_dev_mcp.wizard.roundtrip import project_layers, project_sources
 
 
 def wizard_builder(client: Any, dataset: Dataset, specification: Mapping[str, Any], *, name: str, location: Any) -> Any:
@@ -24,6 +25,8 @@ def wizard_builder(client: Any, dataset: Dataset, specification: Mapping[str, An
     Returning a builder is local work; only its caller may invoke build().
     Role names are deliberately not arbitrary SDK method names.
     """
+    if {"layers", "selected_layer_id", "expected_sources"}.intersection(specification):
+        return prepare_wizard_create(client, dataset, specification, name=name, location=location)[0]
     specification, profile = resolve_wizard_presentation(specification)
     return _configure_wizard(client, dataset, _slice_roles(specification), profile, name=name, location=location)
 
@@ -79,6 +82,8 @@ def validate_unbound_wizard(spec: Mapping) -> None:
     """Check draft structure before a dataset reference is resolved by the write backend."""
     _local_fields(None, spec)
     _configure_layers(None, None, spec)
+    project_layers(spec)
+    project_sources(spec)
     _style_builder(None, spec, None)
 
 
@@ -517,7 +522,7 @@ def _configure_layers(builder: Any, lookup, specification: Mapping[str, Any]) ->
     for index, item in enumerate(layers):
         path = f"layers/{index}"
         if kind == "combined_chart":
-            layer = closed(item, {"type", "y", "y2", "name", "line_settings", "stack_totals", "shapes",
+            layer = closed(item, {"type", "id", "y", "y2", "name", "line_settings", "stack_totals", "shapes",
                                   "labels", "area_fill"}, path)
             if layer.get("type") not in ("line", "column", "area") or ("y" in layer) == ("y2" in layer):
                 raise ValueError(f"wizard/{path}: expected a layer type and exactly one y or y2 measure")
@@ -527,7 +532,7 @@ def _configure_layers(builder: Any, lookup, specification: Mapping[str, Any]) ->
         else:
             geo = {"geopoint", "polygon", "polyline", "grouping", "size", "color", "sort_by"}
             attrs = {"color_mode", "color_palette", "color_reversed", "alpha", "name", "sort_direction"}
-            layer = closed(item, geo | attrs | {"type", "tooltips", "labels"}, path)
+            layer = closed(item, geo | attrs | {"type", "id", "tooltips", "labels"}, path)
             kind_name = layer.get("type")
             if not isinstance(kind_name, str) or kind_name not in _GEO_GEOMETRY:
                 raise ValueError(f"wizard/{path}: unsupported geo layer")
@@ -601,7 +606,10 @@ def prepare_wizard_create(client: Any, dataset: Dataset, specification: Mapping[
         registry.validate("createWizardChart", wire)
         # Only the historical adapter may dispatch this request.
         return None, wire
-    if not apply_native(resolved, registry, visual, fields=fields):
+    changed = project_layers(resolved, visual)
+    changed |= apply_native(resolved, registry, visual, fields=fields)
+    changed |= project_sources(resolved, payload["data"], dataset)
+    if not changed:
         return builder, payload
     # Raw creation accepts a complete, converted v3 document. The synthetic source
     # identity is for decoding only and never enters the request or the receipt.

@@ -8,6 +8,7 @@ from copy import deepcopy
 from typing import Any
 
 from datalens_dev_mcp.api.schemas import OperationRegistry, ProviderValidator, resolve
+from datalens_dev_mcp.wizard.roundtrip import validate_layer_ids
 
 WIZARD_VISUALIZATIONS = frozenset({
     "area", "area_100p", "bar", "bar_100p", "column", "column_100p", "combined_chart",
@@ -20,6 +21,7 @@ NATIVE_SETTINGS = frozenset({
     "chartSettings", "gradient", "layers", "filters", "axis_visibility", "axis_settings", "formats",
     "palette", "row_count", "description", "area_fill", "point_label_precision",
     "indicator_style", "dimension_colors", "point_size_range", "column_styles", "series_titles", "measure_dashes",
+    "selected_layer_id", "expected_sources",
 })
 WIRE_TYPES = {
     "indicator": "metric", "bar_100p": "bar100p", "column_100p": "column100p",
@@ -661,6 +663,8 @@ def validate_native_change(before: JSON, after: JSON, registry: OperationRegistr
     rebound = datasets != at(original, "sources.datasetsIds")
     if not isinstance(target, dict) or (current == target and not rebound):
         return
+    if any(at(current, key) != at(target, key) for key in ("type", "layers", "selectedLayerId")):
+        validate_layer_ids(target)
 
     def check(prev: JSON, proposed: JSON, *, layer: bool = False) -> None:
         schema = _branch(registry, proposed.get("type", ""), layer=layer)

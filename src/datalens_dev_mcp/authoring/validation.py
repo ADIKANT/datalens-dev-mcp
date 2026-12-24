@@ -20,6 +20,7 @@ from datalens_dev_mcp.dataset.contracts import TECHNICAL_MEASURES, extract_datas
 from datalens_dev_mcp.editor.analysis import exported_parameters, parameter_reads
 from datalens_dev_mcp.editor.validation import validate_editor_contract
 from datalens_dev_mcp.wizard.native import NATIVE_SETTINGS, WIRE_TYPES, WIZARD_VISUALIZATIONS, apply_native
+from datalens_dev_mcp.wizard.roundtrip import WizardProjectionError
 
 # DataLens US verifyEntryName / KEY_REG; confirmed by the cloud provider.
 # Explicit ASCII ranges preserve JavaScript \w semantics, unlike Python \w.
@@ -601,6 +602,9 @@ def _validate_wizard(draft: Mapping[str, Any], *, installation: str = "yacloud",
     specification = draft.get("wizard")
     if not isinstance(specification, Mapping):
         return [_error("wizard_contract_missing", "wizard", "Wizard draft requires a wizard object")]
+    if "expected_sources" in specification and registry is not None and registry.metadata.get("api_version") != "3":
+        return [_error("native_feature_unavailable", "wizard/expected_sources",
+                       "wizard/expected_sources requires createWizardChart on Public API v3")]
     errors: list[dict[str, str]] = []
     for setting in sorted(set(specification) - WIZARD_SETTINGS):
         errors.append(
@@ -683,6 +687,8 @@ def _validate_wizard(draft: Mapping[str, Any], *, installation: str = "yacloud",
                     validate_legacy_settings(specification)
                 else:
                     apply_native(compiled, registry, {"type": WIRE_TYPES.get(visualization, visualization)})
+        except WizardProjectionError as exc:
+            errors.append(_error(exc.code, exc.path, str(exc)))
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             code = "native_feature_unavailable" if "native_feature_unavailable" in str(exc) else "wizard_compilation_invalid"
             errors.append(_error(code, "wizard", str(exc)))
