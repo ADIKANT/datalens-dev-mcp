@@ -1,0 +1,55 @@
+name: Python acceptance
+
+on:
+  workflow_call:
+    inputs:
+      full-matrix:
+        required: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  offline-acceptance:
+    name: Offline acceptance (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version:
+          - "3.11"
+          - "3.12"
+          - "3.13"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Set up JavaScript runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[test]'
+
+      - name: Validate release versions
+        run: python scripts/release_version.py --check-git --allow-tagged-head
+
+      - name: Verify all public tool contracts
+        if: inputs.full-matrix || matrix.python-version == '3.12'
+        run: python -m pytest tests/replacement -q --verify-domain-coverage --durations=10
+
+      - name: Check cross-version behavior for the installed plugin
+        if: "!inputs.full-matrix && matrix.python-version != '3.12'"
+        run: python -m pytest -q @tests/python-compatibility.txt --durations=10

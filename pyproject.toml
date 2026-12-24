@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "datalens-dev-mcp"
-version = "1.14.1"
+version = "1.14.2"
 description = "Typed domain plugin for developing and maintaining Yandex DataLens objects through Codex and MCP clients."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -56,7 +56,7 @@ yaml = [
 test = [
   "packaging>=24,<27",
   "jsonschema>=4.21,<5",
-  "pytest>=8,<10",
+  "pytest>=8.2,<10",
   "PyYAML>=6.0.2,<7",
 ]
 dev = [

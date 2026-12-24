@@ -77,6 +77,7 @@ def _local_fields(dataset, specification):
 def validate_unbound_wizard(spec: Mapping) -> None:
     """Check draft structure before a dataset reference is resolved by the write backend."""
     _local_fields(None, spec)
+    _configure_layers(None, None, spec)
     _style_builder(None, spec, None)
 
 
@@ -467,7 +468,14 @@ def _setter(builder: Any, name: str) -> Any:
     return method
 
 
+_GEO_GEOMETRY = {
+    "geopoint": "geopoint", "geopoint-with-cluster": "geopoint", "heatmap": "geopoint",
+    "geopolygon": "polygon", "polyline": "polyline",
+}
+
+
 def _configure_layers(builder: Any, lookup, specification: Mapping[str, Any]) -> None:
+    """Validate the same layer structure before and after Dataset resolution."""
     kind = specification["visualization"]
     layers = specification.get("layers", [])
     if kind in {"combined_chart", "geolayer"}:
@@ -475,6 +483,14 @@ def _configure_layers(builder: Any, lookup, specification: Mapping[str, Any]) ->
             raise ValueError(f"wizard/layers: {kind} requires at least one layer")
     elif "layers" in specification:
         raise ValueError("wizard/layers: only combined_chart and geolayer support layers")
+    if kind == "combined_chart" and {"y", "y2"}.intersection(specification.get("roles", {})):
+        raise ValueError("wizard/layers: move y or y2 from shared roles to the individual layer")
+
+    def field(guid: Any, path: str) -> Any:
+        if not isinstance(guid, str) or not guid.strip() or guid.lower() in TECHNICAL_MEASURES:
+            raise ValueError(f"wizard/{path}: expected a field GUID")
+        return lookup(guid) if lookup is not None else guid
+
     for index, item in enumerate(layers):
         path = f"layers/{index}"
         if kind == "combined_chart":
@@ -482,19 +498,27 @@ def _configure_layers(builder: Any, lookup, specification: Mapping[str, Any]) ->
                                   "labels", "area_fill"}, path)
             if layer.get("type") not in ("line", "column", "area") or ("y" in layer) == ("y2" in layer):
                 raise ValueError(f"wizard/{path}: expected a layer type and exactly one y or y2 measure")
-            kwargs = {key: lookup(layer[key]) for key in ("y", "y2") if key in layer}
-            builder.add_layer(layer["type"], name=layer.get("name"), **kwargs)
+            kwargs = {key: field(layer[key], f"{path}/{key}") for key in ("y", "y2") if key in layer}
+            if builder is not None:
+                builder.add_layer(layer["type"], name=layer.get("name"), **kwargs)
         else:
             geo = {"geopoint", "polygon", "polyline", "grouping", "size", "color", "sort_by"}
             attrs = {"color_mode", "color_palette", "color_reversed", "alpha", "name", "sort_direction"}
             layer = closed(item, geo | attrs | {"type", "tooltips", "labels"}, path)
-            if layer.get("type") not in ("geopoint", "geopoint-with-cluster", "geopolygon", "heatmap", "polyline"):
+            kind_name = layer.get("type")
+            if not isinstance(kind_name, str) or kind_name not in _GEO_GEOMETRY:
                 raise ValueError(f"wizard/{path}: unsupported geo layer")
+            expected = _GEO_GEOMETRY[kind_name]
+            if {"geopoint", "polygon", "polyline"}.intersection(layer) != {expected}:
+                raise ValueError(f"wizard/{path}: {kind_name} requires exactly one geometry field ({expected})")
             settings = {key: layer[key] for key in attrs if key in layer}
-            settings.update({key: lookup(layer[key]) for key in geo if key in layer})
+            settings.update({key: field(layer[key], f"{path}/{key}") for key in geo if key in layer})
             for key in ("tooltips", "labels"):
-                settings[key] = [lookup(guid) for guid in layer.get(key, [])]
-            builder.add_layer(layer["type"], **settings)
+                if not isinstance(layer.get(key, []), list):
+                    raise TypeError(f"wizard/{path}/{key}: expected an array of field GUIDs")
+                settings[key] = [field(guid, f"{path}/{key}") for guid in layer.get(key, [])]
+            if builder is not None:
+                builder.add_layer(layer["type"], **settings)
 
 
 def _configure_filters(builder: Any, lookup, specification: Mapping[str, Any]) -> None:

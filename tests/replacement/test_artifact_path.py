@@ -42,6 +42,8 @@ def test_explicit_output_preserves_each_issued_draft_and_existing_files(tmp_path
         assert ref["artifact_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
         if ref != refs[-1]:
             assert_private(path.with_name("renderer.js"))
+            script = path.with_name("renderer.js").read_text(encoding="utf-8")
+            assert script and script in resolve_artifact(ref)["tabs"]["prepare.js"]
 
 
 def test_same_recipe_can_compile_concurrently_under_one_root(tmp_path):
@@ -160,7 +162,11 @@ def test_mcp_compile_response_is_a_compact_handle(tmp_path, monkeypatch):
     handle = {k: v for k, v in result.items() if k != "warnings"}
     assert len(json.dumps(handle)) < 1_000
     assert len(json.dumps(result, ensure_ascii=False)) < 2_000
-    assert len(json.dumps(resolve_artifact(result["draft_reference"]))) > len(json.dumps(result)) * 5
+    reference = result["draft_reference"]
+    path = Path(reference["artifact_path"])
+    assert list(path.parent.iterdir()) == [path]
+    assert len(json.dumps(resolve_artifact(reference))) > len(json.dumps(result)) * 5
+    assert dl_editor_validate(drafts=[reference])["ok"]
 
 
 def test_calendar_card_height_follows_the_visible_content_and_preserves_overrides(tmp_path):

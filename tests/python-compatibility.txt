@@ -1,0 +1,16 @@
+tests/replacement/test_tool_contracts.py
+tests/replacement/test_runtime_owner.py
+tests/replacement/test_private_storage.py
+tests/replacement/test_artifact_path.py
+tests/replacement/test_sdk_transport_no_replay.py
+tests/replacement/test_batch_recovery.py
+tests/replacement/test_dashboard_patch_level.py
+tests/replacement/test_dashboard_controls_v3.py
+tests/replacement/test_period_parameters.py
+tests/replacement/test_enterprise_api_v3.py
+tests/replacement/test_wizard_hidden_rank.py
+tests/replacement/test_wizard_variants.py
+tests/replacement/test_dataset_reference_order.py
+tests/replacement/test_sdk_v3_transport.py::test_public_dataset_full_state_and_reconcile
+tests/replacement/test_sdk_v3_transport.py::test_public_editor_one_tab_preserves_others_and_strips_secrets
+tests/replacement/test_mutation_admission_contract.py::test_claim_crash_and_conflicting_request_never_replay

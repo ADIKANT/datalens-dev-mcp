@@ -166,12 +166,22 @@ def gallery(root: Path, *, palette_only=False):
         },
         348,
     )
+    # Exercise each packaged HTML renderer, including the calendar presets
+    # that normally read a Dataset. Native controls and tables export objects
+    # for the host to draw and are checked against their inputs in pytest.
+    first, last = date(2024, 1, 1), date(2026, 1, 4)
+    records = [{"Дата": (first + timedelta(days=i)).isoformat(), "Сумма": 10 + i % 7}
+               for i in range((last - first).days + 1)]
     for family, examples in editor_examples().items():
-        if family not in {"category_chart", "part_to_whole", "distribution", "sankey", "source_status"}:
+        if recipes[family]["object_type"] != "advanced-chart_node":
             continue
         for slug, sample in examples.items():
             config = compile_recipe(family, **sample, project_root=root, user_config_path=root / "absent.json")
-            rows[slug] = [config["draft"]["tabs"]["prepare.js"], 302]
+            if slug in rows:
+                raise ValueError(f"Gallery key already in use: {slug}")
+            rows[slug] = [config["draft"]["tabs"]["prepare.js"], 168 if family == "kpi_sparkline" else 302]
+            if "dataset_id" in sample["bindings"]:
+                rows[slug].append(records)
     crossings = [{"date": f"2026-{i+1:02d}-01", "value": 1010.4 + i * 10,
                   "target": 1011.6 + i * 10 - i % 2 * 4} for i in range(12)]
     year = compile_recipe("period_series", {
@@ -282,17 +292,17 @@ section {
 
 RENDER = """
 rows => {
-  const Editor = {
-    generateHtml: x => x,
-    wrapFn: x => x,
-    setRawData: () => {}
-  };
-  for (const [key, [source, h]] of Object.entries(rows)) {
+  for (const [key, [source, h, records]] of Object.entries(rows)) {
+    const Editor = {
+      generateHtml: x => x, wrapFn: x => x, setRawData: () => {},
+      getParams: () => ({}), getLoadedData: () => ({source: []})
+    };
+    const Dataset = {getDatasetRows: () => records};
     const shell = document.createElement('section');
     shell.id = key;
     document.querySelector('main').append(shell);
     const module = {};
-    Function('module', 'Editor', source)(module, Editor);
+    Function('module', 'Editor', 'require', source)(module, Editor, () => Dataset);
     const out = module.exports;
     const size = {
       width: shell.clientWidth - 20,
@@ -359,6 +369,42 @@ s => {
     const bottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     return Math.abs(delta) <= 1 && Math.abs(bottom) <= 1;
   });
+}
+"""
+
+
+# A scrollable container can still trap a value behind a pinned column.
+# Measure the short named examples, where every label must be reachable in full.
+UNREACHABLE = """
+section => {
+  section.scrollIntoView({block:'center'});
+  const panel = [...section.querySelectorAll('*')].find(e =>
+    getComputedStyle(e).overflowX === 'auto' && e.scrollWidth > e.clientWidth + 1);
+  if (!panel) return [];
+  const initial = panel.scrollLeft;
+  const box = panel.getBoundingClientRect();
+  const pending = new Map();
+  for (const el of panel.querySelectorAll('*')) {
+    if (el.children.length || !el.textContent.trim() || el.tagName === 'title') continue;
+    const span = document.createRange();
+    span.selectNodeContents(el);
+    pending.set(el, span);
+  }
+  const maximum = panel.scrollWidth - panel.clientWidth;
+  for (let left = 0; left <= maximum && pending.size; left++) {
+    panel.scrollLeft = left;
+    for (const [el, span] of pending) {
+      const rect = span.getBoundingClientRect();
+      if (!rect.width || rect.left < box.left - 1 || rect.right > box.right + 1) continue;
+      const visible = x => {
+        const front = document.elementFromPoint(x, rect.top + rect.height / 2);
+        return front && (front.contains(el) || el.contains(front));
+      };
+      if (visible(rect.left + 1) && visible(rect.right - 1)) pending.delete(el);
+    }
+  }
+  panel.scrollLeft = initial;
+  return [...pending.keys()].map(e => e.textContent.trim());
 }
 """
 
@@ -492,6 +538,8 @@ def inspect(page, rows, output, width, skin, palette):
     if page.locator("main [data-role]").count():
         raise RuntimeError("DataLens Cloud rejects data-role in generated HTML. Use data-id for event targets.")
     state = page.evaluate(CHECK)
+    if page.locator('main [role="status"]').count():
+        raise RuntimeError("Synthetic chart with data rendered an empty or error state")
     failures = [item for item in state if any(item[1:5])]
     if failures:
         raise RuntimeError(f"Unexpected overflow or intersecting labels: {failures}")
@@ -606,6 +654,10 @@ def inspect(page, rows, output, width, skin, palette):
     for key in rows:
         section = page.locator("#" + key)
         section.scroll_into_view_if_needed()
+        if key in {"comparison-matrix", "weekly-totals", "sankey"}:
+            hidden = section.evaluate(UNREACHABLE)
+            if hidden:
+                raise RuntimeError(f"Labels remain hidden after scrolling {key} at {width}px: {hidden}")
         if key == "source-status":
             status = section.inner_text()
             if "07:15 UTC" not in status or "Нет времени обновления" not in status:
@@ -621,7 +673,8 @@ def inspect(page, rows, output, width, skin, palette):
         ids = set()
         if key == "matrix" and targets.first.get_attribute("data-id") != "matrix-head-2-0":
             raise RuntimeError("Grouped column header lost its hover target")
-        for target in (targets.first, targets.last):
+        edges = (targets.first,) if key == "kpi-value-only" else (targets.first, targets.last)
+        for target in edges:
             page.mouse.move(1, 1)
             point = target.evaluate(HIT_POINT)
             if point is None:
@@ -664,7 +717,7 @@ def inspect(page, rows, output, width, skin, palette):
                     raise RuntimeError(f"Wrong comparison sign or visible color in {skin} at {tip['id']}")
             ids.add(tip["id"])
             hovers += 1
-        if len(ids) != 2:
+        if len(ids) != len(edges):
             raise RuntimeError(f"Unreachable edge in {key}")
         clipped = section.evaluate(SCROLL)
         if not all(clipped) or (key in {"heat", "weekly", "matrix"} and not clipped):

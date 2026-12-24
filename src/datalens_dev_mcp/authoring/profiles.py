@@ -36,10 +36,10 @@ def get_authoring_defaults(
     project = _read_config(project_path) if project_path else {}
     # Family structure and reference technology are useful; reference styling is
     # not an override of the current installation's presentation policy.
-    from datalens_dev_mcp.authoring.recipes import list_recipes, recipe_contract
-    from datalens_dev_mcp.authoring.template_bindings import editor_examples
+    from datalens_dev_mcp.authoring.recipes import _recipe, recipe_contract
+    from datalens_dev_mcp.authoring.template_bindings import template_names
 
-    recipe = list_recipes().get(family, {})
+    recipe = _recipe(family)
     values = normalize_presentation(recipe.get("visual_contract", {}))
     values.setdefault("locale", "ru")
     values["technology"] = recipe.get("technology", "wizard")
@@ -97,8 +97,7 @@ def get_authoring_defaults(
         "ok": True,
         **({"warnings": warnings} if warnings else {}),
         "family": family,
-        **({"editor_templates": {name: list(examples) for name, examples in editor_examples().items()}}
-           if not family else {}),
+        **({"editor_templates": template_names()} if not family else {}),
         **({"recipe_contract": recipe_contract(family, values=values)} if recipe else {}),
         "values": values,
         "profile_version": 2,
