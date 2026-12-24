@@ -85,6 +85,17 @@ def apply_action_targets(tab: dict, spec: Mapping) -> None:
         elif native["type"] == "group_control":
             controls.update(member["id"] for member in native["data"]["group"])
     for item in spec["items"]:
+        if item["kind"] == "external_selector" and "consumers" in item:
+            owner = item.get("item_id")
+            allowed = item["consumers"]
+            if (item.get("show_on_tabs", "current") != "current" or owner not in controls
+                    or not isinstance(allowed, list) or not allowed
+                    or any(not isinstance(t, str) or t not in endpoints for t in allowed)
+                    or len(set(allowed)) != len(allowed)):
+                raise ValueError("external_selector/consumers requires distinct chart or chart_group item IDs "
+                                 "and show_on_tabs=current")
+            sources[owner] = {dest for target in allowed for dest in endpoints[target]}
+            continue
         if item["kind"] not in {"chart", "chart_group"}:
             continue
         charts = sorted(enumerate(item.get("charts", [item])), key=lambda pair: pair[1].get("order", pair[0]))
@@ -103,10 +114,11 @@ def apply_action_targets(tab: dict, spec: Mapping) -> None:
     if not sources:
         return
     edges = {(row["from"], row["to"]) for row in tab["connections"]}
-    all_ids = controls.union(*(set(group) for group in endpoints.values()))
+    chart_ids = {identifier for group in endpoints.values() for identifier in group}
     for source, targets in sources.items():
         if any((dest, source) in edges for dest in targets):
-            raise ValueError("filter_targets conflicts with an explicit ignore connection")
+            setting = "consumers" if source in controls else "filter_targets"
+            raise ValueError(f"{setting} conflicts with an explicit ignore connection")
         pending, seen = list(targets), set()
         while pending:
             dest = pending.pop()
@@ -115,6 +127,9 @@ def apply_action_targets(tab: dict, spec: Mapping) -> None:
             if dest not in seen:
                 seen.add(dest)
                 pending.extend(sources.get(dest, set()))
+        # A selector's declared chart audience must not change how other
+        # selectors supply each other's option lists.
+        all_ids = chart_ids if source in controls else chart_ids | controls
         for dest in sorted(all_ids - targets - {source}):
             if (dest, source) not in edges:
                 tab["connections"].append({"kind": "ignore", "from": dest, "to": source})

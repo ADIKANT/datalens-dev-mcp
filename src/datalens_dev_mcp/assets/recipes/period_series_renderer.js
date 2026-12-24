@@ -212,14 +212,17 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             (available.length > 1 || available.some(item => item.comparisonEnabled && item
               .comparisonLegendName));
           const availableWidth = Math.max(60, viewportWidth - 24);
-          // Для смешанного ряда резервируем место для суммы каждого столбца.
+          // Если все столбцы различимы, сначала показываем весь период.
+          // Подписи, которым не хватило места, остаются в подсказке.
           const mixed = !data.stacked && series.some(item => item.type === 'line') &&
             series.some(item => item.type === 'bar' && item.showBarLabels !== false);
-          const minLabel = mixed && presentation.labels.visible ?
-            series.filter(item => item.type === 'bar').reduce((gap, item) => {
+          const columns = series.filter(item => item.type === 'bar');
+          const dense = availableWidth - 100 < categories.length * columns.length * 22;
+          const minLabel = mixed && dense && presentation.labels.visible ?
+            columns.reduce((gap, item) => {
               const count = item.values.reduce((max, n) => n == null ? max :
                 Math.max(max, markText(n, item).length), 0);
-              return gap + Math.max(32, count * 7 + 9);
+              return gap + Math.max(32, Math.min(64, count * 7 + 9));
             }, 0) : 0;
           const width = Math.max(availableWidth, minLabel ? categories.length * minLabel +
             100 : 0);
@@ -511,8 +514,10 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           }
           const occupiedLabels = [];
           // Единая область занятых подписей для всех рядов и шкал.
+          const labelWidth = (text, fontSize) => String(text).length * fontSize * 0.6 + 2;
+
           function reserveLabel(x, y, text, fontSize = 12) {
-            const halfWidth = String(text).length * fontSize * 0.6 / 2 + 1;
+            const halfWidth = labelWidth(text, fontSize) / 2;
             const box = {
               left: x - halfWidth,
               right: x + halfWidth,
@@ -647,6 +652,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                 !(showLegend && fixed(item) && focus < 0) &&
                 priority) {
                 const pointText = markText(point.value, item);
+                if (mixed && labelWidth(pointText, 12) > spacing) return;
                 lineLabels[point.index].push({
                   point,
                   text: pointText,
@@ -736,7 +742,9 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                 const barLabelY = value >= 0 ? Math.max(13, y - 7) : Math.min(
                   height - plot.bottom + 16, y + barHeight + 15);
                 const barLabelText = markText(value, item);
+                // Если число шире интервала, его можно принять за значение соседнего месяца.
                 if (!presentation.labels.visible || item.showBarLabels === false ||
+                  (mixed && labelWidth(barLabelText, 11) > spacing / bars.length) ||
                   (value === 0 && !mixed)) {
                   return;
                 }

@@ -1175,7 +1175,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_compile_recipe",
-        "description": "For new Editor charts use the packaged template and change data bindings only, unless the user requests a visual change. Compile to a compact local artifact reference without writing to DataLens. First read dl_authoring_defaults(family=recipe_id).recipe_contract for bindings_schema, source routes and distinct create/static/compiled-update inputs. For a new calendar KPI use placement.suggested_height as a starting point in grid rows. Preserve existing placements.",
+        "description": "For new Editor charts use the packaged template and change data bindings only, unless the user requests a visual change. Compile to a compact local artifact reference without writing to DataLens. First read dl_authoring_defaults(family=recipe_id).recipe_contract for bindings_schema, source routes and distinct create/static/compiled-update inputs. Use placement.suggested_height for new KPI widgets. Map placement.consumers to external_selector.consumers by dashboard item ID. A prepared snapshot does not query the Dataset. Preserve existing placements.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1306,7 +1306,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_object_publish",
-        "description": "Publish a chart or dashboard from a fresh verified saved revision. Use targets[].expected_saved_revision. Read the published branch afterward.",
+        "description": "Publish a chart or dashboard from a fresh verified saved revision. Use targets[].expected_saved_revision. Read the published branch afterward. For Wizard, Editor and dashboards, no_change verifies both branches without a write. On HTTP 429, wait and reconcile uncertain results before resuming the identical batch with its operation_id.",
         "inputSchema": {
             "type": "object",
             "properties": {

@@ -271,3 +271,49 @@ def test_cloud_line_markers_follow_the_selected_visualization_contract():
 def test_invalid_cloud_line_markers_fail_before_writing(markers):
     result = validate_drafts([draft("line", line_settings={"markers": markers})])
     assert not result["ok"] and "markers" in str(result)
+
+
+def test_wizard_readability_advice_respects_the_requested_ink_and_bindings():
+    dark = draft("indicator", indicator_style={"color": "#365778"})
+    safe = draft("indicator", presentation={"color_plan": {"measures": {"revenue-guid": "#398AD7"}}})
+    light = draft("indicator", presentation={"color_plan": {"measures": {"revenue-guid": "#FFFFDD"}}})
+    line = draft("line", roles={"x": ["date-guid"], "y": ["revenue-guid", "orders-guid"]})
+    quiet = deepcopy(line)
+    quiet["wizard"]["presentation"] = {"labels": {"visible": False}}
+    stack = draft("bar_100p", presentation={"labels": {"visible": True}})
+    drafts = [dark, safe, light, line, quiet, stack]
+    for index, item in enumerate(drafts):
+        item["client_ref"] = f"color-{index}"
+    batch = validate_drafts(drafts, installation="yacloud")
+    assert batch["ok"], batch
+    warnings = [{w["code"] for w in item["warnings"]} for item in batch["items"]]
+    assert ["indicator_contrast_low" in row for row in warnings] == [True, False, True, False, False, False]
+    assert "line_labels_review" in warnings[3] and "line_labels_review" not in warnings[4]
+    assert "normalized_labels_review" in warnings[5]
+    assert visual("indicator", indicator_style={"color": "#365778"})["chartSettings"]["metricFontColor"] == "#365778"
+
+
+def test_label_review_follows_project_visibility_and_explicit_override(tmp_path):
+    config = tmp_path / ".datalens"
+    config.mkdir()
+    setting = config / "authoring.json"
+    stack = draft("bar_100p", roles={"x": [REVENUE["guid"]], "y": [DATE["guid"]], "colors": ["category-guid"]},
+                    project_root=str(tmp_path))
+    stack["dataset_fields"].append({**FIELDS[0], "guid": "category-guid", "title": "Area",
+                                    "name": "area", "data_type": "string"})
+    line = draft("line", roles={"x": [DATE["guid"]], "y": [REVENUE["guid"], SECOND["guid"]]},
+                 project_root=str(tmp_path))
+    line["client_ref"] = "two"
+
+    def notices():
+        report = validate_drafts([stack, line])
+        assert report["ok"], report
+        return {w["code"] for row in report["items"] for w in row["warnings"]}
+
+    setting.write_text('{"defaults":{"labels":{"visible":false}}}', encoding="utf-8")
+    expected = {"normalized_labels_review", "line_labels_review"}
+    assert not notices() & expected
+    setting.write_text('{"defaults":{"labels":{"visible":true}}}', encoding="utf-8")
+    assert expected <= notices()
+    stack["wizard"]["presentation"] = {"labels": {"visible": False}}
+    assert notices() & expected == {"line_labels_review"}

@@ -100,8 +100,7 @@ or upgrade the SDK blindly. See the [installation and SDK boundaries](../../data
 
 ### Native calendar inputs
 
-Dataset selector bindings can explicitly set `date_input: "utc_calendar_date"`
-or `"iso_datetime"`. They accept strict YYYY-MM-DD, ISO datetime with an explicit
+For a verified `date` column, inclusive `GTE`, `LTE` and `BETWEEN` bindings default to `date_input: "utc_calendar_date"`. Keep a calendar picker's UTC day intact, including its last millisecond. For a real timestamp choose `"iso_datetime"` or an explicit `"project_calendar_date"` with the project's IANA `time_zone`. Check [both ends of the period](templates.md#calendar-and-comparison) before publishing. They accept strict YYYY-MM-DD, ISO datetime with an explicit
 timezone, and native `__interval_...`/`__relative_...` forms through
 `Editor.resolveInterval`/`Editor.resolveRelative`. UTC calendar mode converts the
 instant to its UTC date; ISO datetime mode retains its timezone. BETWEEN includes

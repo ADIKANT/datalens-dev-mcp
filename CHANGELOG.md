@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.15.0
+
+- Run pull request acceptance on Python 3.12 and keep the Chrome, Windows and distribution checks. Run all supported Python versions for releases or on request. Skip duplicate CI on merge, skip pip cache uploads and retain workflow artifacts for seven days.
+- Build Wizard funnels from ordered measures and maps from local point formulas. Compare several measures side by side and avoid adding unrelated series in a tooltip. Check label visibility, contrast and precision against the requested presentation.
+- Limit an external selector to the named charts in a tab. Size date ranges and top labels before placing the next row. Keep both inclusive dates when a picker sends UTC boundaries to a date column.
+- Keep comparison names, colors and category order stable in Editor charts. Fit short KPI trends, yearly comparisons and table headers. Identify fixed data in placement guidance.
+- Verify an already published revision against both branches before skipping a write. On HTTP 429, preserve the evidence for each issued request and defer the untouched remainder of the batch.
+
 ## 1.14.2
 
 - Check Wizard layers before resolving a Dataset. Report misplaced measure axes, incompatible map geometry and malformed field lists on the affected draft. Verify field placement in prepared requests for every supported Wizard visualization on Cloud and Enterprise.

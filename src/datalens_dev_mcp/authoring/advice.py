@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
+from datalens_dev_mcp.authoring.colors import indicator_contrast
 from datalens_dev_mcp.authoring.series import series_legend
 from datalens_dev_mcp.editor.analysis import has_copy_separator, source_advice
 
@@ -68,6 +69,44 @@ def _window_date_advice(draft, wizard, add):
                 "Проверьте исполнение чарта для обеих веток и тип параметра на этом этапе.")
 
 
+def _wizard_display(wizard, roles, add):
+    visual = wizard.get("visualization")
+    style = _mapping(wizard.get("presentation"))
+    if visual == "indicator":
+        color = _mapping(wizard.get("indicator_style")).get("color")
+        measures = _array(roles.get("measures", roles.get("y")))
+        path = "wizard/indicator_style/color"
+        if color is None and len(measures) == 1 and isinstance(measures[0], str):
+            color = _mapping(_mapping(style.get("color_plan")).get("measures")).get(measures[0])
+            path = "wizard/presentation/color_plan/measures"
+        if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color) and indicator_contrast(color) < 3:
+            add("indicator_contrast_low", path, "На светлом или темном фоне контраст крупного числа ниже 3:1. "
+                "Проверьте обе темы или оставьте цвет текста по умолчанию.")
+    normalized = visual in ("bar_100p", "column_100p", "area_100p")
+    lines = visual == "line" and len(_array(roles.get("y"))) + len(_array(roles.get("y2"))) > 1
+    if not (normalized or lines):
+        return
+    labels = _mapping(style.get("labels")).get("visible")
+    if labels is None:
+        from datalens_dev_mcp.wizard.authoring import resolve_wizard_presentation
+
+        try:
+            effective, _ = resolve_wizard_presentation(wizard)
+        except (OSError, TypeError, ValueError, AttributeError, KeyError):
+            return  # The typed validator owns invalid specifications and profiles.
+        labels = _mapping(effective.get("roles")).get("labels")
+    if not labels:
+        return
+    if normalized:
+        add("normalized_labels_review", "wizard/roles/labels",
+            "Подписи могут показывать суммы на процентной шкале. Сверьте одну долю и ее знаменатель. "
+            "Если значения мешают чтению, задайте presentation.labels.visible=false.")
+    if lines:
+        add("line_labels_review", "wizard/roles/labels",
+            "Проверьте подписи в местах пересечения линий. Если они перекрываются, "
+            "оставьте значения в подсказке и задайте presentation.labels.visible=false.")
+
+
 def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", registry: Any = None) -> list[dict]:
     from datalens_dev_mcp.editor.formatting import source_tabs
 
@@ -114,6 +153,12 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
         ):
             add("widget_hint_missing", "placement/hint", "Укажите методику расчета в подсказке виджета.")
         bindings = _mapping(draft.get("bindings"))
+        if (bindings.get("view") in ("grouped_bar", "stacked_100") and bindings.get("row_fields")
+                and not bindings.get("sort") and not bindings.get("category_order")
+                and _mapping(bindings.get("metric")).get("additive") is None):
+            add("category_order_review", "bindings/metric/additive",
+                "Группы упорядочены по названию. Для ранжирования по сумме проверьте, что значения "
+                "по сегментам можно складывать, и укажите metric.additive=true.")
         if draft.get("recipe_id") == "period_series" and _ambiguous_months(bindings):
             add("source_grain_unconfirmed", "bindings/date/source_grain",
                 "Все даты приходятся на первое число. Для месячных итогов задайте source_grain=month. "
@@ -128,7 +173,15 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
         if metric.get("aggregation") in ("ratio", "share") and not metric.get("denominator"):
             add("metric_denominator_missing", "bindings/metric", "Для расчетной доли укажите знаменатель.")
         comparison = _mapping(bindings.get("comparison"))
-        if comparison and _mapping(contract.get("comparison")).get("enabled") is not False:
+        if (draft.get("recipe_id") == "kpi_sparkline" and not bindings.get("calendar_window")
+                and not bindings.get("periods")
+                and _mapping(contract.get("comparison")).get("enabled") is not False
+                and not _mapping(contract.get("comparison")).get("label")
+                and not _mapping(bindings.get("prepared_data")).get("previous_period")):
+            add("comparison_context_missing", "bindings/comparison",
+                "Назовите базу сравнения в comparison.label или previous_period, например план за год. "
+                "Сверьте период и единицы с основным числом.")
+        elif comparison and _mapping(contract.get("comparison")).get("enabled") is not False:
             if not any(comparison.get(k) for k in ("label", "method", "period", "field_guid")):
                 add(
                     "comparison_context_missing",
@@ -147,6 +200,7 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
             add("visual_review_required", "visual_contract/labels", "Проверьте подписи в реальных размерах виджета.")
     wizard = _mapping(draft.get("wizard"))
     roles = _mapping(wizard.get("roles"))
+    _wizard_display(wizard, roles, add)
     if wizard and registry is not None and registry.enterprise_wizard_v3_draft:
         _window_date_advice(draft, wizard, add)
     if (wizard.get("visualization") == "flat_table" and roles.get("columns")
@@ -509,6 +563,7 @@ def _draft_widgets(spec: Mapping, registry, add) -> None:
         chart_presentation,
         control_options,
         selector_buttons,
+        selector_height,
         selector_layout,
     )
 
@@ -551,12 +606,25 @@ def _draft_widgets(spec: Mapping, registry, add) -> None:
                     if selector_policy is None:
                         selector_policy = chart_presentation(spec, {})["selector"]
                     buttons = selector_buttons(item, selector_policy)
-                    ordered, widths, limits, _ = selector_layout(members, position[2], **buttons)
+                    ordered, widths, limits, rows = selector_layout(members, position[2], policy=selector_policy, **buttons)
                 except (TypeError, ValueError, OverflowError, OSError):
                     # The typed compiler reports malformed widths, rows and member identifiers separately.
                     continue
                 if buttons["apply_button"] is True:
                     _apply_review(f"{path}/apply_button", buttons["reset_button"] is True, add)
+                height = selector_height(ordered, rows, selector_policy)
+                if (len(position) == 4 and type(position[3]) is int and position[3] < height
+                        and height > 2 * rows):
+                    add("selector_height_review", f"{path}/at/3",
+                        f"Для подписей сверху отведите группе {height} строк сетки. "
+                        "Проверьте длинное значение, кнопку сброса и начало следующего ряда.")
+                if len(members) >= 4 and any(
+                    m.get("title_placement", selector_policy["title_placement"]) == "left"
+                    and m.get("show_title", selector_policy["show_title"]) for m in ordered
+                ):
+                    add("selector_width_review", f"{path}/members",
+                        "Проверьте, что видны обе даты и длинные значения. Если подписи слева занимают "
+                        "слишком много места, задайте title_placement=top и добавьте строку по высоте.")
                 totals: dict[int, float] = {}
                 for member in ordered:
                     row = member.get("row", 1)

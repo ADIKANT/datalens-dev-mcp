@@ -201,9 +201,13 @@ settings and member order. Tab `aliases` is an array of field/parameter-name arr
 The logical composition form's `connections` contains `from`, `to`, optional
 `mutual` ignore edges; SDK builders expand widget/group IDs to wire endpoints.
 Here too, `from` is the receiver that ignores `to`. Empty
-connections retain the native broadcast behavior. Chart `params` must not mask
+connections retain the native broadcast behavior unless the item declares its own audience. Chart `params` must not mask
 selector defaults. External Editor selectors stay standalone: the provider does
 not support them inside native groups.
+
+For a standalone Editor control on the current tab, copy `placement.consumers` from the compiled draft and translate client references to the dashboard's `item_id` values. Set `consumers` on the corresponding `external_selector`. For example, `"consumers":["trend","by-area"]` targets a chart and every view of the named chart group. Use unique chart or chart group IDs on this tab. The generated ignore edges run from each excluded widget view to the control. Other selectors keep their own links. Omit `consumers` for native broadcast. A global selector needs separate scope checks on each tab.
+
+Verify the saved and published edges by native widget-tab ID. Change the selection, inspect an intended chart and an excluded neighbor, reopen the applied link and reset. A chart with fixed sample data cannot prove that a filter works.
 
 Omit `width_percent` for automatic sizing. The desktop layout assigns 99% to fields in a row without buttons. On the final row it also reserves the width of each native action and its gap. With Russian labels the conservative field budgets are:
 
@@ -212,7 +216,7 @@ Omit `width_percent` for automatic sizing. The desktop layout assigns 99% to fie
 | 36 columns | 99% | 90% | 89% | 81% |
 | 18 columns | 99% | 82% | 79% | 62% |
 
-Keep two grid units per occupied row. When automatic fields have less than a button's width each, the builder allows an additional row for the actions. A hint takes space inside its field. Give long labels and selected values more room. An explicit width stays in effect. If the group wraps, check the actual grid, language, zoom, gaps and button labels, then widen the group or split it by purpose. Check the last control and the buttons at the narrowest supported width with and without hints. Exercise selection, clear and reset where available.
+Allow two grid units per occupied row and one more for each row with visible titles above the inputs. Use `at: [x,y,width]` to calculate the group height. For manual heights check the lower edge in the actual widget. Give a date range room for both dates and the separator. When automatic fields have less than a button's width each, the builder allows an additional row for the actions. A hint takes space inside its field. Give long labels and selected values more room. An explicit width stays in effect. If the group wraps, check the actual grid, language, zoom, gaps and button labels, then widen the group or split it by purpose. Check the last control and the buttons at the narrowest supported width with and without hints. Exercise selection, clear and reset where available.
 
 For an affected selector/control, inspect the actual saved container and its layout representation. Check the sum of child widths/heights and all gaps against available geometry; checking each child separately is insufficient. Read exact field GUIDs and data types before choosing date/time operators.
 

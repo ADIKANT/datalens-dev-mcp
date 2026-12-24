@@ -47,6 +47,9 @@ function prepareTime(data, date, recipe) {
         const previous = rows.some(row => row && 'previous' in row);
         return {
           name,
+          ...(paired && date.actual_guid ? {
+            guid: date.actual_guid
+          } : {}),
           type: spec.type || (paired ? 'bar' : 'line'),
           role: paired ? 'actual' : spec.role,
           area: spec.area === true,
@@ -61,6 +64,9 @@ function prepareTime(data, date, recipe) {
       const first = series.values().next().value;
       data.series.push({
         name: date.target_label || (date.locale === 'en' ? 'Plan' : 'План'),
+        ...(date.target_guid ? {
+          guid: date.target_guid
+        } : {}),
         type: 'line',
         role: 'target',
         values: categories.map(label => number(first.get(label)?.target))

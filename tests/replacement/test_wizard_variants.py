@@ -117,3 +117,97 @@ def test_invalid_unbound_layers_are_local_to_the_item(site):
         assert item["errors"], item["client_ref"]
         assert item["errors"][0]["code"] == "wizard_compilation_invalid"
         assert "wizard/layers" in item["errors"][0]["message"]
+
+
+def _prepared(site, tmp_path, *objects):
+    for i, obj in enumerate(objects):
+        obj["client_ref"] = f"preview-{i}"
+    originals = deepcopy(objects)
+    batch = site.invoke("editor_validate", drafts=list(objects), destination={"workbook_id": "book"},
+                        output_dir=str(tmp_path))
+    assert batch["ok"] and not site.calls and batch["provider_writes"] == 0, batch
+    assert objects == originals
+    for item in batch["items"]:
+        request = json.loads(Path(item["prepared_request"]["artifact_path"]).read_bytes())
+        site.registry.validate("createWizardChart", request)
+        yield request["data"]
+
+
+def test_measure_stages_and_local_coordinates_need_no_raw_patch(site, tmp_path):
+    stages = {"measures": [VOLUME, VALUE]}
+    colors = {VALUE: "#117799", VOLUME: "#BB7722"}
+    point = {"guid": "spot", "title": "Spot", "type": "DIMENSION", "data_type": "geopoint",
+             "formula": "GEOPOINT(55.7, 37.6)"}
+    funnel, plain, split, geo = _prepared(
+        site, tmp_path, _example("funnel", stages, measure_colors=colors, point_label_precision=0,
+                                 presentation={"labels": {"precision": 1}}),
+        _example("funnel", stages, presentation={"labels": {"visible": False}}),
+        _example("funnel", {"dimensions": [CATEGORY], "measures": [VALUE]}),
+        _example("geolayer", {}, local_fields=[point],
+                 layers=[{"type": "geopoint", "geopoint": "spot", "size": VALUE}]),
+    )
+    view = funnel["visualization"]
+    assert view["chartSettings"]["legendMode"] == "show" and view["chartSettings"]["legendPosition"] == "top"
+    _slots(view, stages)
+    pseudo = [{"title": "Measure Names", "type": "PSEUDO", "data_type": "string"}]
+    assert view["dimensions"]["items"] == view["colors"]["items"] == pseudo
+    assert view["colors"]["settings"]["mountedColors"] == {"Orders": colors[VOLUME], "Revenue": colors[VALUE]}
+    assert view["labels"]["items"] == [{"title": "Measure Values", "type": "PSEUDO", "data_type": "float",
+                                        "formatting": {"showRankDelimiter": True, "precision": 0}}]
+    assert [m["formatting"]["precision"] for m in view["measures"]["items"]] == [1, 1]
+    assert plain["visualization"]["dimensions"]["items"] == pseudo
+    assert plain["visualization"]["labels"]["items"] == []
+    _slots(split["visualization"], {"dimensions": [CATEGORY]})
+    field, = [update["field"] for update in geo["sources"]["updates"]]
+    assert (field["cast"], field["data_type"], field["formula"]) == ("geopoint", "geopoint", point["formula"])
+    _slots(geo["visualization"]["layers"][0], {"points": ["spot"]})
+
+
+def test_comparisons_keep_separate_bars_and_safe_tooltip_defaults(site, tmp_path):
+    measures = [VALUE, VOLUME]
+    horizontal = {"x": measures, "y": [CATEGORY]}
+    vertical = {"y": measures, "x": [CATEGORY]}
+    bar, column, stacked, line, normalized = [item["visualization"] for item in _prepared(
+        site, tmp_path, _example("bar", horizontal), _example("column", vertical, bar_mode="grouped"),
+        _example("bar", horizontal, bar_mode="stacked", tooltip_sum="on"),
+        _example("line", {"x": [DAY], "y": measures}, presentation={"labels": {"visible": False}}),
+        _example("bar_100p", {"x": [VALUE], "y": [CATEGORY], "colors": [DAY]}),
+    )]
+    for view, axis in [(bar, "y"), (column, "x")]:
+        dimension, names = view[axis]["items"]
+        assert dimension["guid"] == CATEGORY
+        assert names == {"title": "Measure Names", "type": "PSEUDO", "data_type": "string"}
+        assert view["chartSettings"]["legendMode"] == "show"
+        assert view["chartSettings"]["tooltipSum"] == "off"
+    _slots(stacked, {"y": [CATEGORY]})
+    assert stacked["chartSettings"]["tooltipSum"] == "on"
+    assert line["chartSettings"]["tooltipSum"] == "off" and not line["labels"]["items"]
+    _slots(normalized, {"y": [CATEGORY], "colors": [DAY]})
+    assert not normalized["labels"]["items"] and "tooltipSum" not in normalized["chartSettings"]
+    assert normalized["chartSettings"]["legendPosition"] == "top"
+
+
+def test_invalid_native_choices_stay_local_to_the_rejected_chart(site, tmp_path):
+    bad = [
+        _example("funnel", {"measures": [VALUE, VOLUME]}, tooltip_sum="off"),
+        _example("funnel", {"measures": [VALUE, VOLUME]}, point_label_precision=-1),
+        _example("line", {"x": [DAY], "y": [VALUE, VOLUME]}, point_label_precision=0,
+                 presentation={"labels": {"visible": False}}),
+        _example("column", {"x": [DAY], "y": [VALUE]}, bar_mode="grouped"),
+        _example("bar", {"y": [CATEGORY], "x": [VALUE, VOLUME]}, bar_mode="grouped", stack_totals="on"),
+        _example("line", {"x": [DAY], "y": [VALUE]}, tooltip_sum="on", chartSettings={"tooltipSum": "off"}),
+        _example("geolayer", {}, local_fields=[{"guid": "spot", "title": "Spot", "type": "MEASURE",
+                                               "data_type": "geopoint", "formula": "GEOPOINT(1, 2)"}],
+                 layers=[{"type": "geopoint", "geopoint": "spot"}]),
+    ]
+    good = _example("area_100p", {"x": [DAY], "y": [VALUE], "colors": [CATEGORY]},
+                    chartSettings={"tooltipSum": "on"}, presentation={"labels": {"visible": True}})
+    result = site.invoke("editor_validate", drafts=[*bad, good], destination={"workbook_id": "book"},
+                         output_dir=str(tmp_path))
+    assert not result["ok"] and not site.calls
+    assert all(item.get("errors") for item in result["items"][:-1])
+    last = result["items"][-1]
+    assert last["status"] == "valid", last
+    visual = json.loads(Path(last["prepared_request"]["artifact_path"]).read_bytes())["data"]["visualization"]
+    assert visual["labels"]["items"][0]["guid"] == VALUE
+    assert visual["chartSettings"]["tooltipSum"] == "on"

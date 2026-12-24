@@ -19,6 +19,8 @@ For a new metric or upstream-dependent field, first follow [current source readi
 
 New typed Wizard drafts resolve the same profile as recipes. Pass `wizard.project_root` for local overrides and `wizard.presentation` only for explicit exceptions; `wizard.family` retains a chosen family. Readback `dataset_fields` on the draft enables complete local SDK payload validation before create. Labels are actual measure roles, grids default off (including y2), and titles belong in Dashboard widgets. Supported grid overrides need no justification. Default palette collisions resolve deterministically; larger series sets receive an advisory. Use `measure_colors` keyed by GUID for meaningful series roles; preserve those identities across filters/periods. Default single-series bars use one color and category labels. Chart descriptions are not widget hints.
 
+For comparisons, check [series, labels and tooltips](references/dataset-wizard-contracts.md#series-and-legends). A returned value cannot confirm a visible funnel stage or a bar beside its target. Check the published view, including the unit, the legend and a hover.
+
 For a Wizard `flat_table`, [check whether totals repeat the only row](references/dataset-wizard-contracts.md#flat-table-totals). Use the actual column and sort roles, preserve explicit settings and verify the published result.
 
 In Cloud and Enterprise v3, [keep a filter-only rank out of labels and formats](references/dataset-wizard-contracts.md#hidden-rank-filters). Format a measure only where it appears. Check each `dl_editor_validate` item by `client_ref`, including valid charts in a mixed batch.

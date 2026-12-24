@@ -32,7 +32,6 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
 
       - name: Install build dependencies
         run: |
@@ -68,6 +67,7 @@ jobs:
         with:
           name: datalens-dev-mcp-${{ github.sha }}
           path: dist/*
+          retention-days: 7
           if-no-files-found: error
 
       - name: Attest release artifacts

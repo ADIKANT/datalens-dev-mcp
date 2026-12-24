@@ -63,7 +63,8 @@ def _local_fields(dataset, specification):
             raise ValueError(f"wizard/{path}: duplicate or reserved title or GUID")
         if dataset is not None and set(formula_references(item["formula"])) - titles:
             raise ValueError(f"wizard/{path}/formula: unknown or forward field reference")
-        if item["data_type"] not in {"integer", "float", "string", "date", "genericdatetime", "boolean", "markup"}:
+        point = item["type"] == "DIMENSION" and item["data_type"] == "geopoint"
+        if not point and item["data_type"] not in {"integer", "float", "string", "date", "genericdatetime", "boolean", "markup"}:
             raise ValueError(f"wizard/{path}/data_type: unsupported formula result")
         factory = {"MEASURE": WizardLocalField.measure, "DIMENSION": WizardLocalField.dimension}.get(item["type"])
         if not factory:
@@ -286,12 +287,17 @@ def _configure_wizard(client, dataset, specification, profile, *, name, location
     if colors is not None:
         if not isinstance(colors, Mapping) or not colors:
             raise ValueError("wizard/measure_colors must map measure GUIDs to stable colors")
-        axis = measure_axis(visualization)
+        axis = "measures" if visualization == "funnel" and "measures" in roles else measure_axis(visualization)
         measures = set(roles.get(axis, []) + roles.get("y2", []))
         if set(colors) != measures:
-            axes = "x" if axis == "x" else "y/y2"
+            axes = "y/y2" if axis == "y" else axis
             raise ValueError(f"wizard/measure_colors must assign every {axes} measure GUID exactly once")
-        if len(colors) > 1:
+        if visualization == "funnel" and len(colors) > 1 and not (roles.get("dimensions") or roles.get("x")):
+            # The native v3 section uses the displayed stage names. There is
+            # no SDK color_by_measure_name setter for this visualization.
+            for color in colors.values():
+                hex_color(color)
+        elif len(colors) > 1:
             _setter(builder, "color_by_measure_name")(colors_map={lookup(k): v for k, v in colors.items()})
         elif visualization not in SERIES_CHARTS:
             raise ValueError("wizard/measure_colors: unsupported single-measure chart")
@@ -359,11 +365,11 @@ def resolve_wizard_presentation(
     values = profile["values"]
     wizard_colors(result, values.get("color_plan", {}))
     title = values["visible_title"]
+    roles = result.get("roles") or {}
     result.setdefault("title", title.get("text", ""))
     result.setdefault("title_mode", "show" if title.get("visible") and title.get("owner") == "chart" else "hide")
     if visualization not in {"flat_table", "pivot_table", "indicator", "treemap"}:
         mode = values.get("legend", {}).get("mode", "dynamic_series")
-        roles = result.get("roles") or {}
         automatic = series_legend(visualization, roles, gradient="gradient" in result)
         # Other chart types retain their existing SDK projection. A single y
         # field there does not establish that a visible key would be redundant.
@@ -374,11 +380,6 @@ def resolve_wizard_presentation(
         if values.get("legend") or automatic:
             hide = mode == "hidden" or (mode == "dynamic_series" and automatic == "hide")
             result.setdefault("legend", "hide" if hide else "show")
-        native_settings = result.get("chartSettings", {})
-        if (result.get("legend") == "show" and visualization in {"line", "bar", "column", "area"}
-                and "legendPosition" not in result and isinstance(native_settings, Mapping)
-                and "legendPosition" not in native_settings):
-            result.setdefault("legend_position", "top")
     if visualization in {"flat_table", "pivot_table"} and values.get("table"):
         table = values["table"]
         settings = {key: table[key] for key in ("pagination", "page_size", "size", "freeze_columns") if key in table}
@@ -404,6 +405,24 @@ def resolve_wizard_presentation(
         result["table"] = {**settings, **result.get("table", {})}
         if isinstance(table.get("widths"), Mapping):
             raise ValueError("wizard/presentation/table/widths: explicit column widths require a supported Editor table family")
+    if visualization == "funnel" and isinstance(roles, dict):
+        stages = roles.get("measures", roles.get("y", []))
+        if (isinstance(stages, list) and len(stages) > 1 and not roles.get("dimensions") and not roles.get("x")
+                and all(isinstance(g, str) for g in stages) and _format_roles_only(visualization, registry)):
+            if len(stages) != len(set(stages)):
+                raise ValueError("wizard/roles/measures: distinct stage measures required")
+            result.setdefault("legend", "show")
+            if values["labels"].get("visible"):
+                roles.setdefault("labels", list(stages))
+            else:
+                roles.pop("labels", None)
+            if not roles.get("colors") and not any(k in result for k in ("palette", "measure_colors", "gradient")):
+                result["measure_colors"] = series_colors(stages, values.get("color_plan") or {})
+    native_settings = result.get("chartSettings", {})
+    if ((visualization in SERIES_CHARTS or visualization == "funnel") and result.get("legend") == "show"
+            and "legendPosition" not in result and isinstance(native_settings, Mapping)
+            and "legendPosition" not in native_settings):
+        result.setdefault("legend_position", "top")
     if visualization in SERIES_CHARTS:
         roles = result.get("roles")
         if isinstance(roles, dict):
@@ -417,7 +436,11 @@ def resolve_wizard_presentation(
                 if len(result["measure_colors"]) > 8:
                     profile.setdefault("advisories", []).append(
                         "More than eight measures. Label the main series or split the chart.")
-            if values["labels"].get("visible") and "labels" not in roles:
+            # A normalized stack can display the original amounts against a
+            # percentage scale. Preserve explicit bindings and profile choices.
+            normalized_split = visualization.endswith("_100p") and roles.get("colors")
+            show = not normalized_split or "visible" in profile["overrides"].get("labels", {})
+            if show and values["labels"].get("visible") and "labels" not in roles:
                 roles["labels"] = deepcopy(measures)
             if not values["labels"].get("visible"):
                 roles.pop("labels", None)

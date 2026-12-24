@@ -32,6 +32,22 @@ module.exports = function categoryChart(data, config, layout) {
   let running = 0;
   let lo = 0,
     hi = 0;
+  // Отбор меняет состав групп. Ранжируем весь видимый набор до построения подписей.
+  if (layout.category_order && layout.category_order !== 'source') {
+    const totals = new Map();
+    if (layout.category_order === 'value_desc') {
+      for (const row of rows) {
+        if (row.value != null) totals.set(row.label, (totals.get(row.label) || 0) + row.value);
+      }
+    }
+    const compare = (a, b) => String(a).localeCompare(String(b));
+    rows.sort((a, b) => {
+      const left = totals.get(a.label) ?? -Infinity;
+      const right = totals.get(b.label) ?? -Infinity;
+      return (left === right ? 0 : right - left) || compare(a.label, b.label) || compare(a
+        .series, b.series);
+    });
+  }
   if (view === 'pareto') rows.sort((a, b) => b.value - a.value);
   if (['pareto', 'funnel', 'waterfall'].includes(view) && rows.some(row => row.value == null)) {
     model.status = dataMessages(en).incomplete;
@@ -114,7 +130,11 @@ module.exports = function categoryChart(data, config, layout) {
       ids: items.map(item => item.id)
     };
   });
-  model.legend = Array.from(names, label => ({
+  const keys = Array.from(names);
+  if (layout.category_order && layout.category_order !== 'source') {
+    keys.sort((a, b) => String(a).localeCompare(String(b)));
+  }
+  model.legend = keys.map(label => ({
     label,
     color: color(label)
   }));

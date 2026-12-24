@@ -281,9 +281,16 @@ def _validate_selector_consumers(resolved: list[dict[str, Any] | None], items: l
                 and control.get("template") == "time-step-selector"):
             step_defaults = _static_defaults(draft)
         names = [param_name]
+        range_names = set()
         if draft.get("recipe_id") == "selector_group":
-            names = [field[k] for field in (draft.get("bindings") or {}).get("controls", [])
-                     if isinstance(field, Mapping) for k in ("name", "param_to") if k in field]
+            fields = control.get("controls") if isinstance(control, Mapping) else None
+            if not isinstance(fields, list):
+                continue
+            names = [field[k] for field in fields if isinstance(field, Mapping)
+                     for k in ("name", "param_to") if k in field]
+            range_names = {field[k] for field in fields if isinstance(field, Mapping)
+                           and field.get("type") == "range-datepicker"
+                           for k in ("name", "param_to") if isinstance(field.get(k), str)}
         if not names or not all(isinstance(k, str) and k for k in names) or not isinstance(consumers, list):
             continue
         for consumer_index, consumer in enumerate(consumers):
@@ -309,6 +316,23 @@ def _validate_selector_consumers(resolved: list[dict[str, Any] | None], items: l
                 if consumer_parameter == param_name:
                     continue
             missing = [k for k in names if not isinstance(params, Mapping) or k not in params]
+            if range_names and not missing and isinstance(bindings, Mapping):
+                selectors = bindings.get("selectors")
+                if isinstance(selectors, list) and any(
+                    isinstance(row, Mapping) and row.get("date_input") == "project_calendar_date"
+                    and isinstance(row.get("param_name"), str) and row["param_name"] in range_names
+                    for row in selectors
+                ):
+                    items[index]["warnings"].append(_error(
+                        "selector_calendar_boundary_review", path,
+                        "Календарь передает конец дня в UTC. Часовой пояс проекта может добавить следующий день. "
+                        "Для календарных дат используйте date_input=utc_calendar_date. Для моментов времени "
+                        "сверьте обе границы в часовом поясе проекта."))
+                defaults = _static_defaults(draft)
+                if defaults is not None and any(defaults.get(k, []) != params[k] for k in range_names):
+                    items[index]["warnings"].append(_error(
+                        "selector_range_default_mismatch", path,
+                        "Начальные границы календаря и графика различаются. Проверьте первый показ и сброс диапазона."))
             if consumer_parameter != param_name or missing:
                 items[index]["errors"].append(
                     _error(

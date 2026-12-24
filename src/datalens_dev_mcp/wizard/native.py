@@ -16,9 +16,9 @@ WIZARD_VISUALIZATIONS = frozenset({
 })
 NATIVE_SETTINGS = frozenset({
     "metricComparison", "metric_comparison", "direction", "line_settings", "shapes",
-    "bar_overlap", "stack_totals", "labels", "legend_position", "legendPosition",
+    "bar_overlap", "bar_mode", "tooltip_sum", "stack_totals", "labels", "legend_position", "legendPosition",
     "chartSettings", "gradient", "layers", "filters", "axis_visibility", "axis_settings", "formats",
-    "palette", "row_count", "description", "area_fill",
+    "palette", "row_count", "description", "area_fill", "point_label_precision",
     "indicator_style", "dimension_colors", "point_size_range", "column_styles", "series_titles", "measure_dashes",
 })
 WIRE_TYPES = {
@@ -230,15 +230,62 @@ def _label_selection(settings: Mapping) -> None:
         raise ValueError("wizard/labels/settings/labelsSelectionRules: requires labelsDisplayMode=selective")
 
 
-def _point_labels(visual: JSON, options: JSON) -> None:
+def _measure_names() -> JSON:
+    return {"title": "Measure Names", "type": "PSEUDO", "data_type": "string"}
+
+
+def _comparison_slots(spec: Mapping, visual: JSON, options: JSON, schema: JSON, registry: OperationRegistry) -> None:
+    """DataLens stacks measures in one slot. Use a separate slot per compared measure."""
+    kind = visual["type"]
+    roles = spec.get("roles", {})
+    horizontal = kind in {"bar", "bar100p"}
+    axis, category = ("x", "y") if horizontal else ("y", "x")
+    measures = roles.get(axis, []) + roles.get("y2", [])
+    if kind == "funnel":
+        stages = visual.get("measures", {}).get("items", [])
+        if len(stages) > 1 and not visual.get("dimensions", {}).get("items"):
+            options["dimensions.items"] = [_measure_names()]
+    elif len(set(measures)) > 1 and "off" in _path(schema, "chartSettings.tooltipSum", registry).get("enum", ()):
+        options.setdefault("chartSettings.tooltipSum", "off")
+
+    comparable = (kind in {"bar", "column"} and len(set(measures)) > 1
+                  and len(roles.get(category, [])) == 1 and not roles.get("y2")
+                  and not any(roles.get(key) for key in ("colors", "shapes", "segments")))
+    mode = spec.get("bar_mode")
+    if "bar_mode" in spec and (mode not in ("grouped", "stacked") or not comparable):
+        raise ValueError("wizard/bar_mode: grouped or stacked requires bar or column with one category, "
+                         "multiple measures and no separate split")
+    if not comparable or mode == "stacked":
+        return
+    overlap = options.get("chartSettings.barSettings.overlap")
+    if options.get("labels.settings.totals") == "on" or (isinstance(overlap, Mapping) and overlap.get("enabled")):
+        if mode == "grouped":
+            raise ValueError("wizard/bar_mode: grouped conflicts with stack totals or overlapping bars")
+        return
+    if category in visual:
+        options[category + ".items"] = [*visual[category]["items"], _measure_names()]
+
+
+_POINT_LABEL_TYPES = frozenset({"line", "area", "area100p", "bar", "bar100p", "column", "column100p", "funnel"})
+
+
+def _point_labels(spec: Mapping, visual: JSON, options: JSON) -> None:
     """An array of ordinary label fields binds the first field to every series."""
     kind = visual["type"]
-    if kind not in {"line", "area", "area100p", "bar", "bar100p", "column", "column100p"}:
+    axis = "measures" if kind == "funnel" else ("x" if kind in {"bar", "bar100p"} else "y")
+    if "point_label_precision" in spec:
+        digits = spec["point_label_precision"]
+        roles = spec.get("roles") or {}
+        guids = roles.get(axis, roles.get("y", []) if kind == "funnel" else []) + roles.get("y2", [])
+        if (kind not in _POINT_LABEL_TYPES or type(digits) is not int or digits < 0
+                or len(guids) < 2 or roles.get("labels") != guids):
+            raise ValueError("wizard/point_label_precision: use a nonnegative integer with visible "
+                             "labels bound to all measures in order")
+    if kind not in _POINT_LABEL_TYPES:
         return
     labels = visual.get("labels", {}).get("items", [])
     if len(labels) < 2:
         return
-    axis = "x" if kind in {"bar", "bar100p"} else "y"
     measures = visual.get(axis, {}).get("items", []) + visual.get("y2", {}).get("items", [])
     # A custom label binding may refer to different fields. Leave it untouched.
     if [item.get("guid") for item in labels] != [item.get("guid") for item in measures]:
@@ -247,6 +294,8 @@ def _point_labels(visual: JSON, options: JSON) -> None:
     common = labels[0].get("formatting")
     if common and all(field.get("formatting") == common for field in labels):
         point["formatting"] = deepcopy(common)
+    if "point_label_precision" in spec:
+        point.setdefault("formatting", {})["precision"] = spec["point_label_precision"]
     options["labels.items"] = [point]
 
 
@@ -263,7 +312,7 @@ def _options(spec: Mapping) -> dict:
         "metricComparison": "metricComparison", "metric_comparison": "metricComparison",
         "line_settings": "shapes.settings", "stack_totals": "labels.settings.totals",
         "bar_overlap": "chartSettings.barSettings.overlap", "legendPosition": "chartSettings.legendPosition",
-        "legend_position": "chartSettings.legendPosition",
+        "legend_position": "chartSettings.legendPosition", "tooltip_sum": "chartSettings.tooltipSum",
     }.items():
         if field in spec:
             add(path, spec[field])
@@ -280,7 +329,9 @@ def _options(spec: Mapping) -> dict:
         for key, setting in settings.items():
             add("labels.settings." + key, setting)
     if "chartSettings" in spec:
-        chart = closed(spec["chartSettings"], {"legendPosition", "barSettings"}, "chartSettings")
+        chart = closed(spec["chartSettings"], {"legendPosition", "barSettings", "tooltipSum"}, "chartSettings")
+        if "tooltipSum" in chart:
+            add("chartSettings.tooltipSum", chart["tooltipSum"])
         if "legendPosition" in chart:
             add("chartSettings.legendPosition", chart["legendPosition"])
         if "barSettings" in chart:
@@ -385,7 +436,7 @@ def _style_options(spec, visual, fields, options):
             if len(named) != len(palette):
                 raise ValueError("wizard/measure_colors: ambiguous series titles")
             options["colors"] = {
-                "items": [{"title": "Measure Names", "type": "PSEUDO", "data_type": "string"}],
+                "items": [_measure_names()],
                 "settings": {"colorMode": "palette", "mountedColors": named},
             }
     styles = spec.get("column_styles", {})
@@ -465,14 +516,15 @@ def apply_native(specification: Mapping, registry: OperationRegistry, visual: JS
     """Validate a closed patch against the selected visualization, even before fields are loaded."""
     kind = visual["type"]
     options = _options(specification)
+    schema = _branch(registry, kind, layer=layer)
     if not layer:
         _style_options(specification, visual, fields, options)
         options.update(_axis_options(specification, visual, fields))
-        _point_labels(visual, options)
+        _comparison_slots(specification, visual, options, schema, registry)
+        _point_labels(specification, visual, options)
     # Apply after a full colors section, so a palette cannot replace the fill.
     if "area_fill" in specification:
         options["colors.settings.fill"] = deepcopy(specification["area_fill"])
-    schema = _branch(registry, kind, layer=layer)
     settings = _path(schema, "shapes.settings", registry)
     if kind in {"line", "area", "area100p"} and "interpolation" in settings.get("properties", {}):
         options.setdefault("shapes.settings", {})
@@ -480,7 +532,7 @@ def apply_native(specification: Mapping, registry: OperationRegistry, visual: JS
             options["shapes.settings"].setdefault("interpolation", "linear")
     mounted = _measure_dashes(specification, fields, settings)
     if mounted:
-        options["shapes.items"] = [{"title": "Measure Names", "type": "PSEUDO", "data_type": "string"}]
+        options["shapes.items"] = [_measure_names()]
         options.setdefault("shapes.settings", {})
     for path, value in options.items():
         if path == "metricComparison":
@@ -627,7 +679,7 @@ def validate_native_change(before: JSON, after: JSON, registry: OperationRegistr
                         )
         # Validate explicit values (including null) only when newly assigned.
         # An untouched extension can survive edits to a neighboring setting.
-        for path in ("colors.settings.fill", "labels.settings.labelsPosition", "x.settings.labelsView",
+        for path in ("colors.settings.fill", "chartSettings.tooltipSum", "labels.settings.labelsPosition", "x.settings.labelsView",
                      "y.settings.labelsView", "y2.settings.labelsView"):
             parent, key = path.rsplit(".", 1)
             settings, previous = at(proposed, parent), at(prev, parent)
@@ -692,6 +744,7 @@ def wizard_features(kind: str, registry: OperationRegistry) -> JSON:
                   "labels.settings.labelsPosition", "labels.settings.overlap",
                   "labels.settings.labelsDisplayMode", "labels.settings.labelsSelectionRules",
                   "chartSettings.barSettings.overlap", "chartSettings.legendPosition", "chartSettings.legend",
+                  "chartSettings.tooltipSum",
                   "x.settings.axisLabelFormatting", "y.settings.axisLabelFormatting", "y2.settings.axisLabelFormatting"):
         value = _path(schema, field, registry)
         if value:
@@ -703,4 +756,8 @@ def wizard_features(kind: str, registry: OperationRegistry) -> JSON:
               "sections": sorted(schema.get("properties", {}))}
     if "shapes.settings.mountedShapes" in settings:
         result["measure_dashes"] = sorted(_LINE_STYLES)
+    if wire_type in {"bar", "column"}:
+        result["bar_mode"] = ["grouped", "stacked"]
+    if wire_type in _POINT_LABEL_TYPES and "labels" in result["sections"]:
+        result["point_label_precision"] = "nonnegative integer for shared Measure Values labels"
     return result

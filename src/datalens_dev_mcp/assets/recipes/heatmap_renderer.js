@@ -1,9 +1,9 @@
 // Тепловая карта сохраняет зерно входных данных. Пустая ячейка не участвует в шкале.
-module.exports = function renderHeatmap(data, presentation) {
+module.exports = function renderHeatmap(data, presentation, metricLabel) {
   return {
     render: Editor.wrapFn({
-      args: [data, presentation],
-      fn: function(options, data, presentation) {
+      args: [data, presentation, metricLabel || ''],
+      fn: function(options, data, presentation, metricLabel) {
         // @include displayNumber
         // @include isoWeek
         // Названия категорий могут содержать символы разметки.
@@ -66,7 +66,8 @@ module.exports = function renderHeatmap(data, presentation) {
         const max = !signed && peak <= ceiling ? ceiling : peak;
         const unit = ['from_field', 'count', '%'].includes(presentation.labels.unit) ?
           '' : presentation.labels.unit;
-        const measure = presentation.visible_title?.text || (en ? 'Value' : 'Значение');
+        const measure = metricLabel || presentation.visible_title?.text || (en ? 'Value' :
+          'Значение');
         // Для отрицательных значений интенсивность отражает модуль, а знак остается в ячейке.
         const note = signed ?
           (en ? 'Color intensity shows magnitude' :
@@ -115,7 +116,8 @@ module.exports = function renderHeatmap(data, presentation) {
           const cells = indices.map((source, column) => {
             const value = number(values[row][source]);
             const color = value === null ? 'transparent' : fill(value);
-            const prefix = presentation.visible_title?.text ? measure + ' ' : '';
+            const prefix = metricLabel || presentation.visible_title?.text ? measure +
+              ' ' : '';
             const title = esc(label + ', ' + labels[column] + '\n' + prefix + text(
                 value) +
               (value != null && unit ? ' ' + unit : ''));

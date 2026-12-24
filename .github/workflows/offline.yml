@@ -17,10 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version:
-          - "3.11"
-          - "3.12"
-          - "3.13"
+        python-version: ${{ fromJSON(inputs.full-matrix && '["3.11","3.12","3.13"]' || '["3.12"]') }}
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -31,7 +28,6 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-          cache: pip
 
       - name: Set up JavaScript runtime
         uses: actions/setup-node@v4
@@ -47,9 +43,4 @@ jobs:
         run: python scripts/release_version.py --check-git --allow-tagged-head
 
       - name: Verify all public tool contracts
-        if: inputs.full-matrix || matrix.python-version == '3.12'
         run: python -m pytest tests/replacement -q --verify-domain-coverage --durations=10
-
-      - name: Check cross-version behavior for the installed plugin
-        if: "!inputs.full-matrix && matrix.python-version != '3.12'"
-        run: python -m pytest -q @tests/python-compatibility.txt --durations=10

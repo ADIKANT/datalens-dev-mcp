@@ -86,7 +86,8 @@ module.exports = function sankey(data, config, layout) {
           let y = (h - used) / 2;
           for (const n of nodes) {
             const length = scale * n.value;
-            const title = esc(n.name) + (visible ? '  ' + esc(n.mark) : '');
+            const title = esc(n.name) + (visible ?
+              ' <span style="white-space:nowrap">' + esc(n.mark) + '</span>' : '');
             const box =
               `position:absolute;left:${x-66}px;top:${y}px;width:148px;max-height:38px;` +
               'text-align:center;overflow:auto;font-weight:600;line-height:16px';

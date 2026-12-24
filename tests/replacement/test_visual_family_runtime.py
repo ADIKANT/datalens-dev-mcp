@@ -91,6 +91,7 @@ def test_kpi_runtime_applies_hint_spacing_auto_theme_and_semantic_tooltip(tmp_pa
     assert 'title="' not in rendered["html"]
     assert "Текущий" in rendered["tooltip"]
     assert "Предыдущий" in rendered["tooltip"]
+    assert "2026-09-01" in rendered["tooltip"]
     assert "2026-09-02" in rendered["tooltip"]
     assert "orders" in rendered["tooltip"]
 

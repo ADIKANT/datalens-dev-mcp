@@ -81,6 +81,8 @@ module.exports = function editorTable(data, config) {
     facts.some((row, i) => i > 0 && row[first.key] != null && row[first.key] === facts[i - 1][
       first.key
     ]);
+  // Для трех колонок с коротким статусом оставляем место под число и отступы таблицы.
+  const compactStatus = columns.length === 3 && columns.some(column => column.kind === 'status');
   const head = columns.map((column, i) => ({
     id: column.key,
     name: column.label,
@@ -88,7 +90,7 @@ module.exports = function editorTable(data, config) {
     pinned: i === 0,
     group: column.group ?? (i === 0 && grouped && !column.link),
     ...scale(column),
-    width: column.width || (dimension(column) ? 160 : 120),
+    width: column.width || (dimension(column) && !compactStatus ? 160 : 120),
     css: {
       'text-align': dimension(column) ? 'left' : 'right',
       'white-space': 'normal',

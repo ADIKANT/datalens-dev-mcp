@@ -198,7 +198,7 @@
       "object_type": "advanced-chart_node",
       "renderer": "weekly_totals_renderer.js",
       "required_bindings": ["group", "date", "metric"],
-      "visual_contract": {"visible_title": {"owner": "widget"}, "legend": {"mode": "hidden"}, "table": {"total_position": "bottom_and_right", "first_column_label": "", "widths": {"first": 132, "period": 82, "total": 96}, "header": "pinned", "internal_scroll": true}, "geometry": {"width": 12, "height": 10, "preserve_manual": true}},
+      "visual_contract": {"visible_title": {"owner": "widget"}, "legend": {"mode": "hidden"}, "table": {"total_position": "bottom_and_right", "first_column_label": "", "widths": {"first": 138, "period": 128, "total": 114}, "header": "pinned", "internal_scroll": true}, "geometry": {"width": 12, "height": 10, "preserve_manual": true}},
       "example": {"data_class": "synthetic", "states": ["iso_weeks", "empty", "bottom_total", "right_total"]}
     },
     "native_detail_table": {
