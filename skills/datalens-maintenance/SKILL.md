@@ -15,6 +15,8 @@ Work from the exact project/subproject. Inventory the requested scope completely
 
 Follow [authorized scope and delivery](../datalens-dashboard/references/authorized-scope.md) for effects and multi-object completion. Route licenses, permissions, delegation, metadata audit, embedding and subscriptions to `datalens-access-admin`. Route ordinary reads and cloud RLS subject resolution to `datalens-inspect`, dashboard composition to `datalens-dashboard`, native fields/charts to `datalens-dataset-wizard`, and HTML inside JavaScript charts to `datalens-editor`.
 
+For a [rate-limited batch](../datalens-dashboard/references/authorized-scope.md) separate the request that received HTTP 429 from deferred items. Check for an acknowledged write before attempting any continuation.
+
 For unknown effects follow [repeat-effect recovery](../datalens-dashboard/references/authorized-scope.md#unknown-outcomes-and-repeat-effects): only proven non-application or separate informed repeat authorization permits another attempt. Failed reconciliation, absent inventory and a new operation_id do not make a retry safe.
 
 For installation switching, version and service account diagnostics use [one active installation](references/boundaries.md#one-active-installation). Follow the observed contract and scope. Do not request keys, tokens or signed links in chat.

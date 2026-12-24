@@ -21,22 +21,13 @@ from datalens_dev_mcp.api.errors import (
 )
 from datalens_dev_mcp.authoring.advice import advice, unique
 from datalens_dev_mcp.authoring.artifacts import resolve_artifact
-from datalens_dev_mcp.editor.formatting import format_editor_payload
+from datalens_dev_mcp.editor.formatting import EDITOR_TYPES, format_editor_payload
 from datalens_dev_mcp.editor.validation import TAB_FIELDS as _EDITOR_ARTIFACT_TABS
 from datalens_dev_mcp.objects.relations import object_identity
 from datalens_dev_mcp.operation_store import OperationStore, normalize_operation
 
-_EDITOR_ARTIFACT_TYPES = frozenset(
-    {
-        "editor_chart",
-        "advanced-chart_node",
-        "advanced_chart",
-        "table_node",
-        "d3_node",
-        "markdown_node",
-        "control_node",
-    }
-)
+_PROMOTABLE_VIEWS = EDITOR_TYPES | {"wizard_chart", "dashboard", "dash"}
+
 
 class MutationBackend(Protocol):
     def create(self, draft: dict[str, Any], destination: dict[str, Any]) -> dict[str, Any]: ...
@@ -371,6 +362,8 @@ class ObjectMutationService:
             failures = preflight(drafts, destination, skip_indices=skipped)
             for index, error in failures:
                 self._failure(items[index], error)
+                if _defer_rate_limited(items, index, error):
+                    return self._save(record)
             if failures:
                 return self._save(record)
         last_saved = None
@@ -422,10 +415,10 @@ class ObjectMutationService:
             except ReceiptPersistenceError:
                 # Preserve the ACK/identity receipt; another save could mask it.
                 raise
-            except UncertainWriteError as exc:
-                self._failure(item, exc)
             except (DataLensApiError, ValueError, TypeError) as exc:
                 self._failure(item, exc)
+                if _defer_rate_limited(items, index, exc):
+                    return self._save(record)
             last_saved = self._save(record)
         result = last_saved or self._save(record)
         if any(item.get("status") == "uncertain" and item.get("create_recovery") for item in items):
@@ -472,6 +465,8 @@ class ObjectMutationService:
                         raise InputContractError(f"{issue['path']}: {issue['message']}")
                     except (DataLensApiError, ValueError, TypeError) as exc:
                         self._failure(items[index], exc)
+                        if _defer_rate_limited(items, index, exc):
+                            return self._save(record)
                         invalid = True
         if invalid:
             return self._save(record)
@@ -594,10 +589,10 @@ class ObjectMutationService:
             except ReceiptPersistenceError:
                 # Preserve the ACK/identity receipt; another save could mask it.
                 raise
-            except UncertainWriteError as exc:
-                self._failure(item, exc)
             except (DataLensApiError, ValueError, TypeError) as exc:
                 self._failure(item, exc)
+                if _defer_rate_limited(items, index, exc):
+                    return self._save(record)
             last_saved = self._save(record)
         return last_saved or self._save(record)
 
@@ -654,8 +649,22 @@ class ObjectMutationService:
                     expected_revision=observed or None,
                     desired={} if object_type == "html_page" else _recordable(_publish_content(saved["object"])),
                 )
-                if object_type in {"dashboard", "wizard_chart", "editor_chart", "html_page", "report"}:
+                if object_type in _PROMOTABLE_VIEWS or object_type in {"html_page", "report"}:
                     item["required_published_revision"] = observed
+                if object_type in _PROMOTABLE_VIEWS:
+                    entry = saved["object"].get("entry", saved["object"])
+                    if isinstance(entry, dict) and entry.get("publishedId") == observed:
+                        published = self.reader.object_get(object_type, object_id, branch="published")
+                        item.update(dispatch_state="not_dispatched", effect_outcome="not_applied", write_returned=False)
+                        if _same_publication(object_type, object_id, observed, saved, published):
+                            item.update(status="completed", code="no_change", observed_revision=observed,
+                                        evidence="fresh_published_read_no_write",
+                                        readback=_recordable(published, object_type))
+                        else:
+                            item.update(status="blocked", code="published_readback_mismatch",
+                                        next_action="Read both full branches again and verify their identity and content.")
+                        last_saved = self._save(record)
+                        continue
                 self._begin(record, item)
                 response = self.backend.publish(object_type, object_id, saved)
                 self._returned(record, item, response)
@@ -663,10 +672,10 @@ class ObjectMutationService:
             except ReceiptPersistenceError:
                 # Preserve the ACK/identity receipt; another save could mask it.
                 raise
-            except UncertainWriteError as exc:
-                self._failure(item, exc)
             except (DataLensApiError, ValueError, TypeError) as exc:
                 self._failure(item, exc)
+                if _defer_rate_limited(items, index, exc):
+                    return self._save(record)
             last_saved = self._save(record)
         return last_saved or self._save(record)
 
@@ -1236,6 +1245,11 @@ class ObjectMutationService:
             ]
         if len(record["results"]) != len(values):
             raise ValueError("operation item count changed")
+        for item in record["results"]:
+            if item.get("status") == "pending" and item.get("code"):
+                # A fresh attempt must not inherit a previous HTTP response.
+                for key in (*ERROR_DIAGNOSTIC_FIELDS, "error", "code", "next_action", "dispatch_state", "effect_outcome"):
+                    item.pop(key, None)
         return record["results"]
 
     def _save(self, record: dict[str, Any]) -> dict[str, Any]:
@@ -1379,7 +1393,7 @@ def _resolve_update_change(change: dict[str, Any], *, scope: str | None = None) 
     if not isinstance(object_type, str) or not object_type or not isinstance(object_id, str) or not object_id:
         raise InputContractError("artifact update requires nonempty object_type and object_id")
     draft = resolve_artifact({key: change[key] for key in ("artifact_path", "artifact_sha256") if key in change})
-    if object_type not in _EDITOR_ARTIFACT_TYPES or draft.get("object_type") not in _EDITOR_ARTIFACT_TYPES:
+    if object_type not in EDITOR_TYPES or draft.get("object_type") not in EDITOR_TYPES:
         raise InputContractError("changes/artifact_path requires an Editor artifact and target")
     custom = not draft.get("recipe_id")
     if custom:
@@ -1626,6 +1640,42 @@ def _readback_contains(actual: Any, expected: Any) -> bool:
     if actual_name != expected["name"]:
         return False
     return _contains(actual, {key: value for key, value in expected.items() if key != "name"})
+
+
+def _defer_rate_limited(items: list[dict[str, Any]], index: int, exc: Exception) -> bool:
+    if not isinstance(exc, DataLensApiError) or exc.http_status != 429:
+        return False
+    for pending in items[index + 1:]:
+        if pending.get("status") == "pending":
+            pending.update(status="failed", code="rate_limit_deferred", dispatch_state="not_dispatched",
+                           effect_outcome="not_applied", next_action=(
+                               "Respect Retry-After, reconcile any uncertain result, then resume the unchanged "
+                               "batch with its original operation_id."
+                           ))
+    return True
+
+
+def _same_publication(kind: str, uid: str, revision: str, saved: dict, published: dict) -> bool:
+    """A matching pointer alone cannot prove that a promotion is redundant."""
+    entries = []
+    for branch, state in (("saved", saved), ("published", published)):
+        if not _usable_full_read(state):
+            return False
+        identity = state.get("identity")
+        expected = {"branch": branch, "object_type": kind, "object_id": uid, "revision_id": revision}
+        if not isinstance(identity, dict) or any(identity.get(key) != value for key, value in expected.items()):
+            return False
+        entry = state["object"].get("entry", state["object"])
+        if (not isinstance(entry, dict) or entry.get("entryId") != uid
+                or any(entry.get(key) != revision for key in ("revId", "savedId", "publishedId"))):
+            return False
+        entries.append(entry)
+    if any(entries[0].get(key) != entries[1].get(key) for key in ("workbookId", "scope", "type")):
+        return False
+    try:
+        return _json_equal(_publish_content(saved["object"]), _publish_content(published["object"]))
+    except ValueError:
+        return False
 
 
 def _publish_content(snapshot: dict[str, Any]) -> dict[str, Any]:

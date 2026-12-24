@@ -176,14 +176,29 @@ def test_unknown_create_new_operation_id_cannot_replay(tmp_path):
 
 
 def test_ack_remains_applied_when_readback_fails(tmp_path):
-    class BrokenReader:
-        def object_get(self, *args, **kwargs):
-            raise DataLensApiError("readback rate limited", http_status=429, response_received=True)
-    writer = service(tmp_path, BrokenReader(), FakeBackend([{"object_id": "created"}]))
-    result = writer.create_objects(draft(), {"workbook_id": "w"}, operation_id="ack")
+    class Reader:
+        reads = 0
+
+        def object_get(self, kind, uid, *, branch):
+            self.reads += 1
+            if self.reads == 1:
+                raise DataLensApiError("readback rate limited", http_status=429, response_received=True)
+            return rb(kind, uid, "r1", {"data": {"title": "New"}})
+
+    drafts = [*draft(), {**draft()[0], "client_ref": "b", "name": "Another"}]
+    reader, backend = Reader(), FakeBackend([{"object_id": "created"}, {"object_id": "next"}])
+    writer = service(tmp_path, reader, backend)
+    result = writer.create_objects(drafts, {"workbook_id": "w"}, operation_id="ack")
     assert result["status"] == "uncertain"
-    assert result["results"][0]["write_returned"] is True
-    assert result["results"][0]["effect_outcome"] == "applied"
+    first, other = result["results"]
+    assert first["write_returned"] and first["effect_outcome"] == "applied" and first["http_status"] == 429
+    assert other["code"] == "rate_limit_deferred"
+    assert reader.reads == len(backend.calls) == 1
+    assert writer.create_objects(drafts, {"workbook_id": "w"}, operation_id="ack")["status"] == "uncertain"
+    checked = writer.reconcile("ack")
+    assert checked["write_replayed"] is False and checked["results"][0]["write_verified"]
+    assert writer.create_objects(drafts, {"workbook_id": "w"}, operation_id="ack")["ok"]
+    assert [call["draft"]["client_ref"] for _, call in backend.calls] == ["a", "b"]
 
 
 def test_ack_and_id_survive_receipt_storage_failure(tmp_path, monkeypatch):
@@ -501,3 +516,115 @@ def test_dataset_create_reconcile_retains_identity_and_ack_guards(tmp_path, bloc
     assert item['dataset_validation']['status'] == 'invalid'
     assert result['write_replayed'] is False
     assert backend.calls == []
+
+
+def _published_pair(kind, uid, revision="r2"):
+    doc = {"entryId": uid, "savedId": revision, "publishedId": revision, "revId": revision,
+           "workbookId": "demo", "data": {"active": True}, "meta": {"mode": "demo"}}
+    obj = {"entry": doc} if kind == "dashboard" else doc
+    saved, published = rb(kind, uid, revision, obj), rb(kind, uid, revision, obj)
+    published["identity"]["branch"] = "published"
+    return saved, published
+
+
+def test_publishing_the_verified_current_revision_only_reads_both_branches(tmp_path):
+    replies, targets = {}, []
+    for kind in ("wizard_chart", "editor_chart", "advanced-chart_node", "table_node", "control_node", "dashboard"):
+        saved, published = _published_pair(kind, kind)
+        replies[kind, kind, "saved"] = [saved]
+        replies[kind, kind, "published"] = [published]
+        targets.append({"object_id": kind, "object_type": kind, "expected_saved_revision": "r2"})
+    reader = FakeReader(replies)
+    backend = FakeBackend([])
+    writer = service(tmp_path, reader, backend)
+    result = writer.publish_objects(targets, operation_id="same")
+    assert result["ok"] and result["status"] == "completed"
+    assert all(row["code"] == "no_change" and row["observed_revision"] == "r2"
+               and row["dispatch_state"] == "not_dispatched" and row["effect_outcome"] == "not_applied"
+               and row["write_returned"] is False and row["evidence"] == "fresh_published_read_no_write"
+               for row in result["results"])
+    assert writer.publish_objects(targets, operation_id="same")["ok"]
+    assert reader.calls == list(replies) and backend.calls == []
+
+
+def test_equal_publish_pointer_does_not_hide_revision_scope_or_content_drift(tmp_path):
+    from copy import deepcopy
+    replies, targets = {}, []
+    for key in ("entryId", "workbookId", "revId", "publishedId", "type", "data", "meta", "identity", "partial"):
+        saved, pub = _published_pair("wizard_chart", key)
+        pub = deepcopy(pub)
+        if key == "identity":
+            pub["identity"]["branch"] = "saved"
+        elif key == "partial":
+            pub["full_state"] = False
+        else:
+            pub["object"][key] = {"active": 1} if key == "data" else "other"
+        replies["wizard_chart", key, "saved"] = [saved]
+        replies["wizard_chart", key, "published"] = [pub]
+        targets.append({"object_id": key, "object_type": "wizard_chart", "expected_saved_revision": "r2"})
+    backend = FakeBackend([])
+    result = service(tmp_path, FakeReader(replies), backend).publish_objects(targets, operation_id="changed")
+    assert not result["ok"] and not backend.calls
+    assert all(row["code"] == "published_readback_mismatch" and row["dispatch_state"] == "not_dispatched"
+               for row in result["results"])
+
+
+def test_publish_rate_limit_keeps_verified_items_and_defers_rest_without_sending(tmp_path):
+    targets = [{"object_type": "wizard_chart", "object_id": key, "expected_saved_revision": "r2"}
+               for key in ("done", "limited", "deferred")]
+
+    class Reader(FakeReader):
+        limited = True
+
+        def object_get(self, kind, uid, *, branch="saved"):
+            self.calls.append((kind, uid, branch))
+            if uid == "limited" and self.limited:
+                raise DataLensApiError("limited", http_status=429, response_received=True, retry_after_sec=16.25)
+            saved, published = _published_pair(kind, uid)
+            if branch == "published":
+                return published
+            saved["object"]["publishedId"] = "r1"
+            return saved
+
+    reader, backend = Reader({}), FakeBackend([{"object_id": t["object_id"]} for t in targets])
+    writer = service(tmp_path, reader, backend)
+    first = writer.publish_objects(targets, operation_id="slow")
+    assert first["status"] == "partial" and not first["ok"]
+    done, limited, deferred = first["results"]
+    assert done["write_verified"] and limited["http_status"] == 429 and limited["retry_after_sec"] == 16.25
+    assert deferred["code"] == "rate_limit_deferred" and "http_status" not in deferred
+    assert deferred["effect_outcome"] == "not_applied" and deferred["dispatch_state"] == "not_dispatched"
+    assert not any(call[1] == "deferred" for call in reader.calls)
+    assert len(backend.calls) == 1
+    reader.limited = False
+    resumed = writer.publish_objects(targets, operation_id="slow")
+    assert resumed["ok"] and all(r["write_verified"] for r in resumed["results"])
+    assert [request["object_id"] for _, request in backend.calls] == ["done", "limited", "deferred"]
+
+
+def test_rate_limit_stops_wizard_preflight_and_update_without_masking_independent_failures(tmp_path):
+    from datalens_dev_mcp.api.sdk_adapter import SdkAdapter
+
+    class Reader:
+        def __init__(self):
+            self.calls = []
+
+        def object_get(self, kind, uid, *, branch="saved"):
+            self.calls.append(uid)
+            raise DataLensApiError("unavailable", http_status=403 if uid == "forbidden" else 429)
+
+    adapter = SdkAdapter()
+    reader = Reader()
+    adapter._get_domain = reader.object_get
+    ids = ["forbidden", "limited", "later"]
+    failures = adapter.validate_create_batch(
+        [{"object_type": "wizard_chart", "wizard": {"dataset_id": uid}} for uid in ids], {"workbook_id": "w"})
+    assert [exc.http_status for _, exc in failures] == [403, 429] and reader.calls == ids[:2]
+    reader.calls.clear()
+    backend = FakeBackend([])
+    result = service(tmp_path, reader, backend).update_objects(
+        [{"object_type": "dashboard", "object_id": uid, "expected_revision": "r1", "patch": {"name": "New"}}
+         for uid in ids], operation_id="change")
+    assert [row.get("http_status") for row in result["results"]] == [403, 429, None]
+    assert result["results"][-1]["code"] == "rate_limit_deferred"
+    assert not backend.calls and reader.calls == ids[:2]

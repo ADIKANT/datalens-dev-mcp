@@ -474,6 +474,8 @@ class SdkAdapter:
         datasets: dict[str, Any] = {}
         errors: list[tuple[int, Exception]] = []
         for index, draft in enumerate(drafts):
+            if errors and isinstance(errors[-1][1], DataLensApiError) and errors[-1][1].http_status == 429:
+                break
             if index in (skip_indices or set()):
                 continue
             try:
