@@ -19,9 +19,12 @@ def example(*members):
         }]}]}}
 
 
-def compiled(draft, edition):
-    wire = json.loads(prepare_dashboard_wire(draft, {"workbook_id": "synthetic"}, installation=edition))
-    OperationRegistry.load(edition).validate("createDashboard", wire)
+def compiled(draft, edition, registry=None):
+    registry = registry or OperationRegistry.load(edition)
+    wire = json.loads(prepare_dashboard_wire(
+        draft, {"workbook_id": "synthetic"}, installation=edition, registry=registry,
+    ))
+    registry.validate("createDashboard", wire)
     entry = wire["entry"]
     assert entry["annotation"]["description"] == "Operational controls"
     assert "schemeVersion" not in entry
@@ -173,3 +176,28 @@ def test_inner_tab_patch_keeps_neighbors_and_requires_one_default():
     edits[0]["patch"]["isDefault"] = True
     with pytest.raises(InputContractError):
         apply_dashboard_patch(before, delta)
+
+
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_apply_review_follows_effective_buttons_not_dependent_selector_updates(installation, request, edition):
+    site = installation() if edition == "yacloud" else request.getfixturevalue("enterprise_26_10")
+    draft = example({"element": "select", "options": ["North", "South"], "default_value": "North"})
+    group = draft["dashboard"]["tabs"][0]["items"][0]
+    draft["dashboard"]["presentation"] = {"selector": {"apply": True}}
+
+    for apply, reset, dependent in [(None, True, True), (True, False, False), (False, True, False)]:
+        if apply is not None:
+            group["apply_button"] = apply
+        group.update(reset_button=reset, update_on_change=dependent)
+        original = deepcopy(draft)
+        result = site.invoke("editor_validate", drafts=[draft])
+        assert result["ok"] and result["provider_writes"] == 0 and not site.calls
+        assert result["proof_level"] == "static_validity_only"
+        wire = compiled(draft, edition, site.registry)
+        assert wire["buttonApply"] is (apply is not False)
+        assert wire["buttonReset"] is reset
+        assert wire["updateControlsOnChange"] is dependent
+        assert wire["group"][0]["defaults"] == {"filter0": ["North"]}
+        checks = [w["path"] for w in result["warnings"] if w["code"] == "selector_apply_unverified"]
+        assert checks == ([] if apply is False else ["drafts/0/dashboard/tabs/0/items/0/apply_button"])
+        assert draft == original

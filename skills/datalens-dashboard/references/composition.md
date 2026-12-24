@@ -211,6 +211,25 @@ For an affected selector/control, inspect the actual saved container and its lay
 For deleting only explicitly named `settings.globalParams` keys, use `dl_object_update` with `object_type="dashboard"`, `object_id`, fresh `expected_revision` and `remove_global_params=["synthetic_unused_key"]`. First inspect current bindings and usage; the server verifies the exact container and absence after saving. This route preserves neighboring parameters and settings. Do not send an entire dashboard for a single-key removal. For normal values use the existing narrow patch; for compiled Editor tabs use the verified artifact reference. A host refusal before dispatch proves no write was sent, but is not permission to bypass review with an opaque payload or shell write.
 
 
+## Apply and reset in a selector group
+
+Use this fragment in `dashboard.tabs[].items` when the reader should confirm the selection. The example uses a manual parameter. Preserve the existing group mode on edits.
+
+```json
+{
+  "kind": "selector_group", "item_id": "areas", "at": [0, 0, 36, 2],
+  "apply_button": true, "reset_button": true, "update_on_change": true,
+  "members": [{
+    "item_id": "area", "title": "Area", "param_name": "area",
+    "element": "select", "options": ["North", "South"], "default_value": "North"
+  }]
+}
+```
+
+Match `apply_button`, `reset_button` and `update_on_change` to `buttonApply`, `buttonReset` and `updateControlsOnChange` on readback. The [Apply and Reset buttons](https://yandex.cloud/ru/docs/datalens/release-notes/2407) act on the group. Check [automatic updates of dependent selectors](https://yandex.cloud/ru-kz/docs/datalens/release-notes/2501) separately. Their choices can refresh before the charts. Treat `selector_apply_unverified` as a prompt to [check Apply, Reset and shared links](decision-quality.md#apply-reset-and-shared-links) in view mode. It leaves the draft valid.
+
+For a synthetic check, give North two rows worth 11 and 19 and South one row worth 7. A sum card and a row count should move from 30 and 2 to 7 and 1. After reset expect 30 and 2 again. Keep an unrelated group unchanged throughout.
+
 ## Diagnose a create before dispatch
 
 For an already concrete typed dashboard, call `dl_editor_validate(drafts=[...],

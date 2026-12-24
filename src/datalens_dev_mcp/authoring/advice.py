@@ -319,6 +319,25 @@ def _selector_title(field, position, chart, at, path, add) -> None:
             "используйте общий заголовок и подпишите выбранный показатель с единицей измерения.")
 
 
+def _apply_review(path: str, reset: bool, add) -> None:
+    message = ('В режиме просмотра проверьте готовность группы. После быстрого выбора нажмите "Применить" '
+               'один раз, как только кнопка станет доступна. Сверьте все связанные виджеты и повторите проверку '
+               'по текущей ссылке в отдельном окне. При расхождении не повторяйте действие автоматически.')
+    if reset:
+        message += ' Для измененного выбора отдельно проверьте доступность и результат сброса.'
+    add("selector_apply_unverified", path, message)
+
+
+def _selector_inputs(members: Mapping) -> dict:
+    """Compare controls by identity, ignoring layout, labels and hints."""
+    presentation = {"hint", "showHint", "innerTitle", "showTitle", "titlePlacement"}
+    return {
+        key: (m.get("namespace"), m.get("sourceType"), m.get("defaults"),
+              {k: v for k, v in _mapping(m.get("source")).items() if k not in presentation})
+        for key, m in members.items()
+    }
+
+
 def _native_selectors(group: Mapping, prior: Mapping, positions: Mapping, path: str, add) -> None:
     def members(item):
         return _array(_mapping(item.get("data")).get("group"))
@@ -335,7 +354,14 @@ def _native_selectors(group: Mapping, prior: Mapping, positions: Mapping, path: 
                if _mapping(edge).get("kind") == "ignore" and isinstance(edge.get("from"), str)
                and isinstance(edge.get("to"), str)}
     for key, j, item in controls:
-        previous = _by_id(members(old[key].get(item.get("id"), {})))
+        prior_item = old[key].get(item.get("id"), {})
+        previous = _by_id(members(prior_item))
+        data, old_data = _mapping(item.get("data")), _mapping(prior_item.get("data"))
+        if data.get("buttonApply") is True:
+            buttons = ("buttonApply", "buttonReset", "updateControlsOnChange")
+            if (any(data.get(k) != old_data.get(k) for k in buttons)
+                    or _selector_inputs(_by_id(members(item))) != _selector_inputs(previous)):
+                _apply_review(f"{path}/{key}/{j}/data/buttonApply", data.get("buttonReset") is True, add)
         for k, member in enumerate(members(item)):
             if not isinstance(member, Mapping):
                 continue
@@ -524,11 +550,13 @@ def _draft_widgets(spec: Mapping, registry, add) -> None:
                         continue
                     if selector_policy is None:
                         selector_policy = chart_presentation(spec, {})["selector"]
-                    ordered, widths, limits, _ = selector_layout(
-                        members, position[2], **selector_buttons(item, selector_policy))
+                    buttons = selector_buttons(item, selector_policy)
+                    ordered, widths, limits, _ = selector_layout(members, position[2], **buttons)
                 except (TypeError, ValueError, OverflowError, OSError):
                     # The typed compiler reports malformed widths, rows and member identifiers separately.
                     continue
+                if buttons["apply_button"] is True:
+                    _apply_review(f"{path}/apply_button", buttons["reset_button"] is True, add)
                 totals: dict[int, float] = {}
                 for member in ordered:
                     row = member.get("row", 1)

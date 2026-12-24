@@ -60,10 +60,31 @@ def test_entry_state_and_scoped_history(installation, edition):
             spec(edition, "getEntryState", "createEntryState", "getRevisions", "getEntriesRelations")
         )
     created = site.invoke("entry_state_create", entry_id="board00000001", data=data)
-    assert created["readback_verified"], created
+    assert created["readback_verified"] and created["interactive_verified"] is False, created
     actual = site.invoke("entry_state_get", entry_id="board00000001", state_hash="sample")
     assert actual["ok"], actual
     assert site.invoke("object_revisions", entry_id="board00000001", rev_ids=["ref"])["ok"]
     assert site.calls[-1][1]["revIds"] == ["ref"]
     assert site.invoke("object_relations", object_id="board00000001", direction="to")["ok"]
     assert site.calls[-1][1]["entryIds"] == ["board00000001"]
+
+
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_selector_link_read_is_scoped_to_its_snapshot_and_never_reapplies(installation, request, edition):
+    site = installation() if edition == "yacloud" else request.getfixturevalue("enterprise_26_10")
+    entry = "board00000001"
+    expected = []
+    for key, region in [("before", "North"), ("early", "North"), ("current", "South"), ("before", "North")]:
+        data = {"params": {"area": [region]}, "tab": "Overview"}
+        site.routes["getEntryState"] = {
+            "entryId": entry, "hash": key, "data": data, "createdAt": "2026-01-01T00:00:00Z"
+        }
+        result = site.invoke("entry_state_get", entry_id=entry, state_hash=key)
+        expected.append(("getEntryState", {"entryId": entry, "hash": key}))
+        assert result["ok"] and result["state_hash"] == key and result["data"] == data
+        assert result["visual_verified"] is False and result["interactive_verified"] is False
+
+    # A response for the right dashboard but a different snapshot cannot verify this link.
+    mismatch = site.invoke("entry_state_get", entry_id=entry, state_hash="current")
+    assert not mismatch["ok"] and mismatch["code"] == "invalid_response" and "data" not in mismatch
+    assert site.calls == [*expected, ("getEntryState", {"entryId": entry, "hash": "current"})]

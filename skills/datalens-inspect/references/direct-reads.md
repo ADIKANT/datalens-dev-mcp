@@ -112,7 +112,9 @@ An expired credential, disabled API, unsupported version, incompatible schema, d
 
 ## Chart and selector readiness
 
-Measure the time from the same action until each group of consumers settles. Separate the plotted metrics from the queries that load selector choices, including a separate `SELECT DISTINCT` when observed. Record chart readiness, usable selector options and final dashboard readiness separately. Concurrent durations overlap. Do not sum them or infer that the whole dashboard is ready because one chart finished.
+Measure the time from the same action until each group of consumers settles. Separate the plotted metrics from the queries that load selector choices, including a separate `SELECT DISTINCT` when observed. Record when the charts finish, when each group offers usable options and when the intended action becomes available. A rendered chart can precede an enabled Reset. Record when all affected results match the selection. Concurrent durations overlap, so report the elapsed time without adding them together.
+
+[Check Apply, Reset and shared links](../../datalens-dashboard/references/decision-quality.md#apply-reset-and-shared-links) separately. A successful `dl_entry_state_get` identifies a stored snapshot. Its `visual_verified=false` and `interactive_verified=false` leave the active selection and link replay for the browser check.
 
 For [grouped views](../../datalens-dashboard/references/composition.md#parameters-in-a-group-of-charts), compare the same chart without a parameter override, with each approved period, with a selection that returns no rows and after reset. Pass the effective view parameters to `dl_chart_data`. Verify effective defaults and distinguish an omitted key, an empty selector, no rows and an observed zero. Use authorized value checks for the comparison. Timing alone says nothing about values or rendering. After a source change, check the selector query plan and scan volume separately where permitted.
 
