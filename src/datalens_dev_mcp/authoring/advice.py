@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
@@ -32,6 +33,39 @@ def _ambiguous_months(bindings: Mapping) -> bool:
     labels = _array(data.get("categories")) or [_mapping(r).get("date") for r in _array(data.get("rows"))]
     return (len(labels) > 1 and all(isinstance(s, str) and re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])-01", s)
                                     for s in labels) and len(set(labels)) > 1)
+
+
+def _window_date_advice(draft, wizard, add):
+    from datalens_dev_mcp.dataset.contracts import field_dependencies, lag_date_condition
+
+    key = "dataset_fields" if draft.get("dataset_fields") else "bindings/dataset_fields"
+    fields = _array(draft.get("dataset_fields") or _mapping(draft.get("bindings")).get("dataset_fields"))
+    local = _array(wizard.get("local_fields"))
+    # Skip the dependency walk on the common path without a candidate measure.
+    measures = [(f, f"{path}/{i}/formula") for path, rows in ((key, fields), ("wizard/local_fields", local))
+                for i, f in enumerate(rows) if isinstance(f, Mapping) and f.get("type") == "MEASURE"
+                and isinstance(f.get("formula"), str) and "DATETRUNC" in f["formula"].upper()]
+    if not measures:
+        return
+    entries = [f for f in (*fields, *local) if isinstance(f, Mapping) and isinstance(f.get("guid"), str)]
+    by_guid = {f["guid"]: f for f in entries}
+    titles = Counter(str(f.get("title") or f.get("name") or "") for f in entries)
+    parameters = {f["title"] for f in fields if isinstance(f, Mapping) and f.get("calc_mode") == "parameter"
+                  and isinstance(f.get("title"), str) and f["title"] and titles[f["title"]] == 1
+                  and (f.get("cast") or f.get("data_type")) in (None, "date")}
+    if not parameters or len(by_guid) != len(entries):
+        return
+    roots = {g for values in _mapping(wizard.get("roles")).values() for g in _array(values) if isinstance(g, str)}
+    roots.update(row["field_guid"] for k in ("sort", "filters") for row in _array(wizard.get(k))
+                 if isinstance(row, Mapping) and isinstance(row.get("field_guid"), str))
+    used, _ = field_dependencies(by_guid, roots)
+    for field, path in measures:
+        if (isinstance(field.get("guid"), str) and field["guid"] in used
+                and lag_date_condition(field["formula"], parameters)):
+            add("window_date_parameter_unverified", path,
+                "В условии меры с LAG функция DATETRUNC получает параметр напрямую. "
+                "При оконном расчете тип даты может оказаться неоднозначным. "
+                "Проверьте исполнение чарта для обеих веток и тип параметра на этом этапе.")
 
 
 def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", registry: Any = None) -> list[dict]:
@@ -113,6 +147,8 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
             add("visual_review_required", "visual_contract/labels", "Проверьте подписи в реальных размерах виджета.")
     wizard = _mapping(draft.get("wizard"))
     roles = _mapping(wizard.get("roles"))
+    if wizard and registry is not None and registry.enterprise_wizard_v3_draft:
+        _window_date_advice(draft, wizard, add)
     if (wizard.get("visualization") == "flat_table" and roles.get("columns")
             and registry is not None and registry.enterprise_wizard_26_10):
         from datalens_dev_mcp.wizard.authoring import flat_table_totals

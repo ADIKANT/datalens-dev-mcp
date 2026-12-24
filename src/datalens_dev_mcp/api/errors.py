@@ -11,10 +11,21 @@ ERROR_DIAGNOSTIC_FIELDS = ("stage", "method", "http_status", "provider_code", "r
 
 REFERENCED_ENTRY_DENIED = "ERR.DS_API.REFERENCED_ENTRY_ACCESS_DENIED"
 
+CHART_FETCH_ERROR = "ERR.CHARTS.DATA_FETCHING_ERROR"
+CHART_FETCH_ACTION = (
+    "Open the chart's error details in DataLens for the same revision and parameters. "
+    "Match the request or trace ID when available. This fetch error alone gives no underlying cause. "
+    "Keep query text, parameter values and raw details private."
+)
+
 CHART_QUERY_RESTRICTIONS = {
     "CHART_RAW_DATA_REQUIRED": "This Editor chart does not provide the Editor.setRawData output required by getChartData.",
     "UNSUPPORTED_CHART_DATA_VISUALIZATION": "getChartData cannot query this visualization, including a pivot table.",
 }
+
+
+def chart_fetch_rejection(method: str | None, status: int | None, code: Any) -> bool:
+    return method == "getChartData" and status == 427 and code == CHART_FETCH_ERROR
 
 
 # Only these local categories and fixed actions can enter timing-only output.
@@ -395,6 +406,9 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
         elif error.provider_diagnostics is not None:
             result["provider_diagnostics"] = error.provider_diagnostics
             if code == "source_error" and error.method in {"getChartData", "getDatasetData"}:
+                if chart_fetch_rejection(error.method, status, error.provider_diagnostics.get("code")):
+                    result.update(provider_code=CHART_FETCH_ERROR, next_action=CHART_FETCH_ACTION,
+                                  visual_verified=False, values_verified=False)
                 issue = error.provider_diagnostics.get("source_issue")
                 if isinstance(issue, str) and issue in SOURCE_ACTIONS:
                     result.update(source_issue=issue, next_action=SOURCE_ACTIONS[issue])

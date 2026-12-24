@@ -22,6 +22,37 @@ def formula_references(formula: str) -> list[str]:
     return re.findall(r"\[([^\]]+)\]", _formula_code(formula, retain_fields=True))
 
 
+_WINDOW_CONDITION = re.compile(
+    r"\[[^\]]*\]|\bDATETRUNC(?=\s*\(\s*\[([^\]]+)\]\s*,)|\bIF\s*\("
+    r"|\b(?:IF|ELSEIF|CASE|WHEN|THEN|ELSE|END)\b|[(),]", re.IGNORECASE,
+)
+
+
+def lag_date_condition(formula: str, parameters: set[str]) -> bool:
+    """Recognize a bare DATETRUNC parameter in an IF test or CASE selector in the same measure as LAG."""
+    if not re.search(r"\bLAG\s*\(", _formula_code(formula), re.IGNORECASE):
+        return False
+    depth = 0
+    conditions: set[int] = set()
+    for match in _WINDOW_CONDITION.finditer(_formula_code(formula, retain_fields=True)):
+        token = match[0].upper()
+        if match[1] is not None:
+            if conditions and match[1] in parameters:
+                return True
+        elif token.endswith("("):
+            depth += 1
+            if token.startswith("IF"):
+                conditions.add(depth)
+        elif token in ("IF", "ELSEIF", "CASE", "WHEN"):
+            conditions.add(depth)
+        elif token in (",", "THEN", "ELSE", "END", ")"):
+            # An argument separator inside another function does not end the outer condition.
+            conditions.discard(depth)
+            if token == ")":
+                depth -= 1
+    return False
+
+
 def dataset_sql_warnings(dataset: Mapping, *, prefix: str = "dataset/", previous: Mapping | None = None) -> list[dict]:
     """Check typed sources and changed provider subqueries without returning source metadata."""
     from datalens_dev_mcp.api.sql_analysis import join_using_warnings

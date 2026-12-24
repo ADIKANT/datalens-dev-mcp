@@ -65,6 +65,7 @@ EVIDENCE_TOOLS = [
           "page_size": {"type": "integer", "minimum": 1, "maximum": 200}, "offset": {"type": "integer", "minimum": 0}}),
     tool("dl_chart_data", "Execute a saved Wizard, QL or Editor chart on its source. Keep per-table order and rawData. "
          "Use timing_only=true for elapsed_ms on success or failed_after_ms on a timed failure, without values or files. "
+         "On HTTP 427 with ERR.CHARTS.DATA_FETCHING_ERROR check the chart's error details before assigning a cause. "
          "Check dl_capabilities(method='getChartData') for revision_selectors before choosing branch or revision_id. "
          "Measure each widget's effective params separately from the default without params. One request can run several SQL queries. "
          "Enterprise 26.10 timing reports has_params and sql_query_count_verified=false. Without either revision selector, the provider chooses "

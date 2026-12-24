@@ -234,6 +234,8 @@ Order every paged query by selected GUIDs. For example, use `sort=[{"column":"da
 
 ## Chart-local fields and styling
 
+For a [window measure with parameter dates](window-date-parameters.md), check the condition and the window together. `window_date_parameter_unverified` is an advisory. Keep the formula intact and compare both branches and reset.
+
 Place observed fields in top-level `dataset_fields` and chart calculations in `wizard.local_fields`. Each calculation has a unique chart GUID, title, formula, role (`type`) and `data_type`. Reference existing fields by their exact title in formulas and use GUIDs in roles. For example, given confirmed additive measures, a calculated unit price uses an aggregate ratio.
 
 ```json

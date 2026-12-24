@@ -132,12 +132,14 @@ def _manifest(site, path):
     return objects, index
 
 
-@pytest.mark.parametrize("mode", ["metadata", "sources", "unsupported", "sql", "source_cause"])
+@pytest.mark.parametrize("mode", ["metadata", "sources", "unsupported", "sql", "source_cause", "fetch"])
 def test_scoped_read_has_no_implicit_source_calls_or_serialized_values(wire, capsys, tmp_path, mode):
     path = tmp_path / "private-targets.json"
     _manifest(wire, path)
     flags = [] if mode == "metadata" else ["--validate-datasets", "--time-provider-default"]
-    if mode in {"unsupported", "sql", "source_cause"}:
+    if mode == "fetch":
+        wire.routes["getChartData"] = lambda _: _failure("ERR.CHARTS.DATA_FETCHING_ERROR", 427)
+    elif mode in {"unsupported", "sql", "source_cause"}:
         codes = {
             "unsupported": ["CHART_RAW_DATA_REQUIRED", "UNSUPPORTED_CHART_DATA_VISUALIZATION"],
             "sql": ["ERR.DS_API.DB.CHYT.INVALID_SQL", "UNRECOGNIZED_PRIVATE_TEXT"],
@@ -167,7 +169,12 @@ def test_scoped_read_has_no_implicit_source_calls_or_serialized_values(wire, cap
         assert code == 0 and all(row["elapsed_ms"] >= 0 for row in charts)
     else:
         assert code == 1 and all("elapsed_ms" not in row for row in charts)
-        if mode == "unsupported":
+        if mode == "fetch":
+            for row in charts:
+                assert row["code"] == "source_error" and row["http_status"] == 427
+                assert row["provider_code"] == "ERR.CHARTS.DATA_FETCHING_ERROR"
+                assert "error details" in row["next_action"] and "source_issue" not in row
+        elif mode == "unsupported":
             assert [row["provider_code"] for row in charts] == [
                 "CHART_RAW_DATA_REQUIRED", "UNSUPPORTED_CHART_DATA_VISUALIZATION"]
             assert all("browser" in row["next_action"] and row["code"] == "chart_data_unsupported" for row in charts)

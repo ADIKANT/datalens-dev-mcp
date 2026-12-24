@@ -56,6 +56,8 @@
 
 Проверьте `getChartData` и `getDatasetData` по отдельности. Для чтения нужной ревизии выберите один из вариантов в `revision_selectors`. При `revision_selection=provider_default` ревизия запроса остается неизвестной. Поле `metadata_revision` указывает только на версию описания полей датасета. При ошибке источника используйте [справку по диагностике](../skills/datalens-inspect/references/direct-reads.md#distinguish-the-failing-layer) и подсказку `source_issue`, если она есть.
 
+При HTTP 427 с `provider_code=ERR.CHARTS.DATA_FETCHING_ERROR` сверьте детали ошибки в DataLens для той же версии чарта и тех же параметров. Общий код не указывает причину. Если есть признаки неоднозначного типа даты, проверьте [условие оконной меры](../skills/datalens-dataset-wizard/references/window-date-parameters.md).
+
 После повторной проверки создания объекта сверьте общий статус `status=completed` и признак `write_replayed=false`. У проверенного элемента должны быть `results[i].code=reconciled_applied`, `write_verified=true`, исходная ревизия результата и пустой `readback_diff`. Проверьте каждый элемент пачки отдельно.
 
 ## Состояние, снимки и защита данных

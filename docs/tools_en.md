@@ -56,6 +56,8 @@ Use [the active contract](../skills/datalens-inspect/references/installation-and
 
 Check `getChartData` and `getDatasetData` separately. Choose a supported `revision_selectors` entry for an exact read. `revision_selection=provider_default` leaves the revision unproven. A returned `metadata_revision` identifies only the Dataset field definitions. If a data call fails, use the [diagnostic guide](../skills/datalens-inspect/references/direct-reads.md#distinguish-the-failing-layer). A source error may include a safe `source_issue`.
 
+On HTTP 427 with `provider_code=ERR.CHARTS.DATA_FETCHING_ERROR`, inspect the error details in DataLens for the same chart revision and parameters. The outer code leaves the cause open. If the details indicate ambiguous date types, [check the window condition](../skills/datalens-dataset-wizard/references/window-date-parameters.md).
+
 For a rechecked create, read the overall `status=completed` separately from the item's `results[i].code=reconciled_applied`, `write_verified=true` and empty `readback_diff`. Confirm `write_replayed=false` and the original result revision. Check remaining items separately.
 
 ## State, screenshots and data protection
