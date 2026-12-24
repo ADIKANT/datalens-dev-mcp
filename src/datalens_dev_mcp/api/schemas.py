@@ -23,6 +23,9 @@ _ENTERPRISE_CONNECTION_READ_V3 = "c75db9fe14ddcf56f3ece210ccfd68d762008b095381cd
 _CLICKHOUSE_READ_METADATA = {"db_type": "clickhouse", "connection_request_limits": None, "allow_extracts": "off"}
 # This v3 validator accepts scalar parameter defaults on the base schema only.
 _ENTERPRISE_DATASET_VALIDATION_V3 = "1d6be40c0488542a23cd1dd8607d56f224f64df75d4201c710f0a86e9135e5d7"
+# Reviewed Enterprise 26.10 contracts. Check each method independently.
+_ENTERPRISE_WIZARD_CREATE_V3 = "aee102574cf0e9f5c7ceeb0c5fc99b048458ad1376a0f65c624b7a80c6d3935f"
+_ENTERPRISE_CHART_DATA_V3 = "80f77d30e900130f83c4abbe63d76331f4dfcfd5ab46bc1c6780197fc9a5c7ec"
 # Exact Enterprise SDK V3 and the pinned V2 snapshot, including nested schemas.
 _UPDATE_CONNECTION_NAME_CONFLICT = frozenset({
     "4b02b2b3c7b9c3e1e042bbd9eda8cac48d9fd279533e5ad9f29f55c832595597",
@@ -323,12 +326,31 @@ class OperationRegistry:
             branch["required"].remove("name")
         return branch
 
-    @property
-    def validates_parameters_in_result_schema(self) -> bool:
-        operation = self._operations.get("validateDataset", {})
+    def _verified_enterprise_v3(self, method: str, schema_digest: str) -> bool:
+        operation = self._operations.get(method, {})
         return (self.metadata.get("installation_verified") is True
                 and operation.get("installation") == "enterprise" and operation.get("api_version") == "3"
-                and operation.get("schema_digest") == _ENTERPRISE_DATASET_VALIDATION_V3)
+                and operation.get("schema_digest") == schema_digest)
+
+    @property
+    def validates_parameters_in_result_schema(self) -> bool:
+        return self._verified_enterprise_v3("validateDataset", _ENTERPRISE_DATASET_VALIDATION_V3)
+
+    @property
+    def omit_redundant_table_totals(self) -> bool:
+        return self._verified_enterprise_v3("createWizardChart", _ENTERPRISE_WIZARD_CREATE_V3)
+
+    @property
+    def defer_flat_table_totals(self) -> bool:
+        """An offline recipe can precede discovery. Only binding may disable the default."""
+        if self.metadata.get("installation_verified"):
+            return self.omit_redundant_table_totals
+        operation = self._operations.get("createWizardChart", {})
+        return operation.get("installation") == "enterprise" and operation.get("api_version") == "3"
+
+    @property
+    def enterprise_chart_timing(self) -> bool:
+        return self._verified_enterprise_v3("getChartData", _ENTERPRISE_CHART_DATA_V3)
 
     @property
     def omits_legacy_dataset_rls(self) -> bool:

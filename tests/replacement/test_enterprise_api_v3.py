@@ -64,7 +64,7 @@ def test_binding_without_delegation_rechecks_permissions_and_unrelated_consumers
 
 @pytest.mark.parametrize("family,subtype", [
     ("EditorChart", "advanced-chart_node"), ("EditorChart", "table_node"), ("EditorChart", "control_node"),
-    ("WizardChart", "metric_wizard_node"), ("Dashboard", "dash"),
+    ("WizardChart", "metric_wizard_node"), ("WizardChart", "table_wizard_node"), ("Dashboard", "dash"),
 ])
 def test_service_account_create_save_publish_and_reopen_both_branches(wire, family, subtype):
     from test_public_provider_objects import _dataset, _state
@@ -87,7 +87,8 @@ def test_service_account_create_save_publish_and_reopen_both_branches(wire, fami
     if family == "WizardChart":
         wire.routes["getDataset"] = _dataset()
         state["type"] = subtype
-        draft["wizard"] = {"dataset_id": "dataset", "visualization": "indicator", "roles": {"measures": ["field"]}}
+        if subtype == "metric_wizard_node":
+            draft["wizard"] = {"dataset_id": "dataset", "visualization": "indicator", "roles": {"measures": ["field"]}}
 
     revisions = {}
     pointers = {"saved": "first", "published": "first"}
@@ -106,6 +107,8 @@ def test_service_account_create_save_publish_and_reopen_both_branches(wire, fami
             assert data["type"] == subtype
         if family == "WizardChart":
             assert "metricComparison" not in data["data"]["visualization"]
+        if subtype == "table_wizard_node":
+            assert data["data"]["visualization"]["chartSettings"]["totals"] == "off"
         writes.append("create")
         revisions["first"] = dict(state, data=deepcopy(data["data"]))
         for key in ("meta", "links", "annotation"):
@@ -138,6 +141,8 @@ def test_service_account_create_save_publish_and_reopen_both_branches(wire, fami
     assert {"create" + family, "get" + family} <= wire.validated
     before = deepcopy(revisions["first"])
     patch = {"annotation": {"description": "Checked"}}
+    if subtype == "table_wizard_node":
+        patch = {"data": {"visualization": {"chartSettings": {"totals": "on"}}}}
     if family == "Dashboard":
         patch = {"entry": patch}
     if family == "EditorChart":
@@ -165,6 +170,8 @@ def test_service_account_create_save_publish_and_reopen_both_branches(wire, fami
         row = current["object"].get("entry", current["object"])
         assert row["savedId"] == row["publishedId"] == row["revId"] == "second"
         assert row["data"] == revisions["second"]["data"]
+        if subtype == "table_wizard_node":
+            assert row["data"]["visualization"]["chartSettings"]["totals"] == "on"
     assert len(wire.tokens) == 2
 
 

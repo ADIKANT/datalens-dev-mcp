@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- On the verified Enterprise 26.10 create contract, turn off the automatic total for Wizard tables with only measures. Keep explicit settings and grouped tables. Flag missing field roles and possible repeated totals.
+- Distinguish chart timings with and without parameters on Enterprise 26.10. The timer measures a client read, which may trigger multiple SQL queries.
+
 ## 1.13.5
 
 - Distinguish a source memory limit from its cause. Check concurrent requests and background work alongside the query before suggesting changes.

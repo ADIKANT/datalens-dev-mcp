@@ -160,6 +160,7 @@ def test_scoped_read_has_no_implicit_source_calls_or_serialized_values(wire, cap
     assert [body for k, body in wire.calls if k == "getChartData"] == [
         {"chartId": "private-control_node"}, {"chartId": "private-wizard_chart"}]
     charts = result["objects"][2:]
+    assert all(row["has_params"] is False and row["sql_query_count_verified"] is False for row in charts)
     assert all(row["revision_selection"] == "provider_default" and not row["visual_verified"]
                and not row["values_verified"] for row in charts)
     if mode == "sources":

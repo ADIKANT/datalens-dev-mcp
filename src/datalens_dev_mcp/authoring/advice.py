@@ -113,6 +113,22 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
             add("visual_review_required", "visual_contract/labels", "Проверьте подписи в реальных размерах виджета.")
     wizard = _mapping(draft.get("wizard"))
     roles = _mapping(wizard.get("roles"))
+    if (wizard.get("visualization") == "flat_table" and roles.get("columns")
+            and registry is not None and registry.omit_redundant_table_totals):
+        from datalens_dev_mcp.wizard.authoring import flat_table_totals
+
+        fields = draft.get("dataset_fields") or _mapping(draft.get("bindings")).get("dataset_fields") or []
+        try:
+            _, issue = flat_table_totals(wizard, fields)
+        except (TypeError, ValueError, KeyError, AttributeError):
+            issue = None  # The typed Wizard validator reports invalid drafts.
+        if issue:
+            reason = ("Итог включен явно. В таблице только меры, итог может повторить строку и вызвать еще один запрос."
+                      if issue == "flat_table_totals_redundant" else
+                      "Проверьте типы колонок и полей сортировки по GUID в датасете и локальных полях чарта.")
+            add(issue, "wizard/table/totals", reason +
+                " Если есть только меры без группировки и итог не нужен, задайте wizard.table.totals=false."
+                " После публикации сверьте chartSettings.totals и результат с параметрами виджета.")
     if wizard.get("legend") == "show" and series_legend(
         wizard.get("visualization"), roles, gradient="gradient" in wizard
     ) == "hide":

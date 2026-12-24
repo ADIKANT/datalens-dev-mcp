@@ -224,6 +224,7 @@ def compile_recipe(
     project_root: str | Path | None = None,
     reference: Mapping[str, Any] | None = None,
     user_config_path: str | Path | None = None,
+    registry: Any = None,
 ) -> DraftBundle:
     recipes = list_recipes()
     if recipe_id not in recipes:
@@ -383,6 +384,13 @@ def compile_recipe(
                 wizard.setdefault("measure_colors", previous)
         _wizard_options(draft["wizard"], bindings, contract)
         draft["wizard"]["family"] = recipe_id
+        if (recipe_id == "native_detail_table" and registry is not None and registry.defer_flat_table_totals
+                and draft["wizard"]["table"].get("totals") is True
+                and "total_position" not in defaults["overrides"].get("table", {})):
+            # Do not freeze the family's bottom total as an explicit choice.
+            # Resolve after binding the actual Dataset, including on artifact replay.
+            del draft["wizard"]["table"]["totals"]
+            del contract["table"]["total_position"]
         draft["wizard"]["presentation"] = deepcopy(contract)
         if project_root is not None:
             draft["wizard"]["project_root"] = str(project_root)
@@ -426,7 +434,7 @@ def compile_recipe(
         "ok": True,
         "recipe_id": recipe_id,
         "draft": draft,
-        "warnings": [*defaults.get("warnings", []), *advice(draft)],
+        "warnings": [*defaults.get("warnings", []), *advice(draft, registry=registry)],
         "files": file_map,
         "summary": {
             "technology": technology,

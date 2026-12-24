@@ -108,6 +108,10 @@ def chart_data(runtime: Any, chart_id: str, branch: str | None = None, revision_
     if params is not None:
         request["params"] = params
     registry.validate(method, request)
+    # One getChartData request can run multiple queries, even with one result table.
+    # Expose only whether the caller supplied overrides, never their keys or values.
+    context = ({"has_params": bool(params), "sql_query_count_verified": False}
+               if timing_only and registry.enterprise_chart_timing else {})
     start = perf_counter_ns() if timing_only else 0
     try:
         data = runtime.api.read(method, request)
@@ -118,7 +122,7 @@ def chart_data(runtime: Any, chart_id: str, branch: str | None = None, revision_
         # Measure the same client call as a successful read. Keep the wait out
         # of successful latency samples even when an HTTP response arrived.
         waited = perf_counter_ns() - start
-        return {**chart_timing_failure(exc), "failed_after_ms": round(waited / 1_000_000, 3)}
+        return {**chart_timing_failure(exc), **context, "failed_after_ms": round(waited / 1_000_000, 3)}
     elapsed = perf_counter_ns() - start if timing_only else 0
     registry.validate(method, data, response=True)
     tables = data["results"]
@@ -146,7 +150,7 @@ def chart_data(runtime: Any, chart_id: str, branch: str | None = None, revision_
         # Keep the normal validation boundary, then discard all provider data
         # before sampling, serializing a response or creating a private file.
         return {"ok": True, "chart_id": chart_id, "branch": branch, "revision_id": revision_id,
-                **selected, "evidence": "chart_request_timing", "elapsed_ms": round(elapsed / 1_000_000, 3),
+                **selected, **context, "evidence": "chart_request_timing", "elapsed_ms": round(elapsed / 1_000_000, 3),
                 "visual_verified": False, "values_verified": False}
     out = {"ok": True, "chart_id": chart_id, "branch": branch, "revision_id": revision_id,
            **selected, "chart_type": data["chartType"], "statistics": totals, "visual_verified": False,

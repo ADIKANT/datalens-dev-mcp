@@ -694,10 +694,16 @@ def dl_compile_recipe(
     project_root: str | None = None,
     reference: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    registry = None
+    if recipe_id == "native_detail_table":
+        caps = current_capabilities()
+        if caps.config.installation == "enterprise" and caps.config.openapi_file:
+            caps.refresh()
+        registry = caps.registry
     result = compile_recipe(
         recipe_id, bindings, presentation,
         default_recipe_artifact_root() if output_dir is None else output_dir,
-        project_root=project_root, reference=reference,
+        project_root=project_root, reference=reference, registry=registry,
     )
     # Issued drafts are resumable work products. A later compile cannot evict
     # them; users explicitly remove their own outputs when no longer needed.

@@ -611,6 +611,16 @@ def test_enterprise_chart_timing_uses_supported_selection_only(enterprise_26_10,
     assert info["revision_selection"] == "provider_default" and info["branch"] is info["revision_id"] is None
     assert not info["visual_verified"] and "private-" not in str(passed)
     assert site.calls == [("getChartData", {"chartId": "chart", "params": args["params"]})]
+    assert info["has_params"] is True and info["sql_query_count_verified"] is False
+    # Omission and an empty override are distinct wire shapes with no effective
+    # parameters. Neither the table count nor the API call count is a SQL count.
+    site.routes["getChartData"]["results"] *= 2
+    for extra in ({}, {"params": {}}):
+        default = call_tool("dl_chart_data", {"chart_id": "chart", "timing_only": True, **extra})
+        baseline = default["structuredContent"]
+        assert baseline["ok"] and baseline["has_params"] is False
+        assert baseline["sql_query_count_verified"] is False and "private-" not in str(default)
+        assert site.calls[-1] == ("getChartData", {"chartId": "chart", **extra})
     site.routes["getChartData"] = DataLensApiError(
         "private-error", method="getChartData", response_received=True, http_status=422,
         provider_diagnostics={"sql": "private-sql"},
@@ -618,7 +628,8 @@ def test_enterprise_chart_timing_uses_supported_selection_only(enterprise_26_10,
     failed = call_tool("dl_chart_data", args)
     info = failed["structuredContent"]
     assert failed["isError"] and info["failed_after_ms"] >= 0 and "elapsed_ms" not in info
-    assert len(site.calls) == 2 and "private-" not in str(failed)
+    assert info["has_params"] is True and info["sql_query_count_verified"] is False
+    assert len(site.calls) == 4 and "private-" not in str(failed)
 
 
 def test_credential_exchange_stays_out_of_mcp_dispatch(monkeypatch):
