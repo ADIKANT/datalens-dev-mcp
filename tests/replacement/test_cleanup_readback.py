@@ -1,7 +1,54 @@
 import pytest
 from test_l08_maintenance import Deleter, Reader
 
+from datalens_dev_mcp.api.errors import DataLensApiError
 from datalens_dev_mcp.objects.cleanup import CleanupService
+from datalens_dev_mcp.operation_store import compact_operation
+
+
+@pytest.mark.parametrize("phase", ["object", "relations"])
+@pytest.mark.parametrize("delay", [None, 15])
+def test_rate_limit_stops_discovery_and_keeps_unread_scope(phase, delay):
+    reader = Reader()
+    seen = []
+    real_get = reader.object_get
+
+    def get(kind, identity, **params):
+        seen.append(("object", identity))
+        if phase == "object":
+            raise DataLensApiError("slow down", http_status=429, retry_after_sec=delay, response_received=True)
+        return real_get(kind, identity, **params)
+
+    def relations(identity, **_):
+        seen.append(("relations", identity))
+        return {"complete": False, "http_status": 429, "retry_after_sec": delay, "response_received": True}
+
+    reader.object_get, reader.object_relations = get, relations
+    preview = CleanupService(reader=reader, deleter=Deleter()).preview(
+        [{"object_type": "dataset", "object_id": "shared"}],
+        preserve_roots=[{"object_type": "dashboard", "object_id": "dash"}],
+    )
+    assert seen == [("object", "dash")] + ([("relations", "dash")] if phase == "relations" else [])
+    assert not preview["complete"] and preview["code"] == "rate_limited" and not preview["delete"]
+    assert len(preview["issues"]) == 1 and preview["issues"][0]["http_status"] == 429
+    assert preview.get("retry_after_sec") == delay
+    assert ("retry_after_sec" in preview) == (delay is not None)
+    assert preview["progress"]["remaining_read_count"] == (5 if phase == "object" else 4)
+
+
+def test_rate_limited_recheck_keeps_preflight_result_and_delay_without_deletion():
+    reader, deleter = Reader(), Deleter()
+    service = CleanupService(reader=reader, deleter=deleter)
+    preview = service.preview([{"object_type": "dataset", "object_id": "shared"}], preserve_roots=[])
+    reader.object_relations = lambda *_a, **_k: {
+        "complete": False, "http_status": 429, "response_received": True, "retry_after_sec": 12,
+    }
+    receipt = service.apply(preview, confirmed_delete=preview["delete"])
+    for result in (receipt, compact_operation(receipt)):
+        assert result["status"] == "preview_changed" and not result["new_delete_dispatched"]
+        assert result["code"] == "rate_limited" and result["retry_after_sec"] == 12
+        assert result["results"][0]["dispatch_state"] == "not_dispatched"
+    assert not deleter.calls
 
 
 def test_preserved_dependency_reached_through_non_candidate_is_kept():

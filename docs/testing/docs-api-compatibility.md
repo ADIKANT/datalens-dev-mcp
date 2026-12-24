@@ -1,5 +1,7 @@
 # API compatibility snapshot, 2026-10-01
 
+This historical record predates the two-edition registry. See [current contract coverage](../datalens/api_contract_coverage.md) and [how to compare versions](../contract-updates.md).
+
 The supplied API v3 OpenAPI has SHA256
 `ad17376165da0bd04dde559c5b19eb0a1aea2612c6f095f2f35fa5744ce3219d`.
 Its 138 operations have 60 `read`, 24 `write`, 50 `privileged` and four absent

@@ -55,6 +55,89 @@ def service(tmp_path: Path, reader: FakeReader, backend: FakeBackend) -> ObjectM
     return ObjectMutationService(reader=reader, backend=backend, store=OperationStore(tmp_path / "operations"))
 
 
+def test_editor_create_and_existing_tab_update_format_source(tmp_path):
+    compact = 'module.exports={head:[{name:"Value"}],rows:[{cells:[42]}]};'
+    formatted = ('module.exports = {\n  head: [{\n    name: "Value"\n  }],\n'
+                 '  rows: [{\n    cells: [42]\n  }]\n};')
+    untouched = 'module.exports={legacy:true};'
+    old = {"data": {"prepare": compact.replace("42", "41"), "params": untouched}}
+    saved = {"data": {"prepare": formatted, "params": untouched}}
+    reader = FakeReader({("editor_chart", "chart-1", "saved"): [
+        rb("editor_chart", "chart-1", "r1", old),
+        rb("editor_chart", "chart-1", "r2", saved),
+    ]})
+    backend = FakeBackend([{"object_id": "chart-1"}])
+    writer = service(tmp_path, reader, backend)
+    changes = [{"object_type": "editor_chart", "object_id": "chart-1", "expected_revision": "r1",
+                "patch": {"data": {"prepare": compact, "params": untouched}}}]
+    result = writer.update_objects(changes, operation_id="format-existing")
+    assert result["results"][0].get("write_verified") is True
+    assert backend.calls[0][1]["snapshot"] == saved
+    assert changes[0]["patch"]["data"]["prepare"] == compact
+    writer.update_objects(changes, operation_id="format-existing")
+    assert len(backend.calls) == 1
+
+    reader = FakeReader({("editor_chart", "chart-2", "saved"): [
+        rb("editor_chart", "chart-2", "r1", {"data": {"prepare": formatted}}),
+    ]})
+    backend = FakeBackend([{"object_id": "chart-2"}])
+    result = service(tmp_path, reader, backend).create_objects(
+        [{"object_type": "editor_chart", "client_ref": "new", "tabs": {"prepare.js": compact}}],
+        {"workbook_id": "wb-1"}, operation_id="format-new")
+    assert result["results"][0].get("write_verified") is True
+    assert backend.calls[0][1]["draft"]["tabs"]["prepare.js"] == formatted
+
+    imported = {"entry": {"data": {"prepare": compact, "meta": '{"alias":"unchanged"}'}}}
+    expected = {"entry": {"data": {"prepare": formatted, "meta": '{"alias":"unchanged"}'}}}
+    reader = FakeReader({("editor_chart", "chart-3", "saved"): [
+        rb("editor_chart", "chart-3", "r1", expected),
+    ]})
+    backend = FakeBackend([{"object_id": "chart-3"}])
+    result = service(tmp_path, reader, backend).create_objects(
+        [{"object_type": "editor_chart", "client_ref": "imported", "snapshot": imported}],
+        {"workbook_id": "wb-1"}, operation_id="format-import")
+    assert result["results"][0].get("write_verified") is True
+    assert backend.calls[0][1]["draft"]["snapshot"] == expected
+    assert imported["entry"]["data"]["prepare"] == compact
+
+
+def test_editor_formatting_rejects_unsafe_batch_before_any_create(tmp_path):
+    backend = FakeBackend([])
+    result = service(tmp_path, FakeReader({}), backend).create_objects([
+        {"object_type": "editor_chart", "client_ref": "good", "tabs": {"prepare.js": 'module.exports={value:42};'}},
+        {"object_type": "editor_chart", "client_ref": "unsafe",
+         "tabs": {"prepare.js": 'function value(){return\n{amount:42}}module.exports=value();'}},
+    ], {"workbook_id": "wb-1"})
+    assert result["results"][1]["status"] == "failed"
+    assert backend.calls == []
+
+
+def test_business_security_words_remain_semantic_during_readback(tmp_path):
+    from copy import deepcopy
+
+    old = {"entry": {"data": {"settings": {"globalParams": {
+        "authorization_status": ["new"], "token_count": 0, "secret": "old", "token": 0,
+    }}}}}
+    patch = deepcopy(old)
+    patch["entry"]["data"]["settings"]["globalParams"].update(
+        authorization_status=["paid"], token_count=3, secret="new", token=1,
+    )
+    reader = FakeReader({("dashboard", "dash-1", "saved"): [
+        rb("dashboard", "dash-1", "r1", old), rb("dashboard", "dash-1", "r2", old),
+    ]})
+    backend = FakeBackend([{"object_id": "dash-1"}])
+    writer = service(tmp_path, reader, backend)
+    result = writer.update_objects([
+        {"object_type": "dashboard", "object_id": "dash-1", "patch": patch, "expected_revision": "r1"},
+    ], operation_id="business-security-words")
+    item = result["results"][0]
+    assert item.get("write_verified") is not True
+    assert item["verification_checks"]["content"] is False
+    assert len(item["readback_diff"]) == 4
+    assert writer.reconcile("business-security-words")["results"][0].get("write_verified") is not True
+    assert len(backend.calls) == 1
+
+
 def test_save_only_reads_saved_and_never_publishes(tmp_path: Path) -> None:
     reader = FakeReader(
         {("editor_chart", "chart-1", "saved"): [rb("editor_chart", "chart-1", "r1", {"id": "chart-1", "data": {}})]}
@@ -180,7 +263,7 @@ def test_update_accepts_fresh_readback_when_sdk_returns_prewrite_revision(tmp_pa
         }
     )
     for value in reader.replies[("dataset", "dataset-1", "saved")]:
-        value["identity"]["branch"] = "unbranched"
+        value["identity"]["branch"] = "saved"
     backend = FakeBackend([{"object_id": "dataset-1", "object": {"revId": "r1"}}])
 
     result = service(tmp_path, reader, backend).update_objects(
@@ -334,3 +417,17 @@ def test_l06_exposes_only_direct_lifecycle_tools() -> None:
     assert schemas["dl_object_diff"]["annotations"]["readOnlyHint"] is True
     assert schemas["dl_object_create"]["annotations"]["idempotentHint"] is False
     assert "task" not in " ".join(schemas).lower()
+
+
+def test_numeric_readback_accepts_equal_json_numbers_but_not_booleans(tmp_path):
+    expected = {"data": {"layout": [{"x": 0.0, "w": 18.0}]}}
+    for label, x, completed in [("number", 0, True), ("boolean", False, False), ("changed", 1, False)]:
+        actual = {"id": "chart-1", "data": {"layout": [{"x": x, "w": 18}]}}
+        reader = FakeReader({("editor_chart", "chart-1", "saved"): [rb("editor_chart", "chart-1", "r1", actual)]})
+        backend = FakeBackend([{"object_id": "chart-1", "expected_readback": expected}])
+        result = service(tmp_path / label, reader, backend).create_objects(
+            [{"client_ref": "c1", "object_type": "editor_chart", "name": "Synthetic", "snapshot": expected}],
+            {"workbook_id": "wb-1"}, operation_id="numeric-" + label)
+        assert result["results"][0].get("write_verified", False) is completed
+        assert bool(result["results"][0]["readback_diff"]) is not completed
+        assert len(backend.calls) == 1

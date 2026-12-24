@@ -78,10 +78,14 @@ def test_provider_errors_are_tool_results_not_protocol_errors(monkeypatch, http_
     assert response["result"]["structuredContent"]["status"] == expected
 
 
-def test_post_dispatch_value_error_is_unknown(monkeypatch):
-    transport = runtime(monkeypatch, ValueError("bad provider decode"))
+def test_post_dispatch_value_error_is_unknown(installation):
+    from test_license_limits import licenses
+
+    transport = installation()
+    licenses(transport)
+    transport.routes["assignLicenses"] = ValueError("bad provider decode")
     result = server.call_tool("dl_admin_assign_licenses", {"assignments": [{"subjectId": "synthetic-user"}]})
-    assert len(transport.calls) == 1
+    assert [body for method, body in transport.calls if method == "assignLicenses"] == [{"userIds": ["synthetic-user"]}]
     assert result["isError"]
     assert result["structuredContent"]["status"] == "write_outcome_unknown"
     assert "reconcil" in result["structuredContent"]["next_action"]
@@ -135,6 +139,29 @@ def test_runtime_fingerprint_reports_active_identity_without_cwd_git(tmp_path, m
     assert first["build"]["commit_status"] == "unknown"
 
 
+def test_public_contract_separates_publish_from_export_and_inline_from_artifact_diff(monkeypatch):
+    from jsonschema import Draft202012Validator
+
+    inputs = {item["name"]: Draft202012Validator(item["inputSchema"]) for item in server.list_tools()}
+    target = {"object_type": "dashboard", "object_id": "synthetic"}
+    publish = inputs["dl_object_publish"]
+    publish.validate({"targets": [{**target, "branch": "saved", "expected_saved_revision": "r1"}]})
+    monkeypatch.setattr(server, "default_mutation_service", lambda: pytest.fail("dispatched invalid target"))
+    for fields in ({"revision_id": "r1"}, {"branch": "published"}):
+        args = {"targets": [{**target, **fields}]}
+        inputs["dl_backup_export"].validate({**args, "output_dir": "local"})
+        assert not publish.is_valid(args)
+        result = server.call_tool("dl_object_publish", args)
+        assert result["isError"] and "expected_saved_revision" in result["structuredContent"]["message"]
+    preview = inputs["dl_object_diff"]
+    patch = {**target, "patch": {"name": "Title"}}
+    preview.validate(patch)
+    assert not preview.is_valid({**patch, "expected_revision": "r1"})
+    preview.validate({**target, "artifact_path": "chart.json", "artifact_sha256": "0" * 64, "expected_revision": "r1"})
+    invalid = server.call_tool("dl_object_diff", {"artifact_path": "chart.json", "expected_revision": "r1"})
+    assert "does not accept expected_revision" not in invalid["structuredContent"].get("message", "")
+
+
 def test_method_lookup_distinguishes_tool_input_from_provider_metadata():
     result = server.dl_method_schema("dl_object_update")
     assert result["status"] == "wrong_contract_level"
@@ -144,7 +171,7 @@ def test_method_lookup_distinguishes_tool_input_from_provider_metadata():
     result = server.call_tool("dl_object_diff", {"object_type": "dashboard", "object_id": "synthetic",
                                                 "patch": {"name": "x"}, "expected_revision": "r1"})
     assert result["structuredContent"]["code"] == "input_error"
-    assert "changes[].expected_revision" in result["structuredContent"]["message"]
+    assert "require artifact_path" in result["structuredContent"]["message"]
     provider = server.dl_method_schema("updateDashboard")
     assert provider["ok"] and provider["operation"]["authorization_scope"] == "write"
 
@@ -301,7 +328,7 @@ def test_cleanup_invalid_budget_rejects_before_deadline_thread(monkeypatch):
 def test_packaged_provenance_validates_content_and_sdk(tmp_path):
     from datalens_dev_mcp.runtime_identity import _load_provenance
     payload = {"format": 1, "source_commit": "a" * 40, "source_tree": "b" * 40,
-               "commit_status": "clean", "package_version": server.__version__, "sdk_pin": "3.2.0",
+               "commit_status": "clean", "package_version": server.__version__, "sdk_pin": "3.4.0",
                "package_content_sha256": "c" * 64, "schema_sha256": "d" * 64,
                "assets_sha256": "e" * 64, "skills_sha256": "f" * 64}
     path = tmp_path / "_build_provenance.json"
@@ -337,6 +364,8 @@ def test_provenance_digest_covers_assets_and_external_skills(tmp_path):
                                       "expected_revision": "r1", "patch": {"name": "New"}}]}),
     ("dl_object_publish", {"targets": [{"object_type": "dashboard", "object_id": "synthetic",
                                       "expected_saved_revision": "r1"}]}),
+    ("dl_entry_state_create", {"entry_id": "synthetic", "data": {}}),
+    ("dl_screenshot", {"object_type": "chart", "object_id": "chart00000001", "s3": True, "allow_upload": True}),
 ])
 def test_mutation_response_deadline_blocks_later_dispatch(monkeypatch, tmp_path, name, args):
     from threading import Event, Thread

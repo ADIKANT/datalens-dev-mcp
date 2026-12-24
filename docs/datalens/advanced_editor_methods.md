@@ -1,11 +1,6 @@
-# Advanced Editor Methods
+# Editor methods and execution context
 
-Sources: <https://yandex.cloud/ru/docs/datalens/charts/editor/>, the packaged
-official-documentation registries, and the project runtime validators.
-
-## Allowed `Editor` Methods
-
-The supported methods are:
+Consult [DataLens Editor methods](https://yandex.cloud/ru/docs/datalens/charts/editor/methods) for the target variant and check the deployed tab contract. This table describes common roles. API support depends on the execution context.
 
 | Method | MCP use |
 |---|---|
@@ -22,6 +17,7 @@ The supported methods are:
 | `Editor.resolveInterval(arg)` | Resolve relative interval values. |
 | `Editor.resolveOperation(args)` | Resolve operation expressions. |
 | `Editor.resolveRelative(arg)` | Resolve relative date/period values. |
+| `Editor.setRawData(data)` | Expose suitable source or table data for chart verification when supported. |
 | `Editor.setChartsInsights(args)` | Set insights when explicitly designed. |
 | `Editor.updateActionParams()` | Update cross-filter/action params only for explicit interactions. |
 | `Editor.updateParams(params)` | Last-resort parameter update; prefer controls. |
@@ -45,24 +41,8 @@ The supported methods are:
 - Advanced HTML/SVG output should be compact and theme-tokenized.
 - If row count, source size, or render complexity cannot be bounded, ask one targeted question or return a missing-capability diagnostic.
 
-## Unavailable Or Non-Generated Methods
+## Boundaries
 
-Do not generate calls to methods outside the allowed list. In particular, MCP
-templates must not call:
+Keep data loading in Sources. Do not invent `Editor.getData()`, `Editor.fetch()` or object management functions. Inside the renderer use the documented wrapping and HTML facilities. Avoid direct DOM mutation, browser globals and arbitrary network access.
 
-- `Editor.getData()`
-- `Editor.fetch()`
-- `Editor.render()`
-- `Editor.create*()`
-- `Editor.update*()` methods other than `updateParams` and `updateActionParams`
-- `Editor.save*()`
-- `Editor.publish*()`
-- browser globals such as `window`, `document`, or direct DOM mutation APIs
-
-If a source example needs a method not in the allowed list, stop template
-generation and create a compact missing-capability diagnostic instead.
-
-## Templates
-
-The public template set under `templates/datalens/` uses synthetic inputs and
-is validated by the JavaScript and route-policy checks.
+For a custom chart follow the [JavaScript rules](../../skills/datalens-editor/references/javascript.md), [rendering contract](advanced_editor_contract.md) and [registered recipe roles](template_family_implementation_matrix.md).

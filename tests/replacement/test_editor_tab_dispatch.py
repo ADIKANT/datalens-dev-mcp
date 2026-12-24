@@ -54,6 +54,24 @@ def test_supported_editor_tabs_are_forwarded_verbatim():
     assert result["expected_readback"] == {"data": received}
 
 
+def test_partial_schema_cannot_determine_editor_tabs():
+    from datalens_dev_mcp.api.schemas import OperationRegistry
+    from datalens_dev_mcp.authoring.validation import validate_drafts
+
+    registry = OperationRegistry.load("yacloud", "3")
+    partial = OperationRegistry([registry.get("getDashboard")], schemas=registry.schemas, metadata=registry.metadata)
+    draft = {
+        "name": "Orders", "client_ref": "orders", "object_type": "editor_chart", "variant": "table_node",
+        "tabs": {"meta.json": "{}", "params.js": "", "sources.js": "", "prepare.js": "", "config.js": ""},
+    }
+    result = validate_drafts([draft], registry=partial)
+    assert not result["ok"] and not result["provider_writes"]
+    errors = result["items"][0]["errors"]
+    assert [e["code"] for e in errors] == ["editor_contract_unavailable"]
+    assert "createEditorChart" in errors[0]["message"] and "dl_capabilities" in errors[0]["message"]
+    assert validate_drafts([draft], registry=registry)["ok"]
+
+
 def test_static_validation_does_not_approve_unhandled_config_tab():
     from datalens_dev_mcp.editor.validation import validate_editor_draft
 

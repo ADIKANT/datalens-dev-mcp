@@ -1,16 +1,15 @@
-# Migrating from the legacy tool surface
+# Migrating older clients to direct domain tools
 
-The autonomous surface is the default. Existing integrations can temporarily select `legacy-v1`, but new clients should move from manual low-level sequences to task ownership:
+The installed package, the provider's Public API and the authoring profile each have their own version. Verify them separately with `dl_server_info`, `dl_capabilities` and `dl_authoring_defaults`. Use [configuration](configuration_en.md) to select one deployment. Configure an older API version only where a matching contract is available.
 
-| Legacy pattern | Autonomous replacement |
+| Former integration | Current ownership |
 |---|---|
-| discover, inspect, plan, call save tools manually | `dl_task_start` |
-| repeat work after restart | `dl_task_resume` with the same task ID |
-| apply a follow-up correction | `dl_task_resume` with `user_turn` and exact `expected_contract_revision` |
-| poll raw objects | `dl_task_status` bounded checkpoint |
-| request full payloads for proof | `dl_evidence` resource-backed evidence |
-| retry failed writes | automatic readback reconciliation |
+| Task plan or named workflow | The caller identifies the project and selects [typed tools](tools_en.md) |
+| Automatic chart routing | Preserve existing technology. Use Wizard for new standard charts, Editor for an explicit request or documented gap, QL by explicit request |
+| Stored project identity | Read the exact target and scope from the active connection |
+| Combined save and release | Review the object, save, verify, then publish the specific saved revision when requested |
+| Task journal | Use the scoped operation ID for safe readback and recovery |
 
-The new flow does not require a second save or publish confirmation after the user requested the change. Save-only, browser-required, QL, and template migration remain explicit intents. Whole-object deletion, permission changes, credential mutation, and moves remain unsupported or separately guarded.
+Refresh the client from `tools/list` and validate each input against its public schema. Re-read any queued request against the current target before changing the provider. Keep local settings and credentials outside the repository.
 
-Before switching a client, run affected, autonomy, and sharded full acceptance, then verify the installed wheel through stdio initialization. Keep the package version unchanged unless a release is separately requested.
+[Archived edition for v1.7.2](https://github.com/ADIKANT/datalens-dev-mcp/blob/v1.7.2/docs/migration-v1-to-v2.md)

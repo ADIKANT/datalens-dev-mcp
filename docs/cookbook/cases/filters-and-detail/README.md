@@ -4,7 +4,7 @@
 
 [← Cookbook](../../README.md) · [Web](https://adikant.github.io/datalens-dev-mcp/cases/filters-and-detail/?lang=ru)
 
-Период, динамический searchable selector, multiselect статусов, сводный график и связанная детальная таблица.
+Выберите сегмент и один или несколько статусов. Найдите отклонение на графике и проверьте в таблице, какие записи на него повлияли.
 
 ## Карта параметров
 

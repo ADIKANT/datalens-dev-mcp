@@ -33,7 +33,7 @@ jobs:
           python -m pip install build twine
 
       - name: Run offline acceptance
-        run: python -m pytest tests/replacement -q
+        run: python -m pytest tests/replacement -q --verify-domain-coverage
 
       - name: Verify tag matches package version
         if: startsWith(github.ref, 'refs/tags/')

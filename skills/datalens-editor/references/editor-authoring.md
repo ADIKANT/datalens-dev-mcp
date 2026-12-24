@@ -1,10 +1,10 @@
 # Editor authoring
 
-For an unfamiliar recipe input, read `dl_authoring_defaults(family=recipe_id).recipe_contract`: its `bindings_schema` is used by the compiler, including nested `source` (`meta`, `sources_js`, `prepare_js`, optional `params`) and `direct_source`. Keep the three inputs distinct: typed create drafts go in `dl_object_create(drafts=...)`; static Editor validation uses `dl_editor_validate(draft={variant,tabs:{filename:source}})`; compiled update uses the unchanged `draft_reference.artifact_path` with an exact target and fresh `expected_revision`. Validate a compiled artifact with `dl_editor_validate(drafts=[draft_reference])`. A raw tab object is not a compiled recipe. Never edit the packaged renderer inside a compiled artifact to bypass source-drift validation.
+For each selected Editor family, read `dl_authoring_defaults(family=recipe_id).recipe_contract`: its `bindings_schema` is used by the compiler, including nested `source` (`meta`, `sources_js`, `prepare_js`, optional `params`) and `direct_source`. Keep the three inputs distinct: typed create drafts go in `dl_object_create(drafts=...)`; static Editor validation uses `dl_editor_validate(draft={variant,tabs:{filename:source}})`; compiled update uses the unchanged `draft_reference.artifact_path` with an exact target and fresh `expected_revision`. Validate a compiled artifact with `dl_editor_validate(drafts=[draft_reference])`. A raw tab object is not a compiled recipe. Never edit the packaged renderer inside a compiled artifact to bypass source-drift validation.
 
 The five Editor variants have different contracts. Native JavaScript table uses `table_node` and Config; Gravity uses `d3_node`; Advanced uses `advanced-chart_node`; Markdown uses `markdown_node`; selectors use `control_node`. Do not route all JavaScript work to Advanced.
 
-For a new visual or requested redesign using a registered family, call `dl_compile_recipe` with typed bindings and presentation; it resolves authoring defaults itself. Use `dl_authoring_defaults` separately only when the effective choices or conflicts need inspection. The compile tool writes the full draft under private local state by default and returns a compact `draft_reference`; use that handle unchanged with `dl_editor_validate` or `dl_object_create`. For `dl_object_update`, put its `artifact_path` beside the target `object_type`, `object_id`, and fresh `expected_revision` in one change item; the server maps compiled tabs into saved data while preserving unrelated readback fields. A small existing-tab edit follows the addressed route below. Registered recipes own title, hint, tooltip, formatting, axes, labels, legend, comparison, geometry and states. Large renderer modules are packaged assets; do not read or reproduce them in prompts or output payloads. Follow the shared [presentation precedence](../../datalens-dashboard/references/composition.md#effective-presentation-and-native-selectors). Treat a styling choice explicitly requested from a reference as an explicit override; passing the reference alone does not elevate its styling above project or user choices.
+For a new visual or requested redesign, follow [named templates](templates.md). Read the catalog once per task and the schema once per distinct family. Call `dl_compile_recipe` with the template name and typed bindings. The compiler also resolves the current profile. The compile tool writes the full draft under private local state by default and returns a compact `draft_reference`; use that handle unchanged with `dl_editor_validate` or `dl_object_create`. For `dl_object_update`, put its `artifact_path` beside the target `object_type`, `object_id`, and fresh `expected_revision` in one change item; the server maps compiled tabs into saved data while preserving unrelated readback fields. A small existing-tab edit follows the addressed route below. Registered recipes own title, hint, tooltip, formatting, axes, labels, legend, comparison, geometry and states. Large renderer modules are packaged assets; do not read or reproduce them in prompts or output payloads. Follow the shared [presentation precedence](../../datalens-dashboard/references/composition.md#effective-presentation-and-native-selectors). Treat a styling choice explicitly requested from a reference as an explicit override; passing the reference alone does not elevate its styling above project or user choices.
 
 Editor execution is source data, Prepare transformation, then rendering. Use valid source aliases and the exact tabs for the variant. Do not assume Node.js, `libs/sql/v1`, arbitrary npm packages, or browser APIs exist. Preserve arguments passed through `wrapFn`. A static check is reported as `static/source contract checked; live result not checked` until a real DataLens runtime read or host browser inspection proves the result.
 
@@ -58,10 +58,11 @@ const object = read.object;
 const allowed = {
   table_node: ["meta", "params", "sources", "prepare", "config", "controls", "activities"],
   d3_node: ["meta", "params", "sources", "prepare", "controls", "config", "activities"],
-  "advanced-chart_node": ["meta", "params", "sources", "prepare", "controls"],
+  "advanced-chart_node": ["meta", "params", "sources", "prepare", "controls", "activities"],
   markdown_node: ["meta", "params", "sources", "controls", "prepare"],
   control_node: ["meta", "params", "sources", "controls", "activities"],
 };
+// Проверяем допустимые вкладки по схеме активной установки перед изменением.
 const names = allowed[object.type]?.slice();
 if (!names) throw new Error("Unsupported Editor subtype: " + object.type);
 const tabs = Object.fromEntries(names.filter(name => name in object.data).map(name => {
@@ -76,6 +77,12 @@ text(result.structuredContent ?? result);
 ```
 
 Projected tabs, including Controls, Activities and Meta aliases, remain verbatim.
+Create/update formats supplied JavaScript tabs locally with two-space indentation
+and a 100-column wrapping target. Literal contents stay intact. The server rejects
+formatting that changes the syntax tree. Diff and readback use formatted source.
+Unsupplied tabs and Meta remain unchanged. To format an existing tab, submit its
+current source through the usual revision-guarded update. Publish uses the saved
+revision unchanged. Keep local source readable too. Do not minify generated data.
 Validate the exact tabs being written; never remove a supplied tab to make validation
 pass. `validation_scope: "supplied_tabs"` checks only the supplied fragment and
 reports its scope. New complete drafts use the default `complete_draft` contract;
@@ -89,7 +96,7 @@ SDK 3.0.0 carries Table Controls, Table/Gravity Config and Markdown Sources/Cont
 Activities is documented only for Table, Gravity and Selector; the existing raw
 update/import carrier preserves it. The typed create builder has no Activities
 setter and returns a scoped unsupported error before dispatch. Do not discard it
-or upgrade the SDK blindly. See the [compatibility matrix](../../../docs/testing/docs-api-compatibility.md).
+or upgrade the SDK blindly. See the [installation and SDK boundaries](../../datalens-inspect/references/installation-and-sdk.md).
 
 ### Native calendar inputs
 
@@ -127,10 +134,12 @@ Use the selected Editor runtime's supported `Editor.generateHtml`/table renderin
 
 ## Exact reusable compositions
 
+Use the [installed templates](templates.md) for these compositions. The fields below describe the underlying family. A named template can supply structural fields such as `view`, series type, calendar window and KPI flags.
+
 - `kpi_sparkline`: independent responsive KPI, metric label, widget-owned title and hint by default, current value plus rounded delta badge, large previous-value block, filled trend with missing-point gaps. Bind `metric`, `date`, `comparison` and either `source` or `prepared_data` (`value`, `previous`, `points` of date/value). Use `labels.precision` for fractional/currency metrics; counts default to zero decimals. Comparison method and dates come from the source; cumulative lag is not a previous non-overlapping window.
-- `comparison_matrix`: version/status columns supply `key` and all six `headers` in release scope, release target, CI/IS, release status, assembly, version-type order. Rows supply label and cells with value/status plus optional provenance. Status keys: `noChange`, `hwChange`, `swChange`, `blChange`, `missing`, `manual_not_applicable`, `config_error`. Identical child labels remain separate across parent groups. Numeric current/previous rows remain a distinct comparison mode; never invent extra headers to pass them off as a version matrix. Give six headers and body sufficient height for scrolling.
-- `weekly_totals_table`: preserve ordered groups, ISO week labels and manual height, with 132/82/96 default widths and bottom/right totals. For ratios, averages or distinct counts supply correct source-computed row, column and grand totals; summing aggregated cells is not valid.
-- `period_series`: Advanced Editor line/bar period family, independent of native `time_comparison`. Bind `metric`, `date`, `comparison`, and source or prepared data with `categories`, `comparisonCategories` (or ranges), and `series`. Each series has `name`, `type` (`line`/`bar`), `color`, `values`, optional `comparisonValues`, `comparisonLegendName`, `format` (`integer`, `decimal1`, `decimal2`, `percent`), and explicit `summaryValue` when appropriate. Optional current/comparison ranges preserve partial-period semantics in hover. Missing/future points are null, not zero. Source owns cutoffs and alignment; the renderer does not infer business dates. Native/widget title ownership suppresses the body title.
+- `comparison_matrix` keeps versions as strings. Each column supplies a `key` and `headers` in ancestor order for the actual levels. Set `table.header_rows` for their business labels. Rows supply `label` and cells with `value`, `status`, optional `manual_status` and provenance. Distinguish `noChange`, `hwChange`, `swChange`, `blChange`, `missing`, `manual_not_applicable`, `config_error` and unknown values. Keep identically named children separate across parent groups. Use current and previous values for numeric comparisons. Check the last column, manual classifications and the sticky header after scrolling.
+- `weekly_totals_table`: wrap long group names and preserve ordered groups, ISO week labels and manual height, with 132/82/96 default widths and bottom/right totals. For ratios, averages or distinct counts supply correct source-computed row, column and grand totals; summing aggregated cells is not valid.
+- `period_series`: Advanced Editor line/bar period family, independent of native `time_comparison`. Bind `metric`, `date`, `comparison`, and source or prepared data with `categories`, `comparisonCategories` (or ranges), and `series`. Each series has `name`, `type` (`line`/`bar`), `color`, `values`, optional `comparisonValues`, `comparisonLegendName`, `format` (`integer`, `decimal1`, `decimal2`, `percent`), and explicit `summaryValue` when appropriate. Optional current/comparison ranges preserve partial-period semantics in hover. Missing/future points are null, not zero. Source owns cutoffs and alignment; the renderer does not infer business dates. Widget title ownership suppresses the body title. Inspect endpoint dates and extrema after resizing. Check label placement against every current and prior line. Check both signs and suppress duplicate totals.
 - `heatmap`: Advanced Editor matrix with explicit `rows`, `columns`, `metric` bindings and a source or prepared data returning aligned `row_labels`, `column_labels`, `values` (at most 10,000 cells). The source owns grouping and aggregation; null means missing and zero remains a value. All column labels remain present, with horizontal scrolling when formatted cells cannot fit. `heatmap.color`, `heatmap.missing_label` and optional `geometry.minimum_width` come from the selected profile or reference.
 
 A synthetic scenario may explicitly use prepared data. It proves composition, not live business-source connectivity. Inspect normal/compact viewport, hover, scroll, and saved/published runtime; successful compilation or a profile name is not visual acceptance.
@@ -141,7 +150,9 @@ Across recipes, preserve source semantics: NULL or unknown stays missing rather 
 
 KPI presentation uses `kpi.direction` (`higher_is_better`, `lower_is_better`, `neutral`), `kpi.delta_kind` (`relative`, `absolute`, `percentage_points`), and `kpi.value_scale` (`null`, `fraction`, `percent`). The same keys on the `metric` binding seed semantics; selected profile/reference values and explicit presentation overrides take precedence. Keep known accepted metric polarity explicit; unknown direction remains neutral. Relative delta is `(current - previous) / abs(previous)`; a zero base is undefined, never Infinity. Absolute delta retains metric units; percentage points respect fraction/percent scale. Preserve raw point precision when formatting body and tooltip.
 
-The `date` binding accepts `mode` (`auto`, `calendar`, `temporal`, `ordinal`) and `granularity` (`day`, `week`, `month`). Known calendar grids use UTC boundaries (monthly points use month starts) and fill absent periods with null; filling the sparkline grid never recomputes the source KPI total. Irregular ISO dates use proportional elapsed-time spacing. Explicit `ordinal` comparisons retain their aligned positions. Do not connect gaps or replace signed observations with zero.
+Check how the current and previous values read together. If both round to the same label, or a tiny change crosses a rounding boundary, show enough digits to explain the change. For instance, 8.137 and 8.132 differ by 0.005. Keep signs on small changes such as +0.4%. Reserve <1% for standalone shares. The KPI recipe and the period chart tooltip do this automatically. Test a near tie, a zero base, missing history and a hidden comparison.
+
+The `date` binding accepts `mode` (`auto`, `calendar`, `temporal`, `ordinal`) and `granularity` (`day`, `week`, `month`, `quarter`, `year` or explicit `auto` with an aggregation contract). Known calendar grids use UTC boundaries (monthly points use month starts) and fill absent periods with null; filling the sparkline grid never recomputes the source KPI total. Irregular ISO dates use proportional elapsed-time spacing. Explicit `ordinal` comparisons retain their aligned positions. Do not connect gaps or replace signed observations with zero.
 
 A shared renderer change belongs to its owning source project and affects its consumers. Establish that scope first, check the changed family on representative permitted consumers, and preserve unrelated bindings. Do not apply the shared-renderer delivery cycle to a local tab or metadata edit.
 
@@ -158,3 +169,7 @@ Separate query count, returned rows/bytes, source elapsed time, available physic
 After a visual edit, inspect the affected element in Browser after API and applicable data checks. For a responsive recipe, compare a wide viewport and 420 px, scrolling to all required data and checking hover and legend interactions. Diagnose recipe renderer, dashboard geometry and native host separately. Do not patch host limitations with unsupported CSS or claim that a backend save fixed rendering.
 
 Show a title once through its agreed owner. Hints explain the metric rather than saying done/calculated. Preserve manual heights and widths as project baselines, not universal defaults; tables must remain readable, multiline values accessible, and required columns retained through supported scrolling. Verify tooltip/legend meaning and NULL versus zero when relevant. A screenshot does not verify CSV/XLSX; check export separately only when requested.
+
+## Durable local update artifacts
+
+Issued recipe artifacts are retained until explicit cleanup, including after another compile or restart. A custom Editor update may use `artifact_path` plus `artifact_sha256` and `expected_revision`. The JSON contains `object_type`, `object_id`, `expected_revision`, observed `variant`, changed filename-keyed `tabs`, and optionally `name`. Review the bytes/hash and use `dl_object_diff` with the same artifact arguments to inspect scope without returning all JavaScript. Apply through `dl_object_update`; it checks hash, target, subtype and revision, preserves other tabs and returns changed paths. Local artifacts do not change host approvals or authorize a rejected write. Compiled recipes retain their separate provenance checks.

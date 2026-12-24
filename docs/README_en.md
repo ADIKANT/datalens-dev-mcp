@@ -1,23 +1,30 @@
-# datalens-dev-mcp 1.0 documentation
+# datalens-dev-mcp documentation
 
 [Русский](README.md) · **English** · [Project home](../README_en.md)
 
-`datalens-dev-mcp` is a local Codex plugin and Python stdio backend for direct typed Yandex DataLens operations. The model selects one of five domain skills; the server contains no task compiler, journal, or workflow engine.
+## Connection
 
-## Current contract
+[Installation](installation.md) · [Codex](codex_setup_en.md) · [Cloud and Enterprise](configuration_en.md) · [Diagnostics](access_en.md) · [Safety](local-only-safety-model_en.md)
 
-- [Installation](installation.md) — wheel, plugin manifest, and checkout-independent verification.
-- [26 MCP tools](tools_en.md) — the closed read, authoring, write, and maintenance surface.
-- [Visual property consumers](authoring-property-consumers.md) — where recipe properties are applied and what still needs runtime evidence.
-- [Supported SDK/API operations](../src/datalens_dev_mcp/schemas/supported-operations.json) — backend, version, and static boundary for each method.
-- [62-outcome coverage map](../src/datalens_dev_mcp/schemas/capability-coverage.json) — a direct owner and honest boundary, not an executable router.
+Check the running build with `dl_server_info`. The active process defines its input schemas through `tools/list`. Check provider contracts, deployment support, account permissions and observed execution separately.
+
+## Working with DataLens
+
+- [Tool reference](tools_en.md) and [example arguments](datalens/api_examples.md)
+- [Workflow](autonomous-workflow.md), [technology selection](route-policy_en.md), [recipes](datalens/implemented_charts.md) and [property consumers](authoring-property-consumers.md)
+- [JavaScript and Wizard](editor-authoring.md), [data verification](data-validation.md) and [visual acceptance](datalens/template_quality_gate.md)
+- [Saving and publishing](safe-apply_en.md), [reports and workbook transfer](workbook-transfer.md)
+- [Access and administration](administration.md), [SQL](sql.md), [DataLens Platform](platform.md)
 
 ## Domain skills
 
-- [Inspect](../skills/datalens-inspect/SKILL.md)
-- [Dataset and Wizard](../skills/datalens-dataset-wizard/SKILL.md)
-- [Editor](../skills/datalens-editor/SKILL.md)
-- [Dashboard](../skills/datalens-dashboard/SKILL.md)
-- [Maintenance](../skills/datalens-maintenance/SKILL.md)
+| Area | Skill | Area | Skill |
+|---|---|---|---|
+| Inspection | [Inspect](../skills/datalens-inspect/SKILL.md) | Dashboards | [Dashboard](../skills/datalens-dashboard/SKILL.md) |
+| Datasets | [Dataset and Wizard](../skills/datalens-dataset-wizard/SKILL.md) | JavaScript | [Editor](../skills/datalens-editor/SKILL.md) |
+| Administration | [Access](../skills/datalens-access-admin/SKILL.md) | Queries | [SQL](../skills/datalens-sql/SKILL.md) |
+| Infrastructure | [Platform](../skills/datalens-platform/SKILL.md) | Maintenance | [Maintenance](../skills/datalens-maintenance/SKILL.md) |
 
-The installed backend's `tools/list` is the canonical runtime contract. Older documents not linked from this index describe pre-1.0 versions and do not define the current surface or lifecycle.
+## Maintenance
+
+[Architecture](architecture/mcp_native_content_model.md) · [API coverage](datalens/api_contract_coverage.md) · [Registry](../src/datalens_dev_mcp/schemas/supported-operations.json) · [Official sources](sources_en.md) · [Updating contracts](contract-updates.md) · [Tests](testing.md) · [Editor gallery](testing/golden_runtime_gallery.md) · [Releases](testing/stable-releases.md)

@@ -9,9 +9,9 @@ widgets.
 
 Rules:
 
-- selector rows use left labels and total at most 94 percent;
+- use left labels and automatic widths with room for the actual buttons. Check the final control and every action at the narrowest supported size.
 - one calendar Period control owns the selected interval;
 - Comparison is separate, contextual to Period, and falls back only to a valid option;
 - empty selection means all when the business contract allows it; do not invent a magic `All` value;
 - controls do not mutate parameters during recalculation and defaults live only in initial/reset state;
-- automatic apply/update is off unless the accepted requirements explicitly need it.
+- apply immediately by default. Keep explicit apply and reset behavior when requested.

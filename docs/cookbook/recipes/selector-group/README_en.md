@@ -25,8 +25,7 @@ Controls use two rows and update immediately.
 
 ## What to change
 
-1. Replace Meta and Sources only; keep aliases stable.
-2. Use the CUSTOMIZE block for optional labels, palette, units, and formatting.
+Set the dataset in Meta, then check the fields in Sources and parameter names in Controls.
 
 ## Files
 

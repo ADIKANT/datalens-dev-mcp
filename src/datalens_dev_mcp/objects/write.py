@@ -4,9 +4,11 @@ import hashlib
 import json
 from copy import deepcopy
 from datetime import UTC, datetime
+from functools import wraps
 from typing import Any, Protocol
 from uuid import uuid4
 
+from datalens_dev_mcp.api.connections import CREDENTIAL_KEYS as _CREDENTIAL_KEYS
 from datalens_dev_mcp.api.errors import (
     ERROR_DIAGNOSTIC_FIELDS,
     DataLensApiError,
@@ -17,7 +19,9 @@ from datalens_dev_mcp.api.errors import (
     error_response,
     safe_error_text,
 )
+from datalens_dev_mcp.authoring.advice import advice, unique
 from datalens_dev_mcp.authoring.artifacts import resolve_artifact
+from datalens_dev_mcp.editor.formatting import format_editor_payload
 from datalens_dev_mcp.editor.validation import TAB_FIELDS as _EDITOR_ARTIFACT_TABS
 from datalens_dev_mcp.objects.relations import object_identity
 from datalens_dev_mcp.operation_store import OperationStore, normalize_operation
@@ -36,7 +40,8 @@ _EDITOR_ARTIFACT_TYPES = frozenset(
 
 class MutationBackend(Protocol):
     def create(self, draft: dict[str, Any], destination: dict[str, Any]) -> dict[str, Any]: ...
-    def update(self, object_type: str, object_id: str, snapshot: dict[str, Any]) -> dict[str, Any]: ...
+    def update(self, object_type: str, object_id: str, snapshot: dict[str, Any], *,
+               mode: str = "save", expected_connection: dict | None = None) -> dict[str, Any]: ...
     def publish(self, object_type: str, object_id: str, saved: dict[str, Any]) -> dict[str, Any]: ...
 
 
@@ -44,6 +49,18 @@ class ObjectReader(Protocol):
     def object_get(
         self, object_type: str, object_id: str, *, branch: str = "saved", revision_id: str | None = None
     ) -> dict[str, Any]: ...
+
+
+def _workbook_patch(patch: dict[str, Any]) -> dict[str, str]:
+    """Keep the public name alias while comparing the provider's title field."""
+    if not isinstance(patch, dict) or set(patch) - {"title", "name", "description"}:
+        raise InputContractError("Workbook edits support only title (or name) and description")
+    if "title" in patch and "name" in patch:
+        raise InputContractError("Use either title or name for a workbook")
+    normalized = {"title" if key == "name" else key: value for key, value in patch.items()}
+    if any(not isinstance(value, str) for value in normalized.values()) or not normalized.get("title", "x").strip():
+        raise InputContractError("Workbook title must be nonempty and description must be a string")
+    return normalized
 
 
 def semantic_merge(base: Any, patch: Any) -> Any:
@@ -56,7 +73,16 @@ def semantic_merge(base: Any, patch: Any) -> Any:
     return deepcopy(patch)
 
 
-def semantic_diff(current: Any, proposed: Any, path: str = "") -> list[dict[str, Any]]:
+def semantic_diff(current: Any, proposed: Any, path: str = "", *, address_items: bool = False) -> list[dict[str, Any]]:
+    # Only an explicitly expanded dashboard preview may expose individual view settings.
+    # Reordered collections and ambiguous IDs remain one atomic change.
+    if address_items and isinstance(current, list) and isinstance(proposed, list) and len(current) == len(proposed):
+        ids = [item.get("id") for item in current if isinstance(item, dict)]
+        if (len(ids) == len(current) and all(isinstance(key, str) and key for key in ids)
+                and len(set(ids)) == len(ids)
+                and all(isinstance(item, dict) and item.get("id") == key for item, key in zip(proposed, ids))):
+            return [change for i, item in enumerate(current)
+                    for change in semantic_diff(item, proposed[i], f"{path}/{i}", address_items=True)]
     if isinstance(current, dict) and isinstance(proposed, dict):
         changes: list[dict[str, Any]] = []
         for key in sorted(set(current) | set(proposed)):
@@ -66,7 +92,7 @@ def semantic_diff(current: Any, proposed: Any, path: str = "") -> list[dict[str,
             elif key not in proposed:
                 changes.append({"path": child, "before": deepcopy(current[key]), "after": None})
             else:
-                changes.extend(semantic_diff(current[key], proposed[key], child))
+                changes.extend(semantic_diff(current[key], proposed[key], child, address_items=address_items))
         return changes
     return (
         [] if _json_equal(current, proposed) else [{"path": path or "/", "before": deepcopy(current), "after": deepcopy(proposed)}]
@@ -76,6 +102,9 @@ def semantic_diff(current: Any, proposed: Any, path: str = "") -> list[dict[str,
 def _json_equal(current: Any, proposed: Any) -> bool:
     # Python equates True with 1, including inside lists. These are different
     # JSON values and cannot authorize skipping a requested change.
+    # JSON has one number type: providers may serialize SDK 18.0 as 18.
+    if type(current) in (int, float) and type(proposed) in (int, float):
+        return current == proposed
     if type(current) is not type(proposed):
         return False
     if isinstance(current, dict):
@@ -83,6 +112,44 @@ def _json_equal(current: Any, proposed: Any) -> bool:
     if isinstance(current, list):
         return len(current) == len(proposed) and all(_json_equal(a, b) for a, b in zip(current, proposed))
     return current == proposed
+
+
+_ENTRY_KEYS = frozenset({
+    "id", "entryId", "entry_id", "objectId", "workbookId", "workbook_id", "collectionId", "collection_id",
+    "tenantId", "tenant_id", "organizationId", "orgId", "branch", "key", "scope", "type", "template",
+    "revId", "rev_id", "revisionId", "revision_id", "savedId", "saved_id", "publishedId", "published_id",
+})
+
+
+def _check_patch_identity(current: dict[str, Any], proposed: dict[str, Any]) -> None:
+    """A patch may repeat observed identity fields, never overwrite or erase them."""
+    if not isinstance(proposed, dict):
+        raise InputContractError("Expected an object patch")
+    for name, protected in (("", _ENTRY_KEYS), ("entry", _ENTRY_KEYS), ("dataset", {"id", "revision_id"})):
+        before = current.get(name, {}) if name else current
+        after = proposed.get(name, {}) if name else proposed
+        if not isinstance(before, dict) or not isinstance(after, dict):
+            if _json_equal(before, after):
+                continue
+            raise InputContractError(f"Cannot change the {name} wrapper")
+        for field in sorted(protected & (before.keys() | after.keys())):
+            if field not in before or field not in after or not _json_equal(before[field], after[field]):
+                location = f"{name}/" if name else ""
+                raise InputContractError(f"Provider identity or revision field /{location}{field} is read-only")
+
+
+def _owned_mutation(method):
+    @wraps(method)
+    def owned(self, *args, operation_id=None, **kwargs):
+        operation_id = operation_id or str(uuid4())
+        with self.store.mutation_lease(operation_id) as acquired:
+            if not acquired:
+                # Do not expose the other request's receipt before validating its scope/digest.
+                return {"ok": False, "status": "pending", "operation_id": operation_id,
+                        "owner_active": True, "write_replayed": False,
+                        "next_action": "A live sender owns this operation; inspect its receipt after it returns"}
+            return method(self, *args, operation_id=operation_id, **kwargs)
+    return owned
 
 
 class ObjectMutationService:
@@ -93,35 +160,117 @@ class ObjectMutationService:
         self.store = store or OperationStore()
         self.provider_scope = provider_scope
 
+    def _active_registry(self, draft):
+        caps = getattr(self.backend, "capabilities", None)
+        methods = {"wizard_chart": "createWizardChart", "dashboard": "createDashboard",
+                   "ql_chart": "createQLChart", "connection": "createConnection", "report": "createReport"}
+        if caps and draft.get("object_type") in methods:
+            caps.require(methods[draft["object_type"]])
+            return caps.registry
+        return None
+
+    def _validate_visual_change(self, kind, current, proposed, patch=None):
+        if kind not in {"dashboard", "report", "wizard_chart"}:
+            return
+        from datalens_dev_mcp.api.schemas import OperationRegistry
+
+        document = proposed.get("entry", proposed)
+        if not isinstance(document, dict) or not isinstance(document.get("data"), dict):
+            return
+        capabilities = getattr(self.backend, "capabilities", None)
+        config = getattr(self.backend, "config", None)
+        registry = capabilities.registry if capabilities else OperationRegistry.load(
+            getattr(config, "installation", "yacloud"), getattr(config, "api_version", "3")
+        )
+        if kind == "wizard_chart":
+            # Keep v2 on its dedicated converter. The SDK repeats this check on
+            # fresh state and resolves any field types needed for a comparison.
+            if str(registry.metadata.get("api_version", getattr(config, "api_version", "3"))) == "3":
+                from datalens_dev_mcp.wizard.native import validate_native_change
+
+                validate_native_change(current, proposed, registry)
+            return
+        from datalens_dev_mcp.dashboard.references import check_widget_references
+
+        previous = current.get("entry", current).get("data")
+        method = "updateDashboard" if kind == "dashboard" else "updateReport"
+        normalized = check_widget_references(document["data"], registry, method, previous=previous)
+        if normalized and patch is not None:
+            # The entire array is the provider replacement unit. Readback must compare
+            # the normalized intent, not the legacy spelling supplied in the delta.
+            patch.get("entry", patch)["data"]["tabs"] = deepcopy(document["data"]["tabs"])
+
     def diff(
         self, object_type: str, object_id: str, patch: dict[str, Any] | None = None, *,
-        dashboard_patch: dict[str, Any] | None = None, include_proposed: bool = False
+        restore: dict[str, Any] | None = None,
+        dashboard_patch: dict[str, Any] | None = None, report_patch: dict[str, Any] | None = None,
+        include_proposed: bool = False,
+        artifact_path: str | None = None, artifact_sha256: str | None = None, expected_revision: str | None = None,
     ) -> dict[str, Any]:
-        if (patch is None) == (dashboard_patch is None):
-            raise InputContractError("Supply exactly one of patch or dashboard_patch")
+        if sum(value is not None for value in (patch, dashboard_patch, report_patch, artifact_path, restore)) != 1:
+            raise InputContractError("Supply exactly one of patch, dashboard_patch, report_patch, restore or artifact_path")
+        if restore is not None:
+            from datalens_dev_mcp.objects.backup import restore_patch
+
+            patch = restore_patch({"object_type": object_type, "object_id": object_id, "restore": restore}, self.provider_scope)
+        artifact = None
+        if artifact_path is not None:
+            artifact = _resolve_update_change({"object_type": object_type, "object_id": object_id,
+                "artifact_path": artifact_path, **({"artifact_sha256": artifact_sha256} if artifact_sha256 else {}),
+                **({"expected_revision": expected_revision} if expected_revision else {})})
+            patch = artifact["patch"]
+        elif artifact_sha256 is not None or expected_revision is not None:
+            raise InputContractError("artifact_sha256/expected_revision in diff require artifact_path")
         if dashboard_patch is not None and object_type != "dashboard":
             raise InputContractError("dashboard_patch requires object_type dashboard")
         current = self.reader.object_get(object_type, object_id, branch="saved")
-        if dashboard_patch is not None:
+        if current.get("revision_status") == "unverified":
+            raise InputContractError("A saved revision is required to prepare a replacement")
+        if current.get("source_contract_verified") is False:
+            raise InputContractError("Cannot prepare a replacement for an unverified Dataset source type")
+        if (restore is not None or artifact) and (not _usable_full_read(current)
+                or expected_revision and current.get("identity", {}).get("revision_id") != expected_revision
+                or artifact and artifact.get("artifact_variant") and current.get("observed_identity", {}).get("subtype") != artifact["artifact_variant"]):
+            raise InputContractError("Artifact diff requires complete saved state with the expected revision and subtype")
+        if report_patch is not None:
+            from datalens_dev_mcp.authoring.reports import edit_report
+
+            if object_type != "report" or not _usable_full_read(current):
+                raise InputContractError("report_patch requires the full saved report")
+            proposed, patch = edit_report(current["object"], report_patch)
+        elif dashboard_patch is not None:
             from datalens_dev_mcp.dashboard.composition import apply_dashboard_patch
 
             if not _usable_full_read(current):
                 raise InputContractError("dashboard_patch requires complete full saved state")
             proposed, _ = apply_dashboard_patch(current["object"], dashboard_patch)
         else:
-            proposed = semantic_merge(current["object"], patch)
-        changes = semantic_diff(current["object"], proposed)
+            if object_type == "workbook":
+                patch = _workbook_patch(patch)
+            proposed = semantic_merge(current["object"], format_editor_payload(patch, object_type, current=current["object"]))
+        from datalens_dev_mcp.api.legacy_documents import validate_legacy_edit
+
+        _check_patch_identity(current["object"], proposed)
+        self._validate_visual_change(object_type, current["object"], proposed)
+        validate_legacy_edit(self.backend, object_type, current["object"], proposed, addressed=dashboard_patch is not None)
+        changes = semantic_diff(_recordable(current["object"], object_type), _recordable(proposed, object_type),
+                                address_items=dashboard_patch is not None and include_proposed)
         result = {
             "ok": True,
             "identity": current["identity"],
             "changes": _compact_diff(changes),
             "changed_field_count": len(changes),
             "diff_complete": len(changes) <= 50,
+            "warnings": advice(proposed if object_type in {"dashboard", "report"} else patch or {},
+                               current=current["object"]),
         }
         if include_proposed:
-            result["proposed"] = proposed
+            result["proposed"] = _recordable(proposed, object_type)
+        if artifact:
+            result.update(artifact_sha256=artifact_sha256, expected_revision=expected_revision)
         return result
 
+    @_owned_mutation
     def create_objects(
         self,
         drafts: list[dict[str, Any]],
@@ -146,37 +295,46 @@ class ObjectMutationService:
         # existing per-item receipt and replay/unknown-outcome contract.
         from datalens_dev_mcp.authoring.validation import _validate_supported_draft
 
+        retained = {"completed", "resolved", "uncertain"}
         invalid = False
         for index, draft in enumerate(drafts):
-            if items[index].get("status") in {"completed", "uncertain"}:
+            if items[index].get("status") in retained:
                 continue
-            if any(key in draft for key in ("wizard", "dashboard", "recipe_id")):
-                try:
-                    errors, _ = _validate_supported_draft(draft, str(draft.get("object_type")))
+            try:
+                draft = drafts[index] = format_editor_payload(draft, str(draft.get("object_type")))
+                registry = self._active_registry(draft)
+                items[index]["warnings"] = advice(draft, prefix=f"drafts/{index}/", registry=registry)
+                if draft.get("object_type") == "report" or any(
+                        key in draft for key in ("wizard", "dashboard", "recipe_id", "connection", "ql")):
+                    errors, _ = _validate_supported_draft(
+                        draft, str(draft.get("object_type")),
+                        installation=getattr(getattr(self.backend, "config", None), "installation", "yacloud"),
+                        registry=registry)
                     if errors:
                         error = errors[0]
                         raise InputContractError(f"{error['path']}: {error['message']}")
-                except (ValueError, TypeError) as exc:
-                    self._failure(items[index], exc)
-                    invalid = True
+            except (DataLensApiError, ValueError, TypeError) as exc:
+                self._failure(items[index], exc)
+                invalid = True
         if invalid:
             return self._save(record)
         preflight = getattr(self.backend, "validate_create_batch", None)
         if callable(preflight):
-            skipped = {index for index, item in enumerate(items) if item.get("status") in {"completed", "uncertain"}}
+            skipped = {index for index, item in enumerate(items) if item.get("status") in retained}
             failures = preflight(drafts, destination, skip_indices=skipped)
             for index, error in failures:
                 self._failure(items[index], error)
             if failures:
                 return self._save(record)
+        last_saved = None
         for index, draft in enumerate(drafts):
             item = items[index]
-            if item.get("status") in {"completed", "uncertain"}:
+            if item.get("status") in retained:
                 continue
             by_key = {row["key"]: row for row in items}
             if any(by_key[dep]["status"] != "completed" for dep in draft.get("depends_on", [])):
                 item.update(status="pending", code="dependency_not_completed")
-                self._save(record)
+                last_saved = self._save(record)
                 continue
             try:
                 ids = {
@@ -187,6 +345,12 @@ class ObjectMutationService:
                 draft = bind_object_references(draft, ids)
                 item["intent"] = _create_intent(draft, destination)
                 item["desired"] = _create_desired(draft)
+                prepare = getattr(self.backend, "prepare_create", None)
+                prepared = prepare(draft, destination) if callable(prepare) else None
+                if prepared is not None:
+                    draft = prepared["draft"]
+                    item["desired"] = _recordable(prepared["expected_readback"], draft["object_type"])
+                    item["create_recovery"] = _recordable(prepared["recovery"])
                 self._begin(record, item)
                 response = self.backend.create(draft, destination)
                 object_id = str(response.get("object_id") or response.get("id") or "")
@@ -194,18 +358,18 @@ class ObjectMutationService:
                     raise UncertainWriteError("create returned no object id")
                 item["target"] = {"object_type": str(draft["object_type"]), "object_id": object_id}
                 if isinstance(response.get("expected_readback"), dict):
-                    item["desired"] = _recordable(response["expected_readback"])
+                    item["desired"] = _recordable(response["expected_readback"], draft["object_type"])
                 self._returned(record, item, response)
                 value = response.get("object") or {}
                 if draft["object_type"] == "connection" and value.get("operation") is not None:
                     # The response's operation is an opaque object in the API
                     # contract. No generic connection-operation read is exposed;
                     # an id or a guessed `done` field cannot establish readiness.
-                    item["connection_operation"] = _recordable(value["operation"])
+                    item["connection_operation"] = _recordable(value["operation"], "connection")
                     item.update(status="uncertain", code="connection_operation_incomplete",
                                 next_action="Connection id retained; async operation completion is not verified. "
                                             "No supported generic operation poll; do not repeat create.")
-                    self._save(record)
+                    last_saved = self._save(record)
                     continue
                 self._verify_readback(item, branch="saved")
             except ReceiptPersistenceError:
@@ -215,19 +379,27 @@ class ObjectMutationService:
                 self._failure(item, exc)
             except (DataLensApiError, ValueError, TypeError) as exc:
                 self._failure(item, exc)
-            self._save(record)
-        return self._save(record)
+            last_saved = self._save(record)
+        result = last_saved or self._save(record)
+        if any(item.get("status") == "uncertain" and item.get("create_recovery") for item in items):
+            return self._reconcile(record["operation_id"])
+        return result
 
+    @_owned_mutation
     def update_objects(
         self, changes: list[dict[str, Any]], *, delivery_mode: str = "save", operation_id: str | None = None
     ) -> dict[str, Any]:
-        if delivery_mode != "save":
-            raise InputContractError("update delivery_mode must be 'save'; publish is an explicit later operation")
+        if delivery_mode not in {"save", "publish"} or (delivery_mode == "publish"
+                and any(change.get("object_type") != "dataset" for change in changes)):
+            raise InputContractError("update delivery_mode=publish requires only Dataset changes and creates new revisions")
         try:
-            changes = [_resolve_update_change(change) for change in changes]
+            if delivery_mode != "save" and any("restore" in change for change in changes):
+                raise InputContractError("Restore creates a saved revision. Review it before publication")
+            changes = [_resolve_update_change(change, scope=self.provider_scope) for change in changes]
         except (ValueError, TypeError) as exc:
             raise InputContractError(safe_error_text(exc)) from exc
-        admitted, record = self._record("update", {"changes": changes}, operation_id)
+        admitted, record = self._record("update", {"changes": changes,
+                                       **({"delivery_mode": "publish"} if delivery_mode == "publish" else {})}, operation_id)
         if not admitted:
             return record
         items = self._items(record, changes, lambda c, i: f"{c.get('object_type')}:{c.get('object_id')}")
@@ -256,6 +428,7 @@ class ObjectMutationService:
                         invalid = True
         if invalid:
             return self._save(record)
+        last_saved = None
         for index, change in enumerate(changes):
             item = items[index]
             if item.get("status") in {"completed", "resolved", "uncertain", "blocked"}:
@@ -263,13 +436,22 @@ class ObjectMutationService:
             object_type, object_id = str(change["object_type"]), str(change["object_id"])
             try:
                 current = preflight_states.get(index) or self.reader.object_get(object_type, object_id, branch="saved")
+                if change.get("artifact_variant"):
+                    subtype = (current.get("observed_identity") or {}).get("subtype")
+                    if subtype != change["artifact_variant"]:
+                        raise InputContractError("custom Editor artifact requires the exact observed renderer subtype")
+                if current.get("source_contract_verified") is False:
+                    item.update(status="blocked", code="unverified_source_type", warnings=current["warnings"],
+                                next_action="Verify the source contract before replacing the Dataset.")
+                    last_saved = self._save(record)
+                    continue
                 if not _usable_full_read(current):
                     item.update(
                         status="blocked",
                         code="full_read_required",
                         next_action="Read a complete full saved target before preparing replacement.",
                     )
-                    self._save(record)
+                    last_saved = self._save(record)
                     continue
                 actual_revision = str(current.get("identity", {}).get("revision_id") or "")
                 expected = str(change.get("expected_revision") or "")
@@ -280,9 +462,11 @@ class ObjectMutationService:
                         expected_revision=expected,
                         observed_revision=actual_revision,
                     )
-                    self._save(record)
+                    last_saved = self._save(record)
                     continue
-                patch = deepcopy(change.get("patch") or {})
+                patch = format_editor_payload(change.get("patch") or {}, object_type, current=current["object"])
+                if object_type == "workbook":
+                    patch = _workbook_patch(patch)
                 if (object_type == "dashboard" and "data" in patch
                         and "data" not in current["object"]
                         and isinstance(current["object"].get("entry"), dict)
@@ -292,37 +476,79 @@ class ObjectMutationService:
                         "or dashboard_patch for native-ID edits; root data would not update entry/data"
                     )
                 proposed = semantic_merge(current["object"], patch)
+                if object_type == "html_page":
+                    if set(patch) - {"description", "content", "annotation"} or (
+                        "annotation" in patch and (not isinstance(patch["annotation"], dict)
+                                                   or set(patch["annotation"]) != {"description"}
+                                                   or "description" in patch)):
+                        raise InputContractError("Only HTML content and its description may be edited")
+                    if "description" in patch:
+                        patch["annotation"] = {"description": patch.pop("description")}
+                        proposed = semantic_merge(current["object"], patch)
+                if object_type == "report":
+                    if not expected or set(patch) - {"data", "meta", "annotation"}:
+                        raise InputContractError("A report edit requires expected_revision and only mutable content")
+                    if "report_patch" in change:
+                        from datalens_dev_mcp.authoring.reports import edit_report
+
+                        proposed, patch = edit_report(current["object"], change["report_patch"])
                 if "dashboard_patch" in change:
                     from datalens_dev_mcp.dashboard.composition import apply_dashboard_patch
 
                     proposed, patch = apply_dashboard_patch(current["object"], change["dashboard_patch"])
                     item["exact_dashboard_tabs"] = True
                 absent_paths = _remove_dashboard_params(proposed, change)
+                self._validate_visual_change(object_type, current["object"], proposed, patch)
+                item["warnings"] = advice(proposed if object_type in {"dashboard", "report"} else patch,
+                                          current=current["object"], prefix=f"changes/{index}/")
+                from datalens_dev_mcp.api.legacy_documents import validate_legacy_edit
+
+                _check_patch_identity(current["object"], proposed)
+                validate_legacy_edit(self.backend, object_type, current["object"], proposed,
+                                     addressed="dashboard_patch" in change, revision=expected)
                 item.update(
                     target={"object_type": object_type, "object_id": object_id},
-                    desired=_recordable(patch),
+                    desired=_recordable(patch, object_type),
                     expected_revision=actual_revision or None,
                     absent_paths=absent_paths,
-                    changes=semantic_diff(_recordable(current["object"]), _recordable(proposed)),
+                    changes=semantic_diff(_recordable(current["object"], object_type), _recordable(proposed, object_type)),
+                    delivery_mode=delivery_mode,
                 )
-                if _json_equal(current["object"], proposed):
+                if object_type == "dataset" and isinstance(proposed.get("dataset"), dict):
+                    # A description-only edit still replaces every row policy. Verify the
+                    # full rules without copying them into a compact receipt or its diff.
+                    item["dataset_workbook_id"] = current["object"].get("workbook_id")
+                    item["dataset_policy_digests"] = {
+                        key: _digest(proposed["dataset"][key]) for key in ("rls", "rls2") if key in proposed["dataset"]
+                    }
+                if change.get("artifact_sha256"):
+                    item["artifact_sha256"] = change["artifact_sha256"]
+                if delivery_mode == "save" and _json_equal(current["object"], proposed):
                     identity = current.get("identity") or {}
-                    branch = "unbranched" if object_type in {"dataset", "connection", "workbook"} else "saved"
+                    branch = "unbranched" if object_type in {"connection", "workbook"} else "saved"
                     if any(identity.get(key) != value for key, value in {
                         "object_type": object_type, "object_id": object_id, "branch": branch
                     }.items()):
                         raise InputContractError("no-op requires the exact saved target identity and branch")
                     item.update(status="completed", code="no_change", write_returned=False,
-                                observed_revision=actual_revision or None, readback=_recordable(current),
+                                observed_revision=actual_revision or None, readback=_recordable(current, object_type),
                                 evidence="fresh_saved_read_no_write")
                     item.pop("error", None)
                     item.pop("next_action", None)
-                    self._save(record)
+                    last_saved = self._save(record)
                     continue
+                if object_type == "workbook":
+                    # SDK update is a delta. Sending the full read can overwrite
+                    # untouched values, in particular a null description.
+                    proposed = {"name" if key == "title" else key: value for key, value in patch.items()
+                                if value != current["object"].get(key)}
                 self._begin(record, item)
-                response = self.backend.update(object_type, object_id, proposed)
+                options = {"mode": "publish"} if delivery_mode == "publish" else {}
+                if object_type == "connection":
+                    options["expected_connection"] = current["object"]
+                response = self.backend.update(object_type, object_id, proposed, **options)
                 self._returned(record, item, response)
-                self._verify_readback(item, branch="saved")
+                self._verify_readback(item, branch="published" if delivery_mode == "publish" else "saved")
             except ReceiptPersistenceError:
                 # Preserve the ACK/identity receipt; another save could mask it.
                 raise
@@ -330,38 +556,47 @@ class ObjectMutationService:
                 self._failure(item, exc)
             except (DataLensApiError, ValueError, TypeError) as exc:
                 self._failure(item, exc)
-            self._save(record)
-        return self._save(record)
+            last_saved = self._save(record)
+        return last_saved or self._save(record)
 
+    @_owned_mutation
     def publish_objects(self, targets: list[dict[str, Any]], *, operation_id: str | None = None) -> dict[str, Any]:
+        if any(target.get("object_type") == "datalens_skill" for target in targets):
+            raise InputContractError("DataLens skills have no published revision promotion API")
+        if any("revision_id" in target or target.get("branch", "saved") != "saved" for target in targets):
+            raise InputContractError("Publish selects the fresh saved revision; use expected_saved_revision, not revision_id or published branch")
         admitted, record = self._record("publish", {"targets": targets}, operation_id)
         if not admitted:
             return record
         items = self._items(record, targets, lambda t, i: f"{t.get('object_type')}:{t.get('object_id')}")
+        last_saved = None
         for index, target in enumerate(targets):
             item = items[index]
             if item.get("status") in {"completed", "resolved", "uncertain", "blocked"}:
                 continue
             object_type, object_id = str(target["object_type"]), str(target["object_id"])
             if object_type in {"dataset", "connection", "workbook"}:
-                item.update(status="blocked", code="object_has_no_publish_branch")
-                self._save(record)
+                item.update(status="blocked", code="dataset_revision_promotion_unsupported" if object_type == "dataset"
+                            else "object_has_no_publish_branch")
+                if object_type == "dataset":
+                    item["next_action"] = "Use dl_object_update delivery_mode=publish for explicit content publication as a new Dataset revision."
+                last_saved = self._save(record)
                 continue
             try:
                 saved = self.reader.object_get(object_type, object_id, branch="saved")
-                if not _usable_full_read(saved):
+                if not _usable_full_read(saved) and not (object_type == "html_page" and saved.get("metadata_verified")):
                     item.update(
                         status="blocked",
                         code="full_read_required",
                         next_action="Read a complete full saved target before publishing.",
                     )
-                    self._save(record)
+                    last_saved = self._save(record)
                     continue
                 observed = str(saved.get("identity", {}).get("revision_id") or "")
                 expected = str(target.get("expected_saved_revision") or "")
                 if not observed:
                     item.update(status="blocked", code="saved_revision_missing")
-                    self._save(record)
+                    last_saved = self._save(record)
                     continue
                 if expected and observed != expected:
                     item.update(
@@ -370,14 +605,14 @@ class ObjectMutationService:
                         expected_revision=expected,
                         observed_revision=observed,
                     )
-                    self._save(record)
+                    last_saved = self._save(record)
                     continue
                 item.update(
                     target={"object_type": object_type, "object_id": object_id},
                     expected_revision=observed or None,
-                    desired=_recordable(_publish_content(saved["object"])),
+                    desired={} if object_type == "html_page" else _recordable(_publish_content(saved["object"])),
                 )
-                if object_type in {"dashboard", "wizard_chart", "editor_chart", "html_page"}:
+                if object_type in {"dashboard", "wizard_chart", "editor_chart", "html_page", "report"}:
                     item["required_published_revision"] = observed
                 self._begin(record, item)
                 response = self.backend.publish(object_type, object_id, saved)
@@ -390,23 +625,64 @@ class ObjectMutationService:
                 self._failure(item, exc)
             except (DataLensApiError, ValueError, TypeError) as exc:
                 self._failure(item, exc)
-            self._save(record)
-        return self._save(record)
+            last_saved = self._save(record)
+        return last_saved or self._save(record)
 
     def get_operation(self, operation_id: str) -> dict[str, Any]:
         value = self.store.get(operation_id)
         if value is None:
             return {"ok": False, "status": "not_found", "operation_id": operation_id}
+        if value.get("provider_scope") and value["provider_scope"] != self.provider_scope:
+            raise DataLensSafetyError("Operation belongs to a different provider scope")
         return normalize_operation(value)
 
     def reconcile(self, operation_id: str, *, investigate_create: bool = False) -> dict[str, Any]:
+        with self.store.mutation_lease(operation_id) as acquired:
+            if not acquired:
+                record = self.store.get(operation_id) or {"ok": False, "status": "pending", "operation_id": operation_id}
+                if record.get("provider_scope") and record["provider_scope"] != self.provider_scope:
+                    raise DataLensSafetyError("Operation belongs to a different provider scope")
+                return {**normalize_operation(record), "owner_active": True, "write_replayed": False}
+            return self._reconcile(operation_id, investigate_create=investigate_create)
+
+    def _reconcile(self, operation_id: str, *, investigate_create: bool = False) -> dict[str, Any]:
         record = self.store.get(operation_id)
         if record is None:
             return {"ok": False, "status": "not_found", "operation_id": operation_id, "write_replayed": False}
         if record.get("provider_scope") and record["provider_scope"] != self.provider_scope:
             raise DataLensSafetyError("Operation belongs to a different provider scope; use its original configuration")
-        if not any(item.get("status") == "uncertain" for item in record.get("results", [])):
-            return {**normalize_operation(record), "write_replayed": False}
+        if record.get("sender_contract") == "leased_v1":
+            recovered = False
+            for item in record.get("results", []):
+                if item.get("status") == "pending":
+                    item.update(status="failed", dispatch_state="not_dispatched", effect_outcome="not_applied",
+                                code="interrupted_before_dispatch")
+                    recovered = True
+            if record.get("status") == "pending" and not record.get("results"):
+                record.update(status="failed", ok=False, dispatch_state="not_dispatched", effect_outcome="not_applied",
+                              next_action="Resume the original request through its mutation tool with this operation_id.")
+                self.store.put(record)
+            elif recovered:
+                self._save(record)
+        reverified = False
+        recheck_errors = {}
+        if (record.get("effect") == "create" and record.get("semantic_contract") == "typed_v2"
+                and record.get("provider_scope") == self.provider_scope and self.provider_scope
+                and record.get("request_digest") and not record.get("detail_pruned")):
+            for index, item in enumerate(record.get("results", [])):
+                if item.get("status") == "resolved":
+                    try:
+                        if self._reverify_dataset_create(item):
+                            reverified = True
+                    except DataLensApiError as exc:
+                        # Report this attempt without replacing the historical evidence.
+                        recheck_errors[index] = {"code": error_response(exc)["code"]}
+                    except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+                        recheck_errors[index] = {"code": "retained_contract_unverified"}
+        if reverified:
+            # Recompute from all remaining unverified items and Dataset validation.
+            record.pop("task_complete", None)
+        save = reverified or any(item.get("status") == "uncertain" for item in record.get("results", []))
         for item in record.get("results", []):
             if item.get("status") != "uncertain":
                 continue
@@ -418,8 +694,17 @@ class ObjectMutationService:
             object_type, object_id = str(target.get("object_type") or ""), str(target.get("object_id") or "")
             if not object_type or not object_id:
                 item["code"] = "identity_lookup_unavailable"
-                if investigate_create and record.get("effect") == "create":
+                if record.get("effect") == "create" and (investigate_create or item.get("create_recovery")):
                     self._investigate_create(item)
+                    if item.get("target"):
+                        # Persist the recovered identity before any further read.
+                        self._save(record)
+                        try:
+                            self._verify_readback(item, branch="saved")
+                            if item["status"] == "completed":
+                                item["code"] = "reconciled_applied"
+                        except (DataLensApiError, ValueError, TypeError) as exc:
+                            item.update(code="readback_unavailable", error=safe_error_text(exc))
                 continue
             if not record.get("provider_scope") and "legacy_scope_evidence" not in item:
                 retained = item.get("readback", {}).get("object", {})
@@ -434,9 +719,14 @@ class ObjectMutationService:
                 # This ACK establishes effect, never historical content correctness.
                 item["effect_outcome"] = "applied"
                 item["effect_evidence"] = "retained_provider_ack"
-            branch = "published" if record.get("effect") == "publish" else "saved"
+            branch = "published" if record.get("effect") == "publish" or item.get("delivery_mode") == "publish" else "saved"
             try:
                 self._verify_readback(item, branch=branch)
+                if record.get("semantic_contract") != "typed_v2":
+                    # Older receipts erased arbitrary credential-like business keys.
+                    # Current subset equality cannot reconstruct that lost intent.
+                    item.update(status="uncertain", write_verified=False,
+                                verification_status="historical_content_unverified")
                 current = item.get("readback") or {}
                 scope_verified = bool(record.get("provider_scope") == self.provider_scope and self.provider_scope)
                 if not record.get("provider_scope"):
@@ -447,7 +737,9 @@ class ObjectMutationService:
                                          for key in ("tenantId", "workbookId", "entryId"))
                 if item["status"] == "completed":
                     item["code"] = "reconciled_applied"
-                elif (record.get("effect") in {"update", "publish"} and item.get("write_returned")
+                elif ((record.get("effect") in {"update", "publish"}
+                       or (record.get("effect") == "create" and object_type == "dataset"))
+                      and item.get("write_returned")
                       and item.get("readback_identity_verified") and scope_verified
                       and current.get("identity", {}).get("revision_id")):
                     item.update(status="resolved", code="applied_history_unverified", write_verified=False,
@@ -460,46 +752,172 @@ class ObjectMutationService:
             except (DataLensApiError, ValueError, TypeError) as exc:
                 item.update(status="uncertain", code="readback_unavailable", error=safe_error_text(exc),
                             verification_status="unavailable")
-        result = self._save(record)
+        result = self._save(record) if save else normalize_operation(record)
+        for index, issue in recheck_errors.items():
+            result["results"][index]["reconciliation_error"] = issue
         result["write_replayed"] = False
         return result
 
+    def _reverify_dataset_create(self, item: dict) -> bool:
+        """Promote only a fully retained, acknowledged Dataset with the old source context error."""
+        from datalens_dev_mcp.api.discovery import verified_enterprise_v3
+        from datalens_dev_mcp.dataset.observed import confirm_access_recheck, retained_access_target
+
+        if (item.get("code") != "applied_history_unverified" or item.get("write_returned") is not True
+                or item.get("write_verified") is not False or item.get("effect_outcome") != "applied"
+                or item.get("continuation_requires_fresh_cas") is not True
+                or item.get("reconciled_provider_scope") != self.provider_scope
+                or item.get("response_revision_role") != "result" or not item.get("history")
+                or item.get("dispatch_state") != "dispatched" or item.get("readback_identity_verified") is not True
+                or item.get("readback_diff_complete") is not True or not item.get("readback_diff")
+                or item.get("target", {}).get("object_type") != "dataset"):
+            return False
+        previous = item["history"][-1]
+        if not all(_json_equal(item[key], previous[key]) for key in (
+                "target", "intent", "desired", "returned_revision", "observed_revision")):
+            return False
+        target = item["target"]
+        revision = item["returned_revision"]
+        book = item["intent"]["destination"]["workbook_id"]
+        identity = {**target, "branch": "saved", "revision_id": revision}
+        read = item["readback"]
+        if (not revision or revision != item["observed_revision"] or revision != item["response_revision"]
+                or not _usable_full_read(read) or read["identity"] != identity or not book
+                or item["intent"]["object_type"] != "dataset" or item["intent"]["name"] != item["desired"]["name"]
+                or not all(item["desired"]["dataset"].get(k) for k in ("sources", "source_avatars", "result_schema"))):
+            return False
+        caps = getattr(self.backend, "capabilities", None)
+        if not caps or caps.config.installation != "enterprise" or caps.config.api_version != "3":
+            return False
+        caps.require("getDataset")
+        if not verified_enterprise_v3(caps):
+            return False
+        old = read["object"]
+        caps.registry.validate("createDataset", {**item["desired"], "workbook_id": book})
+        caps.registry.validate_response("getDataset", old, request={"datasetId": target["object_id"]})
+        candidate = {k: deepcopy(v) for k, v in item.items() if k != "history"}
+        with retained_access_target(old, target["object_id"], book, revision, item["readback_diff"], caps.registry):
+            self._verify_readback(candidate, branch="saved")
+        if (candidate.get("write_verified") is not True or candidate["observed_revision"] != revision
+                or candidate["readback_diff"] or candidate["dataset_validation"]["status"] == "invalid"):
+            return False
+        # The ordinary readback checks all authored fields. Also require the
+        # retained full provider state, including non-authored fields and RLS.
+        confirm_access_recheck(old, candidate["readback"]["object"])
+        history = item.pop("history")
+        history.append(dict(item))
+        candidate.update(history=history, code="reconciled_applied")
+        candidate.pop("continuation_requires_fresh_cas")
+        item.clear()
+        item.update(candidate)
+        return True
+
     def _investigate_create(self, item: dict[str, Any]) -> None:
-        """Append bounded candidate evidence; names/content never establish ownership."""
+        """Read bounded candidates; only a persisted per-create marker can attribute."""
         intent = item.get("intent") or {}
         workbook = intent.get("destination", {}).get("workbook_id")
+        recovery = item.get("create_recovery") or {}
+        marker = recovery.get("marker")
+        desired_entry = (item.get("desired") or {}).get("entry") or {}
+        desired_meta = desired_entry.get("meta") or {}
+        marked = (intent.get("object_type") == "dashboard" and recovery.get("kind") == "dashboard_meta_v1"
+                  and recovery.get("workbook_id") == workbook and isinstance(marker, str) and len(marker) == 32
+                  and all(c in "0123456789abcdef" for c in marker)
+                  and isinstance(desired_entry.get("data"), dict) and isinstance(desired_meta, dict)
+                  and desired_meta.get("datalens_dev_mcp_create_id") == marker)
+        limit = 50 if marked else 10
+        binding = [workbook, intent.get("object_type"), marker]
+        progress = item.get("investigation_progress") or {}
+        if progress.get("binding") != binding or progress.get("completed"):
+            progress = {"binding": binding, "candidates": {}, "checked": {}, "inventory_complete": False}
+        item["investigation_progress"] = progress
         evidence: dict[str, Any] = {
             "observed_at": datetime.now(UTC).isoformat(), "workbook_id": workbook,
             "method": "getWorkbookEntries_then_exact_saved_read", "attribution": "unavailable",
             "effect_outcome": "unknown", "candidate_count": 0, "inventory_complete": False,
-            "coverage": "At most 10 inventory pages and 10 same-name candidates; absence is not non-application",
-            "limitation": "Listing/readback/revision APIs do not expose a create request-ID ownership link",
+            "coverage": f"At most 10 new inventory pages and {limit} pending candidate reads per call; not an atomic snapshot",
+            "limitation": ("Marker lookup requires complete inventory and every candidate read; copies are ambiguous"
+                           if marked else "Legacy request has no persisted correlation marker; names cannot prove ownership"),
             "candidates": [], "provider_writes": 0,
         }
+        matches = []
+        reads_complete = True
         if not workbook or not callable(getattr(self.reader, "workbook_entries", None)):
             evidence["code"] = "inventory_unavailable"
         else:
             try:
-                inventory = self.reader.workbook_entries(workbook, page_size=100, max_pages=10)
-                evidence.update(inventory_complete=inventory.get("complete") is True,
-                                page_count=inventory.get("page_count"), object_count=inventory.get("object_count"))
+                if not progress["inventory_complete"]:
+                    options = {"continuation": progress["continuation"]} if progress.get("continuation") else {}
+                    inventory = self.reader.workbook_entries(workbook, page_size=100, max_pages=10, **options)
+                    progress.update(inventory_complete=inventory.get("complete") is True and inventory.get("ok") is True,
+                                    continuation=inventory.get("continuation"))
+                    progress["page_count"] = progress.get("page_count", 0) + inventory.get("page_count", 0)
+                else:
+                    inventory = {"objects": []}
+                evidence.update(inventory_complete=progress["inventory_complete"], page_count=progress.get("page_count"))
                 candidates = [entry for entry in inventory.get("objects", [])
                               if entry.get("object_type") == intent.get("object_type")
-                              and str(entry.get("name", "")).split("/", 1)[-1] == intent.get("name")]
-                evidence.update(candidate_count=len(candidates), candidates_truncated=len(candidates) > 10)
-                for candidate in candidates[:10]:
-                    row = {"object_id": candidate["id"], "match": "name_only", "attributed": False}
+                              and (marked or str(entry.get("name", "")).rsplit("/", 1)[-1] == intent.get("name"))]
+                progress["candidates"].update({entry["id"]: entry for entry in candidates})
+                candidates = list(progress["candidates"].values())
+                pending = [candidate for candidate in candidates
+                           if not progress["checked"].get(candidate["id"], {}).get("identity_verified")]
+                evidence.update(candidate_count=len(candidates), candidates_truncated=len(pending) > limit)
+                for candidate in pending[:limit]:
+                    row = {"object_id": candidate["id"], "match": "none" if marked else "name_only", "attributed": False}
                     try:
                         current = self.reader.object_get(candidate["object_type"], candidate["id"], branch="saved")
                         entry = current.get("object", {}).get("entry", current.get("object", {}))
-                        row.update(revision_id=current.get("identity", {}).get("revision_id"),
-                                   workbook_matches=entry.get("workbookId") == workbook,
-                                   identity_verified=current.get("identity", {}).get("object_id") == candidate["id"])
+                        identity = current.get("identity") or {}
+                        valid = (_usable_full_read(current) and identity.get("object_id") == candidate["id"]
+                                 and identity.get("object_type") == intent.get("object_type")
+                                 and identity.get("branch") == "saved" and bool(identity.get("revision_id"))
+                                 and entry.get("workbookId") == workbook)
+                        row.update(revision_id=identity.get("revision_id"), workbook_matches=entry.get("workbookId") == workbook,
+                                   identity_verified=bool(valid))
+                        if not valid:
+                            reads_complete = False
+                        meta = entry.get("meta")
+                        if marked and isinstance(meta, dict) and meta.get("datalens_dev_mcp_create_id") == marker:
+                            row["match"] = "persisted_create_marker"
+                            if valid:
+                                row["marker_verified"] = True
                     except (DataLensApiError, ValueError, TypeError) as exc:
+                        reads_complete = False
                         row["read_error"] = error_response(exc)["code"]
-                    evidence["candidates"].append(row)
+                    progress["checked"][candidate["id"]] = row
+                evidence["candidates"] = list(progress["checked"].values())
+                remaining = [candidate["id"] for candidate in candidates
+                             if not progress["checked"].get(candidate["id"], {}).get("identity_verified")]
+                matches = [row["object_id"] for row in evidence["candidates"] if row.get("marker_verified")]
+                evidence["candidate_reads_complete"] = reads_complete and not remaining
+                progress["completed"] = evidence["inventory_complete"] and evidence["candidate_reads_complete"]
+                evidence.update(completed=progress["completed"], remaining_candidates=len(remaining),
+                                inventory_remaining=not evidence["inventory_complete"])
+                if marked and evidence["inventory_complete"] and evidence["candidate_reads_complete"] and len(matches) == 1:
+                    previous = deepcopy(item)
+                    previous.pop("history", None)
+                    previous.pop("investigation_history", None)
+                    item.setdefault("history", []).append(previous)
+                    item["target"] = {"object_type": "dashboard", "object_id": matches[0]}
+                    item["effect_outcome"] = "applied"
+                    item["effect_evidence"] = "persisted_create_marker_and_full_readback"
+                    evidence.update(attribution="persisted_create_marker", effect_outcome="applied")
+                    for row in evidence["candidates"]:
+                        row["attributed"] = row["object_id"] == matches[0]
+                elif marked:
+                    evidence["code"] = ("ambiguous_create_marker" if len(matches) > 1 else
+                                        "create_marker_not_observed" if not matches else "incomplete_candidate_evidence")
             except (DataLensApiError, ValueError, TypeError) as exc:
                 evidence["read_error"] = error_response(exc)["code"]
+        evidence["presence"] = ("attributed" if evidence["attribution"] != "unavailable" else
+                                "candidates_observed" if evidence["candidate_count"] else "not_observed")
+        if not item.get("target"):
+            evidence["next_action"] = (
+                "Read-only reconciliation may be repeated after new evidence or restored visibility; never repeat create. "
+                "For an old unmarked request, obtain provider request/trace correlation; current absence does not "
+                "establish its historical transaction outcome."
+            )
         item.setdefault("investigation_history", []).append(evidence)
         item["investigation"] = evidence
 
@@ -520,6 +938,13 @@ class ObjectMutationService:
         self._save(record)
 
     def _returned(self, record: dict[str, Any], item: dict[str, Any], response: dict[str, Any]) -> None:
+        from datalens_dev_mcp.api.errors import safe_diagnostic_id
+
+        if item.get("target", {}).get("object_type") == "html_page":
+            for code in response.get("provider_warnings", ()) or ():
+                value = safe_diagnostic_id(code) or "html_page_warning"
+                item.setdefault("warnings", []).append({"code": "html_provider_warning", "path": "content",
+                                                        "message": value})
         item.update(write_returned=True, code="readback_pending", dispatch_state="dispatched", effect_outcome="applied")
         value = response.get("object") or {}
         entry = value.get("entry") if isinstance(value.get("entry"), dict) else value
@@ -529,19 +954,22 @@ class ObjectMutationService:
         item["response_revision"] = revision
         item["response_revision_role"] = "precondition" if precondition else "result" if revision else "not_returned"
         item["verification_status"] = "pending"
+        if item.get("target", {}).get("object_type") == "workbook" and isinstance(value.get("operation"), dict):
+            item["workbook_operation"] = {"id": safe_diagnostic_id(value["operation"].get("id")),
+                                          "done": value["operation"].get("done") is True}
         if item.get("target", {}).get("object_type") == "connection" and value.get("operation") is not None:
-            item["connection_operation"] = _recordable(value["operation"])
+            item["connection_operation"] = _recordable(value["operation"], "connection")
         self._save(record)
 
     def _verify_readback(self, item: dict[str, Any], *, branch: str) -> None:
         target = item["target"]
         readback = self.reader.object_get(target["object_type"], target["object_id"], branch=branch)
-        item["readback"] = _recordable(readback)
+        item["readback"] = _recordable(readback, target["object_type"])
         item.pop("error", None)
         for field in ERROR_DIAGNOSTIC_FIELDS:
             item.pop(field, None)
         identity = readback.get("identity") or {}
-        allowed_branch = "unbranched" if target["object_type"] in {"dataset", "connection", "workbook"} else branch
+        allowed_branch = "unbranched" if target["object_type"] in {"connection", "workbook"} else branch
         correct_identity = (
             identity.get("object_id") == target["object_id"]
             and identity.get("object_type") == target["object_type"]
@@ -554,15 +982,61 @@ class ObjectMutationService:
             item["dataset_validation"] = dataset_validation_summary(payload["dataset"])
         payload_id, _ = object_identity(payload)
         correct_identity = correct_identity and (not payload_id or payload_id == target["object_id"])
+        if target["object_type"] == "dataset":
+            destination = item.get("intent", {}).get("destination", {})
+            if "dataset_workbook_id" in item or "workbook_id" in destination:
+                parent = item.get("dataset_workbook_id", destination.get("workbook_id"))
+                correct_identity = correct_identity and payload.get("workbook_id") == parent
         desired = item.get("desired") or {}
-        actual_intent = _readback_intent(target["object_type"], payload)
+        actual_intent = _readback_intent(target["object_type"], _recordable(payload, target["object_type"]))
         desired_intent = _readback_intent(target["object_type"], desired)
-        content_matches = _readback_contains(actual_intent, desired_intent)
-        differences = _readback_diff(_recordable(actual_intent), desired_intent)
+        if target["object_type"] == "dataset":
+            caps = getattr(self.backend, "capabilities", None)
+            _compare_dataset_policies(actual_intent, desired_intent, item.get("dataset_policy_digests", {}),
+                                      omit_empty=bool(caps and caps.registry.omits_legacy_dataset_rls))
+        metric_differences = []
+        normalizations = _dashboard_normalizations(desired) if target["object_type"] == "dashboard" else []
+        if target["object_type"] == "wizard_chart" and item.get("write_returned"):
+            imported = _wizard_workbook_import(desired_intent, item.get("intent") or {}, target["object_id"])
+            if imported is not None:
+                desired_intent = imported
+                actual_intent = actual_intent.get("entry", actual_intent)
+            caps = getattr(self.backend, "capabilities", None)
+            if (caps and caps.config.installation == "enterprise" and caps.config.api_version == "3"
+                    and caps.state("getWizardChart") == "available"):
+                from datalens_dev_mcp.wizard.native import compare_metric_default
+
+                normalizations, metric_differences = compare_metric_default(actual_intent, desired_intent, caps.registry)
+        inline_created = False
+        if target["object_type"] == "html_page":
+            from datalens_dev_mcp.maintenance import html_semantic_content
+
+            authored = desired_intent.get("content")
+            # v2 has no preview URL. An installation may echo the exact original
+            # content under versioned data. Only a byte-identical newly authored
+            # document confirms that creation. Metadata stays ineligible for edit.
+            if (getattr(getattr(self.backend, "config", None), "api_version", None) == "2"
+                    and item.get("intent") and item.get("returned_revision") == identity.get("revision_id")
+                    and identity.get("revision_id") and payload.get("savedId") == payload.get("revId") == identity["revision_id"]
+                    and readback.get("metadata_verified") and isinstance(authored, str) and authored
+                    and isinstance(payload.get("data"), dict) and payload["data"].get("content") == authored):
+                inline_created = True
+                actual_intent["content"] = authored
+            if isinstance(authored, str) and isinstance(actual_intent.get("content"), str):
+                expected_tokens = html_semantic_content(authored)
+                skip_csp = expected_tokens == html_semantic_content(authored, ignore_injected_csp=True)
+                desired_intent["content"] = expected_tokens
+                actual_intent["content"] = html_semantic_content(
+                    actual_intent["content"], ignore_injected_csp=skip_csp, ignore_provider_policy=True)
+            item["content_status"] = "matching_created_bytes" if inline_created else readback.get("content_status", "unavailable")
+        metadata_publish = target["object_type"] == "html_page" and bool(item.get("required_published_revision"))
+        complete = _usable_full_read(readback) or inline_created or (metadata_publish and readback.get("metadata_verified") is True)
+        content_matches = not metric_differences and _readback_contains(actual_intent, desired_intent)
+        differences = metric_differences + _readback_diff(_recordable(actual_intent), desired_intent)
         item["readback_diff"] = _compact_readback_diff(differences)
         item["readback_diff_complete"] = len(differences) <= 20
-        item["normalizations"] = _dashboard_normalizations(desired) if target["object_type"] == "dashboard" else []
-        item["readback_identity_verified"] = _usable_full_read(readback) and correct_identity
+        item["normalizations"] = normalizations
+        item["readback_identity_verified"] = complete and correct_identity
         item["observed_revision"] = identity.get("revision_id")
         content_matches = content_matches and all(_path_absent(payload, path) for path in item.get("absent_paths", []))
         if item.get("exact_dashboard_tabs"):
@@ -582,14 +1056,29 @@ class ObjectMutationService:
             identity.get("revision_id"),
             item.get("expected_revision"),
         }
+        if target["object_type"] == "dataset" and item.get("delivery_mode") == "publish":
+            # This adapter receives the actual update response, not an SDK input handle.
+            revision_matches = bool(returned_revision and returned_revision == identity.get("revision_id")
+                                    and returned_revision != item.get("expected_revision"))
         required_revision = item.get("required_published_revision")
         if required_revision and identity.get("revision_id") != required_revision:
             revision_matches = False
+        if metadata_publish and payload.get("publishedId") != required_revision:
+            revision_matches = False
         item["verification_checks"] = {"full_read": _usable_full_read(readback), "identity": correct_identity,
                                        "content": content_matches, "revision": revision_matches}
-        if _usable_full_read(readback) and correct_identity and content_matches and revision_matches:
+        if target["object_type"] == "workbook":
+            waiting = item.get("workbook_operation", {}).get("done") is False
+            if payload.get("status", None if waiting else "active") != "active":
+                item.update(status="uncertain", code="workbook_operation_incomplete", write_verified=False,
+                            verification_status="inconclusive",
+                            next_action="Wait for active workbook status and reconcile. Do not repeat the write.")
+                return
+        if complete and correct_identity and content_matches and revision_matches:
             item.update(status="completed", code="readback_verified", observed_revision=identity.get("revision_id"))
-            item["evidence"] = f"{allowed_branch}_readback"
+            item["evidence"] = "published_revision_pointer" if metadata_publish else f"{allowed_branch}_readback"
+            if inline_created:
+                item["evidence"] = "saved_revision_and_matching_content"
             item["write_verified"] = True
             item["verification_status"] = "verified"
             item["readback_diff"] = []
@@ -646,6 +1135,8 @@ class ObjectMutationService:
                     "effect": effect,
                     "request_digest": digest,
                     "provider_scope": self.provider_scope,
+                    **({"create_targets": [OperationStore.create_target(draft, request["destination"])
+                                           for draft in request["drafts"]]} if effect == "create" else {}),
                     "cas_targets": sorted({str(item["object_id"]) for item in
                                            request.get("changes", request.get("targets", []))
                                            if item.get("object_id") and
@@ -654,6 +1145,8 @@ class ObjectMutationService:
                                              request.get("changes", request.get("targets", []))
                                              if item.get("object_id")}),
                     "status": "pending",
+                    "sender_contract": "leased_v1",
+                    "semantic_contract": "typed_v2",
                     "next_action": "Inspect the existing receipt; an active or interrupted claim must not be replayed.",
                     "results": [],
                 }
@@ -677,13 +1170,16 @@ class ObjectMutationService:
         return record["results"]
 
     def _save(self, record: dict[str, Any]) -> dict[str, Any]:
+        warnings = unique([w for item in record.get("results", []) for w in item.get("warnings", [])])
+        if warnings:
+            record["warnings"] = warnings
         statuses = [str(item.get("status") or "pending") for item in record.get("results", [])]
         if any(value == "uncertain" for value in statuses):
             status = "uncertain"
         elif any(value == "blocked" for value in statuses):
             status = "blocked"
         elif any(value == "failed" for value in statuses):
-            status = "partial" if any(value == "completed" for value in statuses) else "failed"
+            status = "partial" if any(value in {"completed", "resolved"} for value in statuses) else "failed"
         elif statuses and "resolved" in statuses and all(value in {"completed", "resolved"} for value in statuses):
             status = "resolved"
         elif statuses and all(value == "completed" for value in statuses):
@@ -714,7 +1210,7 @@ def _create_intent(draft: dict[str, Any], destination: dict[str, Any]) -> dict[s
     result = {key: draft[key] for key in ("object_type", "name", "client_ref", "variant")
               if isinstance(draft.get(key), str)}
     result["destination"] = {key: destination[key] for key in ("workbook_id", "collection_id", "path") if key in destination}
-    result["content_sha256"] = _digest(_recordable(draft))
+    result["content_sha256"] = _digest(draft)
     result["content_fields"] = sorted(_recordable(draft))
     for kind in ("dataset", "wizard"):
         specification = draft.get(kind)
@@ -727,8 +1223,10 @@ def _create_intent(draft: dict[str, Any], destination: dict[str, Any]) -> dict[s
 def _create_desired(draft: dict[str, Any]) -> dict[str, Any]:
     snapshot = draft.get("snapshot") or draft.get("draft")
     if isinstance(snapshot, dict) and snapshot:
-        return _recordable(snapshot)
+        return _recordable(snapshot, draft.get("object_type"))
     desired = {"name": draft["name"]} if draft.get("name") else {}
+    if draft.get("object_type") == "html_page" and "content" in draft:
+        desired["content"] = draft["content"]
     tabs = draft.get("tabs")
     if isinstance(tabs, dict):
         desired["data"] = {_EDITOR_ARTIFACT_TABS[key]: value for key, value in tabs.items() if key in _EDITOR_ARTIFACT_TABS}
@@ -775,8 +1273,17 @@ def _path_absent(payload: dict[str, Any], path: list[str]) -> bool:
     return isinstance(value, dict) and path[-1] not in value
 
 
-def _resolve_update_change(change: dict[str, Any]) -> dict[str, Any]:
-    if "dashboard_patch" in change:
+def _resolve_update_change(change: dict[str, Any], *, scope: str | None = None) -> dict[str, Any]:
+    if change.get("object_type") == "datalens_skill":
+        raise InputContractError("DataLens skills support retrieval and scoped cleanup only")
+    if "restore" in change:
+        from datalens_dev_mcp.objects.backup import restore_patch
+
+        if set(change) != {"restore", "object_id", "object_type", "expected_revision"} or not change["expected_revision"]:
+            raise InputContractError("Restore requires an exact target and current expected_revision")
+        change = {**change, "patch": restore_patch(change, scope)}
+        del change["restore"]
+    if "dashboard_patch" in change or "report_patch" in change:
         from jsonschema import Draft202012Validator
 
         from datalens_dev_mcp.schemas.tool_inputs import CHANGE
@@ -784,31 +1291,43 @@ def _resolve_update_change(change: dict[str, Any]) -> dict[str, Any]:
         invalid = next(Draft202012Validator(CHANGE).iter_errors(change), None)
         if invalid is not None:
             path = "/".join(str(part) for part in invalid.path) or "change"
-            raise InputContractError(f"Invalid dashboard_patch at {path} ({invalid.validator}); use dl_object_update schema")
+            raise InputContractError(f"Invalid addressed patch at {path} ({invalid.validator}); use dl_object_update schema")
     patch = change.get("patch")
     if isinstance(patch, dict) and (patch.get("full_state") is False or patch.get("read_view", "full") != "full"):
         raise InputContractError(
             "replacement requires fresh full state; summary/projection envelopes are not write payloads"
         )
     if "artifact_path" not in change:
+        if "artifact_sha256" in change:
+            raise InputContractError("artifact_sha256 requires artifact_path")
         return deepcopy(change)
-    allowed = {"artifact_path", "object_type", "object_id", "expected_revision"}
+    allowed = {"artifact_path", "artifact_sha256", "object_type", "object_id", "expected_revision"}
     if set(change) - allowed:
         raise InputContractError(
-            "artifact updates allow only artifact_path, object_type, object_id and expected_revision"
+            "artifact updates allow only artifact_path, artifact_sha256, object_type, object_id and expected_revision"
         )
     object_type, object_id = change.get("object_type"), change.get("object_id")
     if not isinstance(object_type, str) or not object_type or not isinstance(object_id, str) or not object_id:
         raise InputContractError("artifact update requires nonempty object_type and object_id")
-    draft = resolve_artifact({"artifact_path": change["artifact_path"]})
-    if (object_type not in _EDITOR_ARTIFACT_TYPES or draft.get("object_type") not in _EDITOR_ARTIFACT_TYPES
-            or not draft.get("recipe_id") or not isinstance(draft.get("bindings"), dict)):
-        raise InputContractError("changes/artifact_path: expected unchanged dl_compile_recipe files.draft.json with "
-                                 "recipe_id, bindings, config and tabs; raw Editor tabs require an explicit "
-                                 "revision-guarded patch, or dl_editor_validate(draft={variant,tabs}) for static validation")
-    from datalens_dev_mcp.authoring.validation import _validate_supported_draft
+    draft = resolve_artifact({key: change[key] for key in ("artifact_path", "artifact_sha256") if key in change})
+    if object_type not in _EDITOR_ARTIFACT_TYPES or draft.get("object_type") not in _EDITOR_ARTIFACT_TYPES:
+        raise InputContractError("changes/artifact_path requires an Editor artifact and target")
+    custom = not draft.get("recipe_id")
+    if custom:
+        from datalens_dev_mcp.editor.validation import validate_editor_draft
 
-    errors, _ = _validate_supported_draft(draft, draft["object_type"])
+        if set(draft) - {"object_type", "object_id", "expected_revision", "variant", "tabs", "name"}:
+            raise InputContractError("custom Editor update artifact allows only target identity/revision, variant, tabs and optional name")
+        if (not change.get("artifact_sha256") or not change.get("expected_revision")
+                or draft.get("object_id") != object_id or draft.get("expected_revision") != change["expected_revision"]
+                or draft.get("object_type") != object_type):
+            raise InputContractError("custom Editor artifact requires reviewed artifact_sha256 and matching "
+                                     "object_type, object_id, expected_revision in the artifact and change")
+        errors = validate_editor_draft({**draft, "validation_scope": "supplied_tabs"})["issues"]
+    else:
+        from datalens_dev_mcp.authoring.validation import _validate_supported_draft
+
+        errors, _ = _validate_supported_draft(draft, draft["object_type"])
     if errors:
         raise InputContractError(f"changes/artifact_path/{errors[0]['path']}: {errors[0]['message']}")
     tabs = draft.get("tabs")
@@ -828,6 +1347,7 @@ def _resolve_update_change(change: dict[str, Any]) -> dict[str, Any]:
         "object_id": object_id,
         "expected_revision": change.get("expected_revision"),
         "patch": patch,
+        **({"artifact_variant": draft["variant"], "artifact_sha256": change["artifact_sha256"]} if custom else {}),
     }
 
 
@@ -837,9 +1357,15 @@ def _digest(value: Any) -> str:
 
 
 def _contains(actual: Any, expected: Any) -> bool:
+    if _is_redacted(expected) or _is_redacted(actual):
+        return False
     if isinstance(expected, dict):
         return isinstance(actual, dict) and all(
             key in actual and _contains(actual[key], value) for key, value in expected.items()
+        )
+    if isinstance(expected, list):
+        return isinstance(actual, list) and len(actual) == len(expected) and all(
+            _contains(a, e) for a, e in zip(actual, expected)
         )
     return _json_equal(actual, expected)
 
@@ -858,6 +1384,21 @@ def _usable_full_read(readback: dict[str, Any]) -> bool:
     )
 
 
+def _wizard_workbook_import(desired: dict, intent: dict, object_id: str) -> dict | None:
+    """A retained create receipt can contain the original Wizard response snapshot."""
+    workbook = intent.get("destination", {}).get("workbook_id")
+    if not workbook or not intent.get("name") or "snapshot" not in intent.get("content_fields", ()):
+        return None
+    source = desired.get("entry", desired)
+    if (not isinstance(source, dict) or not source.get("entryId") or not source.get("type")
+            or not isinstance(source.get("data"), dict)):
+        return None
+    # The raw converter takes the chart and annotation from the template.
+    # Identity, workbook and name must match the acknowledged destination.
+    result = {key: source[key] for key in ("data", "annotation", "type", "version") if key in source}
+    return dict(result, entryId=object_id, workbookId=workbook, name=intent["name"])
+
+
 def _readback_intent(object_type: str, desired: dict[str, Any]) -> dict[str, Any]:
     intent = deepcopy(desired)
     if object_type == "dashboard" and not isinstance(intent.get("entry"), dict):
@@ -867,6 +1408,13 @@ def _readback_intent(object_type: str, desired: dict[str, Any]) -> dict[str, Any
         intent = {"entry": intent}
         if name is not None:
             intent["name"] = name
+    # These preconditions were checked on the original read and at dispatch.
+    # Saving may advance them. Keep checking identity, location and the
+    # published pointer, and do not drop similarly named business fields.
+    for document in (intent, intent.get("entry")):
+        if isinstance(document, dict):
+            for key in ("revId", "rev_id", "revisionId", "revision_id", "savedId", "saved_id"):
+                document.pop(key, None)
     if object_type == "dashboard":
         from datalens_dev_mcp.dashboard.composition import manual_input_field_types
 
@@ -880,8 +1428,8 @@ def _readback_intent(object_type: str, desired: dict[str, Any]) -> dict[str, Any
         # arrays. Apply that same projection to actual state before comparison.
         intent = _recordable(intent)
         # Exact provider-owned preconditions, not recursive business-field filtering.
-        intent.pop("revId", None)
-        intent.pop("rev_id", None)
+        for field in ("publishedId", "published_id"):
+            intent.pop(field, None)
         dataset = intent.get("dataset")
         if isinstance(dataset, dict):
             dataset.pop("revision_id", None)
@@ -891,6 +1439,30 @@ def _readback_intent(object_type: str, desired: dict[str, Any]) -> dict[str, Any
                 if isinstance(source, dict):
                     source.pop("parameter_hash", None)
     return intent
+
+
+def _compare_dataset_policies(actual: dict, desired: dict, policies: dict, *, omit_empty: bool) -> None:
+    """Check exact rule sets, even for partial edits. Keep policy contents out of diagnostic diffs."""
+    state = actual.get("dataset")
+    if not isinstance(state, dict):
+        return
+    expected = desired.get("dataset", {})
+    if not isinstance(expected, dict):
+        return
+    if omit_empty and "rls" in state and "rls" not in expected:
+        # An unexpected nonempty legacy policy is also drift when the original
+        # provider read did not include the placeholder.
+        policies = {"rls": _digest({}), **policies}
+    for key in ("rls", "rls2"):
+        if key not in policies and key not in expected:
+            continue
+        digest = policies[key] if key in policies else _digest(expected[key])
+        if key == "rls" and omit_empty and key not in state and digest == _digest({}):
+            expected.pop(key, None)
+            continue
+        matches = key in state and _digest(state[key]) == digest
+        desired.setdefault("dataset", {})[key] = "matching_policy"
+        state[key] = "matching_policy" if matches else "different_or_missing_policy"
 
 
 def _compact_readback_diff(changes: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -911,6 +1483,9 @@ def _dashboard_normalizations(desired: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _readback_diff(actual: Any, expected: Any, path: str = "") -> list[dict[str, Any]]:
+    if _is_redacted(expected) or _is_redacted(actual):
+        return [{"path": path or "/", "expected": expected, "observed": actual,
+                 "classification": "protected_value_unverifiable"}]
     if isinstance(expected, dict) and isinstance(actual, dict):
         differences = []
         for key, value in expected.items():
@@ -959,18 +1534,25 @@ def _publish_content(snapshot: dict[str, Any]) -> dict[str, Any]:
     return content
 
 
-_SENSITIVE_KEY_PARTS = ("password", "secret", "token", "credential", "authorization", "cookie")
+def _is_redacted(value: Any) -> bool:
+    return isinstance(value, dict) and value == {"$protected_value": "unverifiable"}
 
 
-def _recordable(value: Any) -> Any:
+def _recordable(value: Any, object_type: str | None = None) -> Any:
+    """Keep semantic fields; protect credential slots in the connection contract.
+
+    A protected value is explicitly unverifiable, never an omitted requirement.
+    Dashboard parameters and other authored business names are not credentials.
+    """
     if isinstance(value, dict):
         return {
-            key: _recordable(item)
+            key: ({"$protected_value": "unverifiable"}
+                  if object_type == "connection" and str(key).lower() in _CREDENTIAL_KEYS
+                  else _recordable(item, object_type))
             for key, item in value.items()
-            if not any(part in str(key).lower() for part in _SENSITIVE_KEY_PARTS)
         }
     if isinstance(value, list):
-        return [_recordable(item) for item in value]
+        return [_recordable(item, object_type) for item in value]
     return deepcopy(value)
 
 
@@ -982,7 +1564,7 @@ def default_mutation_service() -> ObjectMutationService:
     return ObjectMutationService(
         reader=ObjectReadService(api=runtime.api, sdk=runtime.sdk),
         backend=runtime.sdk,
-        provider_scope=_digest(runtime.config.runtime_identity()[:3]),
+        provider_scope=runtime.config.scope_id(),
     )
 
 

@@ -118,7 +118,7 @@ of the tool arguments.
           "update": [{"i": "revenue", "patch": {"y": 4, "h": 10}}]
         },
         "connections": {
-          "add": [{"from": "region-selector", "to": "revenue", "kind": "ignore"}]
+          "add": [{"from": "revenue-chart-tab", "to": "region-selector", "kind": "ignore"}]
         }
       }]
     }
@@ -136,6 +136,15 @@ updates preserve position and unknown fields. Missing/ambiguous targets, existin
 add identities and repeated identities in one request fail before dispatch.
 Patches cannot change identity keys. Widget deletion does not cascade: include
 the requested layout and connection removals explicitly.
+
+For this native patch, connection endpoints are wire IDs from saved readback:
+use a widget's `data.tabs[].id`, a grouped selector's `data.group[].id`, or a
+standalone control's item ID. Widget/group wrapper IDs are not wire endpoints.
+`from` is the receiver that ignores parameters from `to`; the example stops the
+`revenue-chart-tab` chart tab receiving `region-selector` parameters. Native
+edges require `kind: "ignore"`; add the reverse edge explicitly for mutual
+isolation. Unlike the logical composition form below, native patches do not
+expand wrapper IDs or a `mutual` flag.
 
 A tab's `patch` supports `title`, `aliases` and `settings`. Mapping values merge;
 explicitly supplied nested arrays replace their addressed value, so preserve
@@ -157,9 +166,7 @@ own precedence layer. Conflicting aliases in one layer fail with their paths.
 
 Defaults hide the page title, show each widget title, suppress the chart/body
 header, and enable its native `tabs[].enableHint` with concrete `hint.text`.
-Supply `item.hint` or `presentation.hint.text`; content-category names are not a
-hint. Missing text fails before create. Standalone charts can remain pending
-placement. Explicit owner/visibility changes remain supported; existing narrow
+Supply `item.hint` or `presentation.hint.text` when useful. Without text the hint stays disabled; placement remains supported. Explicit owner/visibility changes remain supported; existing narrow
 updates preserve their unrelated presentation and descriptions.
 
 `kind: "selector_group"` uses the SDK's native group builder. For example:
@@ -183,10 +190,21 @@ instead of `dataset_id`/`field`. Members support SDK selector options, stable ID
 relative intervals. An interval default enables range selection; explicit
 `is_range: false` conflicts with it. Preserve wrapper `show_on_tabs`, apply/reset
 settings and member order. Tab `aliases` is an array of field/parameter-name arrays;
-`connections` contains `from`, `to`, optional `mutual` ignore edges. Empty
+The logical composition form's `connections` contains `from`, `to`, optional
+`mutual` ignore edges; SDK builders expand widget/group IDs to wire endpoints.
+Here too, `from` is the receiver that ignores `to`. Empty
 connections retain the native broadcast behavior. Chart `params` must not mask
 selector defaults. External Editor selectors stay standalone: the provider does
 not support them inside native groups.
+
+Omit `width_percent` for automatic sizing. The desktop layout assigns 99% to fields in a row without buttons. On the final row it also reserves the width of each native action and its gap. With Russian labels the conservative field budgets are:
+
+| Grid width | Immediate | Reset | Apply | Both buttons |
+| --- | ---: | ---: | ---: | ---: |
+| 36 columns | 99% | 90% | 89% | 81% |
+| 18 columns | 99% | 82% | 79% | 62% |
+
+Keep two grid units per occupied row. When automatic fields have less than a button's width each, the builder allows an additional row for the actions. A hint takes space inside its field. Give long labels and selected values more room. An explicit width stays in effect. If the group wraps, check the actual grid, language, zoom, gaps and button labels, then widen the group or split it by purpose. Check the last control and the buttons at the narrowest supported width with and without hints. Exercise selection, clear and reset where available.
 
 For an affected selector/control, inspect the actual saved container and its layout representation. Check the sum of child widths/heights and all gaps against available geometry; checking each child separately is insufficient. Read exact field GUIDs and data types before choosing date/time operators.
 
@@ -219,3 +237,103 @@ only selected dependencies and orders them before the root. Review all unpublish
 changes in each selected object, publish each intended revision explicitly, then
 read the published root and dependencies. The manifest is a preflight, not atomic CAS
 or authorization to publish other saved changes. Revision IDs are not object IDs.
+
+## Parameters in a group of charts
+
+One chart can serve several views with different `params`. Keep one native widget tab per view. `main` chooses the initial tab. A [Dataset parameter default](../../datalens-dataset-wizard/references/dataset-wizard-contracts.md#constrained-source-parameters) supplies the value when no override reaches the source. Check chart settings, [dashboard and URL parameters](https://yandex.cloud/ru/docs/datalens/dashboard/dashboard_parameters), aliases, active filters and reset before relying on that default.
+
+For example, place this object in `dashboard.tabs[0].items` after verifying the chart ID and parameter key. Confirm the meaning and timezone of each interval. Define the boundaries of the day, week to date, month to date, quarter to date, year to date and previous calendar year in the source contract. Reuse the existing chart only if the metric, grain and filter scope agree.
+
+```json
+{
+  "kind":"chart_group", "item_id":"totals", "at":[0,0,36,10],
+  "charts":[
+    {"chart_id":"volume","title":"День","params":{"window_code":["day"]},
+     "hint":"Только отчетный день."},
+    {"chart_id":"volume","title":"Неделя","params":{"window_code":["week"]},
+     "hint":"С понедельника по отчетную дату."},
+    {"chart_id":"volume","title":"Месяц","params":{"window_code":["month"]},"main":true,
+     "hint":"С первого дня месяца по отчетную дату."},
+    {"chart_id":"volume","title":"Квартал","params":{"window_code":["quarter"]},
+     "hint":"С начала квартала по отчетную дату."},
+    {"chart_id":"volume","title":"С начала года","params":{"window_code":["ytd"]},
+     "hint":"С 1 января по отчетную дату."},
+    {"chart_id":"volume","title":"Прошлый год","params":{"window_code":["year"]},
+     "hint":"Полный календарный год перед отчетным."}
+  ]
+}
+```
+
+- Check tab labels, hints and access to the last tab at the target widths. Put an independent widget without that override below the test group. Check its effective default, then each view and reset. Distinguish zero, no rows and a failed request.
+- Read `entry.data.tabs[].items[].data.tabs[]`. Compare each native tab ID, selected chart ID, title, order, `isDefault`, parameters and neighboring settings. A repeated chart ID cannot identify a specific view.
+- For a targeted edit, use the native view ID in `dashboard_patch.tabs[].items.update[].charts.update[]`. A patch like `{"params":{"window_code":["week"]}}` changes only the named key. Inspect `dl_object_diff` locally with `include_proposed=true`. Aligned collections with stable IDs give individual paths. A reorder or an ambiguous ID keeps a collection diff. Verify the saved and published revisions separately.
+- For an execution check, use the exact observed parameters. A standalone chart request does not inherit a dashboard view. When a date selector and a view-specific period code feed one [parameterized Dataset](../../datalens-dataset-wizard/references/dataset-wizard-contracts.md#constrained-source-parameters), verify both together. Reset each in turn and confirm which value falls back to its default. Compare [chart and selector readiness](../../datalens-inspect/references/direct-reads.md#chart-and-selector-readiness) separately.
+
+## Native placement in API v3
+
+Use a stable `item_id` for every addressed item. The following fragment fits into `dashboard.tabs[].items`. Replace synthetic identifiers using the exact project reads. Both a literal chart ID and `{"$object_ref":"trend"}` in `chart_id` are supported.
+
+```json
+[
+  {
+    "kind": "selector_group", "item_id": "filters", "at": [0, 0, 30],
+    "show_on_tabs": "all",
+    "members": [
+      {"item_id": "period", "title": "Период", "param_name": "time", "element": "date",
+       "field_type": "date", "is_range": true, "width_percent": 40, "row": 1},
+      {"item_id": "category", "title": "Категория", "param_name": "category",
+       "element": "input", "width_percent": 30, "row": 1},
+      {"item_id": "compare", "title": "Сравнение", "param_name": "compare", "element": "switch",
+       "default_value": true, "width_percent": 29, "row": 1}
+    ]
+  },
+  {
+    "kind": "chart_group", "item_id": "views", "at": [0, 2, 36, 14],
+    "charts": [
+      {"chart_id": "trend", "title": "Динамика", "hint": "Сумма по дням", "main": true, "order": 1},
+      {"chart_id": "table", "title": "Детализация", "hint": "Одна строка на событие", "order": 2}
+    ]
+  }
+]
+```
+
+Rows are layout inputs only. Unspecified widths share the space left in each row. `at` accepts three coordinates for a group with computed height. For common controls check both `globalItems` and `items`. Verify native scope, `impactTabsIds`, `placementMode`, `width`, `fieldType` and the real selector field. The fourth coordinate is the independent height for a freshness chart.
+
+Specify `background` or a title's `text_color` using `{"light":"#222222","dark":"#ffffff"}`. Use `pinned` with `fixed` or `collapsible` for SDK header zones. Keep manual coordinates, parent and namespace. Use `settings.global_params`, `load_priority`, `max_concurrent_requests`, `autoupdate_interval` and `load_only_visible_charts` only when appropriate. Check the actual v3 entry, including `annotation.description` and colors under `backgroundSettings.color` and `textSettings.color`. Omit obsolete `schemeVersion` on new objects. Preserve existing `widgetTabIds` arrays and unfamiliar fields.
+
+A group view can carry `params`, `hint`, `description`, `enable_action_params`, `auto_height` and `filter_targets`. Exactly one view is primary. Set an explicit `main` when order changes. For a new chart that filters one known receiver, supply its widget ID in `filter_targets` and declare field aliases on the tab. DataLens broadcasts parameters by default. The compiler emits ignore edges from other receivers to the source widget tab. Check each edge against the resulting native IDs and the actual data.
+
+Edit one existing view through `dashboard_patch.tabs[].items.update[].charts`. Each `update` entry contains the **native widget-tab ID** and a `patch`. `add` needs a complete native tab and `remove` takes native IDs. Retain one `isDefault`, preserve unrelated params and review any ignore edges before removing a view.
+
+## Insight sources and targeted checks
+
+Use an [insight widget](https://yandex.cloud/ru/docs/datalens/operations/dashboard/add-ai) only for an explicit analysis request. Saving or opening the dashboard can trigger model processing of the selected chart data. Check source permissions, model policy and data boundaries before saving. Respect internal-only processing. Never enable the assistant or external models during an unrelated layout change.
+
+For an explicitly requested insight, add the following item to the previous example. Its source is the trend view inside the existing group.
+
+```json
+{
+  "kind": "neuro_widget",
+  "item_id": "trend-summary",
+  "at": [0, 16, 36, 6],
+  "title": "Динамика за период",
+  "prompt": "Сравни дни с наибольшим и наименьшим объемом. Отметь пропуски.",
+  "show_title": true,
+  "show_actions": false,
+  "sources": [{"item_id": "views", "chart_id": "trend"}]
+}
+```
+
+Use one to five distinct chart tabs from the same page when supported. A single-chart item needs only its `item_id`. For a chart group specify `chart_id` or a unique `tab_title`. Use both for repeated occurrences. A pending `chart_id` can use the same `$object_ref` as the chart. The compiler binds generated tab IDs after ordering, then checks the selected request schema. Check `widgetTabIds` in the saved dashboard. A supplied legacy `widgetTabId` becomes a one-element array only in an array contract without a current array. Keep the singular field in a single-source contract. Check support for `show_actions` separately.
+
+Before removing a view, inspect insight sources and the tab's `connections`. Address any linked item or obsolete edge in the same authorized patch. Keep unaffected edges intact. In `dl_object_diff` review `insight_data_use` when changing an input chart, its parameters or an analysis request. A new binding can change which data the assistant receives. Check the exact selected data and the initial render independently.
+
+The paths in `widget_hint_missing` refer to the proposed page or slide group, item and chart tab. A hidden hint and a description alone leave the chart without an active hint. Review `widget_hint_repeats_title` and `widget_hint_axes_only` on that tab. Explain a comparison or decision in the widget hint and keep exact point values in the tooltip. Parameter-only edits preserve existing text. Unchanged neighbors and view reordering do not require a style rewrite. Check `selector_row_overflow` against the actual widths including automatic allocations.
+
+## Reports
+
+In a report use the document schema for that release. The reviewed v3 report requires a single `widgetTabId` in the same slide group. Check the referenced view and prompt before changing a linked chart.
+
+Use `object_type=report` for slide decks. Read the exact saved revision and its `data` including slides, `slidesOrder`, slide groups, settings, aliases, item layouts and connections. Verify `createReport` with `dl_method_schema` for a new report, then supply `report.data` and optionally `report.description` and `report.meta` on the draft. Skip obsolete version fields. The normal title, widget hint, accessible theme and analytical standards apply at slide size. To filter other charts use `report.filter_targets` keyed by group ID, then source chart tab ID, with a list of target widget IDs. Check the field mapping, excluded widgets, multiple selections and clear behavior on data.
+
+For edits use `dl_object_diff` with `report_patch.edits[]` keyed by `group_id`, `item_id` and optionally `tab_id`, supplying only the changed `data` or `layout`. Save with `dl_object_update` and the exact current `expected_revision`. Check fresh saved content, fields and calculations. For requested publication use `dl_object_publish` with the verified saved ID. Read the published revision and check every affected slide and view in the browser, including selectors and chart filters.

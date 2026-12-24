@@ -12,6 +12,31 @@ def draft():
     ]
 
 
+@pytest.mark.parametrize("drift", [
+    {"entryId": "source"}, {"workbookId": "archive"}, {"name": "Template"},
+    {"type": "graph_wizard_node"}, {"annotation": {"description": "Different"}},
+    {"data": {"visualization": {"type": "pie"}}},
+])
+def test_wizard_import_reconciles_destination_without_repeating_create(tmp_path, drift):
+    chart = {"entryId": "source", "workbookId": "archive", "name": "Template",
+             "version": 1, "type": "table_wizard_node", "publishedId": "previous",
+             "annotation": {"description": "Example"}, "data": {"visualization": {"type": "flatTable"}}}
+    draft = {"object_type": "wizard_chart", "name": "Overview", "client_ref": "report", "snapshot": chart}
+    target = dict(chart, entryId="new", workbookId="current", name="Overview", publishedId=None)
+    reader = FakeReader({("wizard_chart", "new", "saved"): [
+        rb("wizard_chart", "new", "r1", {**target, **drift}),
+        rb("wizard_chart", "new", "r1", {"entry": target}),
+    ]})
+    backend = FakeBackend([{"object_id": "new"}])
+    writer = service(tmp_path, reader, backend)
+    created = writer.create_objects([draft], {"workbook_id": "current"}, operation_id="import-table")
+    assert created["results"][0]["status"] == "uncertain"
+    checked = writer.reconcile("import-table")
+    assert checked["results"][0]["write_verified"] is True
+    assert checked["write_replayed"] is False and len(backend.calls) == 1
+    assert chart["entryId"] == "source" and chart["workbookId"] == "archive"
+
+
 def test_create_interrupted_inside_transport_is_not_replayed(tmp_path: Path):
     class Interrupted(FakeBackend):
         def create(self, draft, destination):
@@ -181,7 +206,7 @@ def test_invalid_dataset_metadata_save_retains_separate_validation(tmp_path):
                          "component_errors": {"items": [{"errors": [{"code": "TITLE_CONFLICT"}]}]}}}
     before = {"dataset": {**state["dataset"], "description": "Old"}}
     saved = rb("dataset", "s", "r2", state)
-    saved["identity"]["branch"] = "unbranched"
+    saved["identity"]["branch"] = "saved"
     reader = FakeReader({("dataset", "s", "saved"): [rb("dataset", "s", "r1", before), saved]})
     backend = FakeBackend([{"object_id": "s"}])
     result = service(tmp_path, reader, backend).update_objects(
@@ -396,3 +421,64 @@ def test_unknown_create_investigation_never_attributes_by_name(tmp_path, count, 
     assert result["write_replayed"] is False and len(writer.backend.calls) == 1
     assert item["intent"] == before["results"][0]["intent"]
     assert result["request_digest"] == before["request_digest"]
+
+
+@pytest.mark.parametrize("duplicate,drift", [(False, False), (True, False), (False, True)])
+def test_marker_reconcile_continues_after_fifty_candidates(tmp_path, duplicate, drift):
+    marker = "a" * 32
+    class Reader(FakeReader):
+        def workbook_entries(self, workbook_id, **kwargs):
+            return {"ok": True, "complete": True, "page_count": 1, "objects": [
+                {"id": f"d-{i}", "object_type": "dashboard", "name": "Synthetic"} for i in range(61)
+            ]}
+    desired = {"entry": {"data": {"tabs": []}, "meta": {"datalens_dev_mcp_create_id": marker}}}
+    replies = {}
+    for i in range(61):
+        obj = {"entry": {"workbookId": "w", "data": {"tabs": [{"id": "changed"}] if drift else []},
+                         "meta": {"datalens_dev_mcp_create_id": marker} if i == 60 or duplicate and i == 0 else {}}}
+        replies[("dashboard", f"d-{i}", "saved")] = [rb("dashboard", f"d-{i}", "r1", obj)]
+    writer = service(tmp_path, Reader(replies), FakeBackend([]))
+    writer.store.put({"operation_id": "missing", "effect": "create", "status": "uncertain", "results": [{
+        "key": "d", "status": "uncertain", "desired": desired,
+        "intent": {"object_type": "dashboard", "destination": {"workbook_id": "w"}},
+        "create_recovery": {"kind": "dashboard_meta_v1", "workbook_id": "w", "marker": marker},
+    }]})
+    first = writer.reconcile("missing")
+    assert "target" not in first["results"][0]
+    assert first["results"][0]["investigation"]["remaining_candidates"] == 11
+    second = writer.reconcile("missing")
+    item = second["results"][0]
+    if duplicate:
+        assert "target" not in item and item["investigation"]["code"] == "ambiguous_create_marker"
+    else:
+        assert item["target"]["object_id"] == "d-60" and item["effect_outcome"] == "applied"
+        assert bool(item.get("write_verified")) is (not drift)
+    assert writer.backend.calls == []
+
+
+@pytest.mark.parametrize('blocker', ['none', 'no_ack', 'wrong_id', 'partial', 'missing_revision'])
+def test_dataset_create_reconcile_retains_identity_and_ack_guards(tmp_path, blocker):
+    current = rb('dataset', 'created', 'current', {'id': 'created', 'name': 'Imported',
+        'dataset': {'description': 'Provider normalized', 'component_errors': {'items': []}, 'sources': [{'id': 's', 'valid': False}],
+                    'result_schema': [{'guid': 'g', 'valid': False}]}})
+    if blocker == 'wrong_id':
+        current['object']['id'] = 'another'
+    elif blocker == 'partial':
+        current['complete'] = False
+    elif blocker == 'missing_revision':
+        current['identity']['revision_id'] = None
+    backend = FakeBackend([])
+    writer = service(tmp_path, FakeReader({('dataset', 'created', 'saved'): [current]}), backend)
+    writer.provider_scope = 'scope'
+    writer.store.put({'operation_id': 'import', 'effect': 'create', 'status': 'uncertain',
+        'semantic_contract': 'typed_v2', 'provider_scope': 'scope', 'request_digest': 'retained',
+        'results': [{'key': 'imported', 'status': 'uncertain', 'target': {'object_type': 'dataset', 'object_id': 'created'},
+                     'write_returned': blocker != 'no_ack', 'desired': {'id': 'template',
+                     'dataset': {'description': 'Original'}}, 'code': 'readback_mismatch'}]})
+    result = writer.reconcile('import')
+    item = result['results'][0]
+    assert item['status'] == ('resolved' if blocker == 'none' else 'uncertain')
+    assert item.get('write_verified') is not True
+    assert item['dataset_validation']['status'] == 'invalid'
+    assert result['write_replayed'] is False
+    assert backend.calls == []

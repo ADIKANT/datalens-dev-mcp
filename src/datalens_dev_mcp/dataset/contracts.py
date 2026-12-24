@@ -4,12 +4,48 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError, safe_diagnostic_id
+from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError, dataset_error_code, error_response
 
 TECHNICAL_MEASURES = frozenset({"measure names", "measure values"})
 _LOD_RE = re.compile(r"\b(FIXED|INCLUDE|EXCLUDE)\b", re.IGNORECASE)
 _TIME_RE = re.compile(r"\b(AGO|AT_DATE)\s*\(", re.IGNORECASE)
 _AGG_RE = re.compile(r"\b(SUM|AVG|MIN|MAX|COUNT|COUNTD|COUNTUNIQUE)\s*\(", re.IGNORECASE)
+_FORMULA_NONCODE = re.compile(r"'(?:\\.|''|[^'\\])*'|\"(?:\\.|\"\"|[^\"\\])*\"|/\*[\s\S]*?\*/|--[^\n]*|//[^\n]*|\[[^\]]*\]")
+
+
+def _formula_code(formula: str, *, retain_fields: bool = False) -> str:
+    return _FORMULA_NONCODE.sub(lambda m: m[0] if retain_fields and m[0].startswith("[") else " " * len(m[0]), formula)
+
+
+def formula_references(formula: str) -> list[str]:
+    """References outside comments and quoted strings, in source order."""
+    return re.findall(r"\[([^\]]+)\]", _formula_code(formula, retain_fields=True))
+
+
+def dataset_sql_warnings(dataset: Mapping, *, prefix: str = "dataset/", previous: Mapping | None = None) -> list[dict]:
+    """Check typed sources and changed provider subqueries without returning source metadata."""
+    from datalens_dev_mcp.api.sql_analysis import join_using_warnings
+
+    def queries(spec):
+        rows = spec.get("sources")
+        sources = [(f"sources/{i}", row) for i, row in enumerate(rows)] if isinstance(rows, list) else []
+        sources.append(("source", spec.get("source")))
+        for path, source in sources:
+            if not isinstance(source, Mapping) or source.get("source_type") not in ("CH_SUBSELECT", "CHYT_YTSAURUS_SUBSELECT"):
+                continue
+            params = source.get("parameters")
+            if isinstance(params, Mapping) and isinstance(params.get("subsql"), str):
+                yield path, source, params["subsql"]
+
+    before = {source["id"]: (source.get("connection_id"), source["source_type"], sql)
+              for _, source, sql in queries(previous or {}) if isinstance(source.get("id"), str)}
+    warnings = []
+    for path, source, sql in queries(dataset):
+        key = source.get("id")
+        if isinstance(key, str) and before.get(key) == (source.get("connection_id"), source["source_type"], sql):
+            continue
+        warnings.extend(join_using_warnings(sql, prefix + path + "/parameters/subsql"))
+    return warnings
 
 
 def dataset_validation_summary(dataset: Mapping[str, Any]) -> dict[str, Any]:
@@ -26,7 +62,7 @@ def dataset_validation_summary(dataset: Mapping[str, Any]) -> dict[str, Any]:
             return {"status": "unverified", "evidence": "provider_metadata_only"}
         for error in item["errors"]:
             count += 1
-            code = safe_diagnostic_id(error.get("code")) if isinstance(error, Mapping) else None
+            code = dataset_error_code(error.get("code")) if isinstance(error, Mapping) else None
             if code:
                 codes.add(code)
     invalid_sources = sum(isinstance(source, Mapping) and source.get("valid") is False for source in sources)
@@ -38,6 +74,51 @@ def dataset_validation_summary(dataset: Mapping[str, Any]) -> dict[str, Any]:
     return {"status": status, "error_count": count, "error_codes": sorted(codes)[:20],
             "invalid_source_count": invalid_sources, "invalid_field_count": invalid_fields,
             "evidence": "provider_metadata_only"}
+
+
+def validation_failure(exc: DataLensApiError) -> dict[str, Any]:
+    """The saved read or validation request failed before the provider confirmed a Dataset state."""
+    failure = error_response(exc)
+    allowed = ("ok", "status", "code", "next_action", "method", "stage", "dispatch_state", "response_received",
+               "http_status", "retry_after_sec", "request_id", "trace_id", "compatibility")
+    return {**{k: failure[k] for k in allowed if k in failure},
+            "provider_code": dataset_error_code(failure.get("provider_code")),
+            "validation": {"status": "unverified", "evidence": "provider_metadata_only"},
+            "persisted": False, "provider_writes": 0}
+
+
+def dataset_workbook_context(registry: Any, method: str, workbook_id: str | None) -> dict[str, str]:
+    """Never infer the Dataset parent from a source connection or silently drop it."""
+    if workbook_id is None:
+        return {}
+    from datalens_dev_mcp.api.schemas import resolve
+
+    if not isinstance(workbook_id, str) or not workbook_id.strip():
+        raise InputContractError("Dataset workbook identity is invalid")
+    request = resolve(registry.get(method)["request_schema"], registry.schemas)
+    if "workbookId" not in request.get("properties", {}):
+        from datalens_dev_mcp.api.discovery import unavailable
+
+        raise unavailable("schema_mismatch", f"{method} cannot preserve the Dataset workbook context", method,
+                          diagnostic={"reason": "missing_workbook_context", "path": "/request_schema/properties/workbookId"})
+    return {"workbookId": workbook_id}
+
+
+def dataset_request_content(api: Any, method: str, dataset: dict[str, Any], *,
+                            observed: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Project a provider read for validation or replacement. Keep the original and its revisions intact."""
+    caps = getattr(api, "capabilities", None)
+    if not caps or ("rls" not in dataset and "rls" not in (observed or {})):
+        return dataset
+    caps.require(method)
+    if not caps.registry.omits_legacy_dataset_rls:
+        return dataset
+    # A read may still echo an empty legacy slot next to rls2. Check the
+    # fresh target as well so a replacement cannot erase an unknown policy.
+    for state in (dataset, observed):
+        if state is not None and "rls" in state and state["rls"] != {}:
+            raise InputContractError("The installed Dataset contract cannot preserve the returned rls policy")
+    return {key: value for key, value in dataset.items() if key != "rls"}
 
 
 def validate_provider_dataset(api: Any, readback: dict[str, Any], *, refresh_source_ids: list[str] | None = None,
@@ -53,11 +134,18 @@ def validate_provider_dataset(api: Any, readback: dict[str, Any], *, refresh_sou
                                              for value in refresh_source_ids)
             or len(set(refresh_source_ids)) != len(refresh_source_ids)):
         raise InputContractError("refresh_source_ids must be distinct source IDs from this Dataset")
-    data: dict[str, Any] = {"dataset": dataset}
+    data: dict[str, Any] = {"dataset": dataset_request_content(api, "validateDataset", dataset)}
     if refresh_source_ids:
         data["updates"] = [{"action": "refresh_source", "source": {"id": value, "force_update_fields": False}}
                            for value in refresh_source_ids]
-    response = api.read("validateDataset", {"datasetId": identity["object_id"], "data": data})
+    request = {"datasetId": identity["object_id"], "data": data}
+    if snapshot.get("workbook_id") is not None:
+        caps = getattr(api, "capabilities", None)
+        if caps:
+            caps.require("validateDataset")
+        registry = caps.registry if caps else api.operation_registry
+        request.update(dataset_workbook_context(registry, "validateDataset", snapshot["workbook_id"]))
+    response = api.read("validateDataset", request)
     state = response.get("dataset") if isinstance(response, Mapping) else None
     if not isinstance(state, dict):
         raise DataLensApiError("validateDataset response.dataset must be an object", method="validateDataset",
@@ -65,13 +153,21 @@ def validate_provider_dataset(api: Any, readback: dict[str, Any], *, refresh_sou
     validation = dataset_validation_summary(state)
     result = {"ok": validation["status"] == "valid", "identity": identity, "validation": validation,
               "proof_level": "provider_validation_only", "persisted": False, "provider_writes": 0}
+    if validation["status"] == "invalid":
+        result.update(status="dataset_invalid", code="dataset_invalid",
+                      next_action="Review the component codes and invalid fields or sources before saving.")
+    elif validation["status"] == "unverified":
+        result.update(status="dataset_validation_unverified", code="dataset_validation_unverified",
+                      next_action="Check source, field and component error metadata before treating the Dataset as valid.")
+    if warnings := dataset_sql_warnings(dataset):
+        result["warnings"] = warnings
     if include_state:
         result["validated_dataset"] = state
     return result
 
 
 def calculation_level(field: Mapping[str, Any]) -> str:
-    formula = str(field.get("formula") or "")
+    formula = _formula_code(str(field.get("formula") or ""))
     if _LOD_RE.search(formula):
         return "lod"
     if _TIME_RE.search(formula):
@@ -171,10 +267,10 @@ def validate_visualization_fields(fields: list[dict[str, Any]], field_guids: lis
         if field is None:
             continue
         selected.append(field)
-        for title in re.findall(r"\[([^\]]+)\]", str(field.get("formula") or "")):
+        for title in formula_references(str(field.get("formula") or "")):
             if title in by_title:
                 pending.append(by_title[title])
-    formulas = [str(field.get("formula") or "") for field in selected]
+    formulas = [_formula_code(str(field.get("formula") or "")) for field in selected]
     if any(_LOD_RE.search(formula) for formula in formulas) and any(_TIME_RE.search(formula) for formula in formulas):
         issues.append(
             {

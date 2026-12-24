@@ -1,0 +1,1040 @@
+{
+  "api_version": "2",
+  "common": {
+    "colors": [],
+    "colorsConfig": {},
+    "filters": [],
+    "geopointsConfig": {},
+    "hierarchies": [],
+    "labels": [],
+    "links": [],
+    "segments": [],
+    "shapes": [],
+    "shapesConfig": {},
+    "sort": [],
+    "tooltips": [],
+    "type": "datalens",
+    "updates": [],
+    "version": "15"
+  },
+  "fingerprints": {
+    "area": "a94150ea514392ba83d651529ae3328e72570ae881398590eb09460d044da474",
+    "area_100p": "9f09254285c4f1f565f74f035e5fc9227250705a3d447a50a805ea666def33db",
+    "bar": "8fe7028caa96618e0231ebaf04a603666ec01439e4f08b8abb11e7ff7677aee0",
+    "bar_100p": "1d6d4bd0406560dbed97c4991fbc3a408ab34c33cb109fd7183ce5879ef32428",
+    "column": "0359d02e2067deb295d192d87744f2cfaf79abef05af619eed3a99c52421bc89",
+    "column_100p": "00abb32b290c0a8828c09405eed1302ef8bb68de919b7f5cf92f19e6418847c3",
+    "donut": "784ed27430c71a670ba5b2c06d00c8fadd7745fb2b4e3cd1af9d95ecc27d4e03",
+    "flat_table": "f5dca45a7d6919d963b62b85485373aeecb434fc698f706338be93622398b062",
+    "funnel": "c65a435b5ac70f8961a6b60ff067ff0f6776ad40d8477671bee0c30bd6831d7e",
+    "indicator": "56ec268b5b6cbd57096934a8492ca9ad34db65d7e8e68b84a34bafe41dbe19e3",
+    "line": "d10dc2611cfe1a07adfcc9c4fe9c26b29608e6b970723647ee5a2f38d939d2a0",
+    "pie": "705038d55075ee8e82113c998fdffb313cd6768060b9baf5cfa22bb62b1acd0a",
+    "pivot_table": "8047ac0fcd95f5195acb6a643fc708133bb1779e62bd95564f4f610afdf9893d",
+    "scatter": "7aff1cf809b31e522af6dac555eb1c058b7b943372a59cf1aaee4009312504b0",
+    "treemap": "01d920da556674a940c91d4c22b45895c96e8b27eaddf790928e67f398f530bd"
+  },
+  "sdk": "0.9.0",
+  "visualizations": {
+    "area": {
+      "allowColors": true,
+      "allowFilters": true,
+      "allowLabels": true,
+      "allowLayerFilters": false,
+      "allowSegments": true,
+      "allowSort": true,
+      "availableLabelModes": [
+        "absolute"
+      ],
+      "iconProps": {
+        "id": "visArea",
+        "width": "24"
+      },
+      "id": "area",
+      "name": "label_visualization-area",
+      "placeholders": [
+        {
+          "allowedDataTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "x",
+          "required": true,
+          "settings": {
+            "axisFormatMode": "auto",
+            "axisLabelDateFormat": "DD.MM.YYYY",
+            "axisLabelFormating": {},
+            "axisModeMap": {},
+            "axisVisibility": "show",
+            "grid": "off",
+            "gridStep": "auto",
+            "gridStepValue": 50,
+            "hideLabels": "no",
+            "holidays": "off",
+            "labelsView": "auto",
+            "title": "off",
+            "titleValue": "",
+            "type": "linear"
+          },
+          "title": "section_x",
+          "type": "x"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "y",
+          "settings": {
+            "axisFormatMode": "auto",
+            "axisLabelDateFormat": "DD.MM.YYYY",
+            "axisLabelFormating": {},
+            "axisVisibility": "show",
+            "grid": "off",
+            "gridStep": "auto",
+            "gridStepValue": 50,
+            "hideLabels": "no",
+            "labelsView": "auto",
+            "nulls": "as-0",
+            "scale": "auto",
+            "scaleValue": "min-max",
+            "title": "off",
+            "titleValue": "",
+            "type": "linear"
+          },
+          "title": "section_y",
+          "type": "y"
+        }
+      ],
+      "type": "line"
+    },
+    "area_100p": {
+      "allowColors": true,
+      "allowFilters": true,
+      "allowLabels": true,
+      "allowLayerFilters": false,
+      "allowSegments": true,
+      "allowSort": true,
+      "availableLabelModes": [
+        "absolute",
+        "percent"
+      ],
+      "highchartsId": "area",
+      "iconProps": {
+        "id": "visArea100p",
+        "width": "24"
+      },
+      "id": "area100p",
+      "name": "label_visualization-area-100p",
+      "placeholders": [
+        {
+          "allowedDataTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "x",
+          "required": true,
+          "settings": {
+            "axisFormatMode": "auto",
+            "axisLabelDateFormat": "DD.MM.YYYY",
+            "axisLabelFormating": {},
+            "axisModeMap": {},
+            "axisVisibility": "show",
+            "grid": "off",
+            "gridStep": "auto",
+            "gridStepValue": 50,
+            "hideLabels": "no",
+            "holidays": "off",
+            "labelsView": "auto",
+            "title": "off",
+            "titleValue": "",
+            "type": "linear"
+          },
+          "title": "section_x",
+          "type": "x"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "y",
+          "settings": {
+            "axisFormatMode": "auto",
+            "axisLabelDateFormat": "DD.MM.YYYY",
+            "axisLabelFormating": {},
+            "axisVisibility": "show",
+            "grid": "off",
+            "gridStep": "auto",
+            "gridStepValue": 50,
+            "hideLabels": "no",
+            "labelsView": "auto",
+            "nulls": "as-0",
+            "scale": "auto",
+            "scaleValue": "min-max",
+            "title": "off",
+            "titleValue": "",
+            "type": "linear"
+          },
+          "title": "section_y",
+          "type": "y"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "colors",
+          "required": false,
+          "settings": {},
+          "title": "section_color",
+          "type": "colors"
+        }
+      ],
+      "type": "line"
+    },
+    "bar": {
+      "allowColors": true,
+      "allowFilters": true,
+      "allowLabels": true,
+      "allowLayerFilters": false,
+      "allowSort": true,
+      "availableLabelModes": [
+        "absolute"
+      ],
+      "colorsCapacity": 2,
+      "iconProps": {
+        "id": "visBar",
+        "width": "24"
+      },
+      "id": "bar",
+      "name": "label_visualization-bar",
+      "placeholders": [
+        {
+          "allowedDataTypes": {},
+          "allowedTypes": {},
+          "capacity": 2,
+          "iconProps": {},
+          "id": "y",
+          "required": false,
+          "settings": {
+            "axisFormatMode": "auto",
+            "axisModeMap": {},
+            "axisVisibility": "show",
+            "grid": "off",
+            "gridStep": "auto",
+            "gridStepValue": 50,
+            "hideLabels": "no",
+            "labelsView": "auto",
+            "title": "off",
+            "titleValue": "",
+            "type": "linear"
+          },
+          "title": "section_y",
+          "type": "y"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "iconProps": {},
+          "id": "x",
+          "settings": {
+            "axisFormatMode": "auto",
+            "axisVisibility": "show",
+            "grid": "off",
+            "gridStep": "auto",
+            "gridStepValue": 50,
+            "hideLabels": "yes",
+            "holidays": "off",
+            "labelsView": "auto",
+            "nulls": "ignore",
+            "scale": "auto",
+            "scaleValue": "min-max",
+            "title": "off",
+            "titleValue": "",
+            "type": "linear"
+          },
+          "title": "section_x",
+          "type": "x"
+        }
+      ],
+      "type": "column"
+    },
+    "bar_100p": {
+      "allowColors": true,
+      "allowFilters": true,
+      "allowLabels": true,
+      "allowLayerFilters": false,
+      "allowSort": true,
+      "availableLabelModes": [
+        "absolute",
+        "percent"
+      ],
+      "highchartsId": "bar",
+      "iconProps": {
+        "id": "visBar100p",
+        "width": "24"
+      },
+      "id": "bar100p",
+      "name": "label_visualization-bar-100p",
+      "placeholders": [
+        {
+          "allowedDataTypes": {},
+          "allowedTypes": {},
+          "capacity": 2,
+          "iconProps": {},
+          "id": "y",
+          "required": false,
+          "settings": {
+            "axisFormatMode": "auto",
+            "axisModeMap": {},
+            "axisVisibility": "show",
+            "grid": "off",
+            "gridStep": "auto",
+            "gridStepValue": 50,
+            "hideLabels": "no",
+            "labelsView": "auto",
+            "title": "off",
+            "titleValue": "",
+            "type": "linear"
+          },
+          "title": "section_y",
+          "type": "y"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "x",
+          "settings": {
+            "axisFormatMode": "auto",
+            "axisVisibility": "show",
+            "grid": "off",
+            "gridStep": "auto",
+            "gridStepValue": 50,
+            "hideLabels": "yes",
+            "holidays": "off",
+            "labelsView": "auto",
+            "nulls": "ignore",
+            "scale": "auto",
+            "scaleValue": "min-max",
+            "title": "off",
+            "titleValue": "",
+            "type": "linear"
+          },
+          "title": "section_x",
+          "type": "x"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "colors",
+          "required": false,
+          "settings": {},
+          "title": "section_color",
+          "type": "colors"
+        }
+      ],
+      "type": "column"
+    },
+    "column": {
+      "allowColors": true,
+      "allowFilters": true,
+      "allowLabels": true,
+      "allowSegments": true,
+      "allowSort": true,
+      "availableLabelModes": [
+        "absolute"
+      ],
+      "iconProps": {
+        "id": "visColumn",
+        "width": "24"
+      },
+      "id": "column",
+      "name": "label_visualization-column",
+      "placeholders": [
+        {
+          "allowedDataTypes": {},
+          "allowedTypes": {},
+          "capacity": 2,
+          "iconProps": {},
+          "id": "x",
+          "required": false,
+          "settings": {
+            "axisFormatMode": "auto",
+            "axisLabelDateFormat": "DD.MM.YYYY",
+            "axisLabelFormating": {},
+            "axisModeMap": {},
+            "axisVisibility": "show",
+            "grid": "off",
+            "gridStep": "auto",
+            "gridStepValue": 50,
+            "hideLabels": "no",
+            "holidays": "off",
+            "labelsView": "auto",
+            "title": "off",
+            "titleValue": "",
+            "type": "linear"
+          },
+          "title": "section_x",
+          "type": "x"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "iconProps": {},
+          "id": "y",
+          "settings": {
+            "axisFormatMode": "auto",
+            "axisLabelDateFormat": "DD.MM.YYYY",
+            "axisLabelFormating": {},
+            "axisVisibility": "show",
+            "grid": "off",
+            "gridStep": "auto",
+            "gridStepValue": 50,
+            "hideLabels": "no",
+            "labelsView": "auto",
+            "nulls": "ignore",
+            "scale": "auto",
+            "scaleValue": "min-max",
+            "title": "off",
+            "titleValue": "",
+            "type": "linear"
+          },
+          "title": "section_y",
+          "type": "y"
+        }
+      ],
+      "type": "column"
+    },
+    "column_100p": {
+      "allowColors": true,
+      "allowFilters": true,
+      "allowLabels": true,
+      "allowLayerFilters": false,
+      "allowSegments": true,
+      "allowSort": true,
+      "availableLabelModes": [
+        "absolute",
+        "percent"
+      ],
+      "highchartsId": "column",
+      "iconProps": {
+        "id": "visColumn100p",
+        "width": "24"
+      },
+      "id": "column100p",
+      "name": "label_visualization-column-100p",
+      "placeholders": [
+        {
+          "allowedDataTypes": {},
+          "allowedTypes": {},
+          "capacity": 2,
+          "iconProps": {},
+          "id": "x",
+          "required": false,
+          "settings": {
+            "axisFormatMode": "auto",
+            "axisLabelDateFormat": "DD.MM.YYYY",
+            "axisLabelFormating": {},
+            "axisModeMap": {},
+            "axisVisibility": "show",
+            "grid": "off",
+            "gridStep": "auto",
+            "gridStepValue": 50,
+            "hideLabels": "no",
+            "holidays": "off",
+            "labelsView": "auto",
+            "title": "off",
+            "titleValue": "",
+            "type": "linear"
+          },
+          "title": "section_x",
+          "type": "x"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "y",
+          "settings": {
+            "axisFormatMode": "auto",
+            "axisLabelDateFormat": "DD.MM.YYYY",
+            "axisLabelFormating": {},
+            "axisVisibility": "show",
+            "grid": "off",
+            "gridStep": "auto",
+            "gridStepValue": 50,
+            "hideLabels": "no",
+            "labelsView": "auto",
+            "nulls": "ignore",
+            "scale": "auto",
+            "scaleValue": "min-max",
+            "title": "off",
+            "titleValue": "",
+            "type": "linear"
+          },
+          "title": "section_y",
+          "type": "y"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "colors",
+          "required": false,
+          "settings": {},
+          "title": "section_color",
+          "type": "colors"
+        }
+      ],
+      "type": "column"
+    },
+    "donut": {
+      "allowColors": true,
+      "allowFilters": true,
+      "allowLabels": true,
+      "allowLayerFilters": false,
+      "allowSort": true,
+      "availableLabelModes": [
+        "absolute",
+        "percent"
+      ],
+      "hidden": false,
+      "highchartsId": "pie",
+      "iconProps": {
+        "id": "visDonut",
+        "width": "24"
+      },
+      "id": "donut",
+      "name": "label_visualization-donut",
+      "placeholders": [
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "dimensions",
+          "required": false,
+          "settings": {},
+          "title": "section_categories",
+          "type": "dimensions"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "colors",
+          "required": false,
+          "settings": {},
+          "title": "section_color",
+          "type": "colors"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "measures",
+          "required": true,
+          "settings": {},
+          "title": "section_measures",
+          "type": "measures"
+        }
+      ],
+      "type": "pie"
+    },
+    "flat_table": {
+      "allowColors": true,
+      "allowFilters": true,
+      "allowLayerFilters": false,
+      "allowSort": true,
+      "iconProps": {
+        "id": "visFlatTable",
+        "width": "24"
+      },
+      "id": "flatTable",
+      "name": "label_visualization-flat-table",
+      "placeholders": [
+        {
+          "allowedTypes": {},
+          "iconProps": {},
+          "id": "flat-table-columns",
+          "required": true,
+          "settings": {
+            "groupping": "on"
+          },
+          "title": "section_columns",
+          "type": "flat-table-columns"
+        }
+      ],
+      "type": "table"
+    },
+    "funnel": {
+      "allowColors": true,
+      "allowFilters": true,
+      "allowLabels": true,
+      "allowLayerFilters": false,
+      "allowSort": true,
+      "availableLabelModes": [
+        "absolute",
+        "percent"
+      ],
+      "iconProps": {
+        "id": "visFunnel",
+        "width": "24"
+      },
+      "id": "funnel",
+      "name": "label_visualization-funnel",
+      "placeholders": [
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "dimensions",
+          "required": true,
+          "settings": {},
+          "title": "section_categories",
+          "type": "dimensions"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "iconProps": {},
+          "id": "measures",
+          "required": true,
+          "settings": {},
+          "title": "section_measures",
+          "type": "measures"
+        }
+      ],
+      "type": "funnel"
+    },
+    "indicator": {
+      "allowFilters": true,
+      "allowLabels": false,
+      "allowLayerFilters": false,
+      "allowSort": false,
+      "iconProps": {
+        "id": "visMetric",
+        "width": "24"
+      },
+      "id": "metric",
+      "name": "label_visualization-metric",
+      "placeholders": [
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "measures",
+          "required": true,
+          "settings": {
+            "axisModeMap": {}
+          },
+          "title": "section_measure",
+          "type": "measures"
+        },
+        {
+          "allowedTypes": {},
+          "iconProps": {},
+          "id": "colors",
+          "settings": {},
+          "title": "section_colors",
+          "type": "colors"
+        }
+      ],
+      "type": "metric"
+    },
+    "line": {
+      "allowColors": true,
+      "allowFilters": true,
+      "allowLabels": true,
+      "allowLayerFilters": false,
+      "allowSegments": true,
+      "allowShapes": true,
+      "allowSort": true,
+      "availableLabelModes": [
+        "absolute"
+      ],
+      "colorsCapacity": 1,
+      "iconProps": {
+        "id": "visLines",
+        "width": "24"
+      },
+      "id": "line",
+      "name": "label_visualization-line",
+      "placeholders": [
+        {
+          "allowedDataTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "x",
+          "required": true,
+          "settings": {
+            "axisFormatMode": "auto",
+            "axisLabelDateFormat": "DD.MM.YYYY",
+            "axisLabelFormating": {},
+            "axisModeMap": {},
+            "axisVisibility": "show",
+            "grid": "off",
+            "gridStep": "auto",
+            "gridStepValue": 50,
+            "hideLabels": "no",
+            "holidays": "off",
+            "labelsView": "auto",
+            "title": "off",
+            "titleValue": "",
+            "type": "linear"
+          },
+          "title": "section_x",
+          "type": "x"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "iconProps": {},
+          "id": "y",
+          "settings": {
+            "axisFormatMode": "auto",
+            "axisLabelDateFormat": "DD.MM.YYYY",
+            "axisLabelFormating": {},
+            "axisVisibility": "show",
+            "grid": "off",
+            "gridStep": "auto",
+            "gridStepValue": 50,
+            "hideLabels": "no",
+            "labelsView": "auto",
+            "nulls": "connect",
+            "scale": "auto",
+            "scaleValue": "min-max",
+            "title": "off",
+            "titleValue": "",
+            "type": "linear"
+          },
+          "title": "section_y",
+          "type": "y"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "iconProps": {},
+          "id": "y2",
+          "settings": {
+            "axisFormatMode": "auto",
+            "axisLabelDateFormat": "DD.MM.YYYY",
+            "axisLabelFormating": {},
+            "axisVisibility": "show",
+            "grid": "off",
+            "gridStep": "auto",
+            "gridStepValue": 50,
+            "hideLabels": "no",
+            "labelsView": "auto",
+            "nulls": "connect",
+            "scale": "auto",
+            "scaleValue": "min-max",
+            "title": "off",
+            "titleValue": "",
+            "type": "linear"
+          },
+          "title": "section_y2",
+          "type": "y2"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "shapes",
+          "required": false,
+          "settings": {},
+          "title": "section_shapes",
+          "type": "shapes"
+        }
+      ],
+      "shapesCapacity": 1,
+      "type": "line"
+    },
+    "pie": {
+      "allowColors": true,
+      "allowFilters": true,
+      "allowLabels": true,
+      "allowLayerFilters": false,
+      "allowSort": true,
+      "availableLabelModes": [
+        "absolute",
+        "percent"
+      ],
+      "iconProps": {
+        "id": "visPie",
+        "width": "24"
+      },
+      "id": "pie",
+      "name": "label_visualization-pie",
+      "placeholders": [
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "dimensions",
+          "required": false,
+          "settings": {},
+          "title": "section_categories",
+          "type": "dimensions"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "colors",
+          "required": false,
+          "settings": {},
+          "title": "section_color",
+          "type": "colors"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "measures",
+          "required": true,
+          "settings": {},
+          "title": "section_measures",
+          "type": "measures"
+        }
+      ],
+      "type": "pie"
+    },
+    "pivot_table": {
+      "allowColors": true,
+      "allowFilters": true,
+      "allowLayerFilters": false,
+      "allowSort": true,
+      "iconProps": {
+        "id": "visPivot",
+        "width": "24"
+      },
+      "id": "pivotTable",
+      "name": "label_visualization-pivot-table",
+      "placeholders": [
+        {
+          "allowedDataTypes": {},
+          "allowedTypes": {},
+          "iconProps": {},
+          "id": "pivot-table-columns",
+          "settings": {},
+          "title": "section_columns",
+          "type": "pivot-table-columns"
+        },
+        {
+          "allowedDataTypes": {},
+          "iconProps": {},
+          "id": "rows",
+          "settings": {},
+          "title": "section_rows",
+          "type": "rows"
+        },
+        {
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "iconProps": {},
+          "id": "measures",
+          "settings": {
+            "axisModeMap": {}
+          },
+          "title": "section_measures",
+          "type": "measures"
+        }
+      ],
+      "type": "table"
+    },
+    "scatter": {
+      "allowColors": true,
+      "allowFilters": true,
+      "allowLayerFilters": false,
+      "allowShapes": true,
+      "allowSort": true,
+      "colorsCapacity": 1,
+      "iconProps": {
+        "id": "visScatter",
+        "width": "24"
+      },
+      "id": "scatter",
+      "name": "label_visualization-scatter",
+      "placeholders": [
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "x",
+          "required": true,
+          "settings": {
+            "axisModeMap": {},
+            "grid": "off",
+            "gridStep": "auto",
+            "gridStepValue": 50,
+            "hideLabels": "no",
+            "labelsView": "auto",
+            "scale": "auto",
+            "scaleValue": "min-max",
+            "title": "off",
+            "titleValue": "",
+            "type": "linear"
+          },
+          "title": "section_x",
+          "type": "x"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "y",
+          "required": true,
+          "settings": {
+            "grid": "on",
+            "gridStep": "auto",
+            "gridStepValue": 50,
+            "hideLabels": "no",
+            "labelsView": "auto",
+            "scale": "auto",
+            "scaleValue": "min-max",
+            "title": "off",
+            "titleValue": "",
+            "type": "linear"
+          },
+          "title": "section_y",
+          "type": "y"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "points",
+          "required": false,
+          "settings": {},
+          "title": "section_points",
+          "type": "points"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "size",
+          "required": false,
+          "settings": {},
+          "title": "section_points_size",
+          "type": "measures"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "colors",
+          "required": false,
+          "settings": {},
+          "title": "section_color",
+          "type": "colors"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "shapes",
+          "required": false,
+          "settings": {},
+          "title": "section_shapes",
+          "type": "shapes"
+        }
+      ],
+      "shapesCapacity": 1,
+      "type": "line"
+    },
+    "treemap": {
+      "allowColors": true,
+      "allowFilters": true,
+      "allowLayerFilters": false,
+      "allowSort": false,
+      "iconProps": {
+        "id": "visTreemap",
+        "width": "24"
+      },
+      "id": "treemap",
+      "name": "label_visualization-treemap",
+      "placeholders": [
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "capacity": -1,
+          "iconProps": {},
+          "id": "dimensions",
+          "required": true,
+          "settings": {},
+          "title": "section_dimensions",
+          "type": "dimensions"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "measures",
+          "required": true,
+          "settings": {},
+          "title": "section_size",
+          "type": "measures"
+        },
+        {
+          "allowedDataTypes": {},
+          "allowedFinalTypes": {},
+          "allowedTypes": {},
+          "capacity": 1,
+          "iconProps": {},
+          "id": "colors",
+          "required": false,
+          "settings": {},
+          "title": "section_color",
+          "type": "colors"
+        }
+      ],
+      "type": "treemap"
+    }
+  }
+}

@@ -50,7 +50,7 @@ def test_dataset_source_uses_documented_builder_and_selector_without_static_rest
     assert selected["id"] == "dataset-synthetic"
     assert selected["columns"] == ["Region", "Current", "Previous"]
     assert selected["where"] == [{"column": "Region", "type": "title", "operation": "IN", "values": ["north"]}]
-    assert selected["limit"] == 25
+    assert selected["limit"] == 26  # One extra group proves whether the requested output is complete.
     assert cleared["where"] == []
     assert cleared_from_dashboard_default["where"] == []
     assert source["params"] == {"region_filter": []}
@@ -80,6 +80,24 @@ def test_explicit_calendar_control_normalizes_only_selected_filter(value, expect
     assert query["where"][0]["values"] == ["north"]
     assert [item["values"] for item in query["where"][1:]] == ([] if expected is None else [expected])
     assert source["params"]["period"] == []
+
+
+def test_project_dates_keep_plain_dates_and_apply_dst_only_to_instants():
+    bindings = _dataset_bindings()
+    field = {"param_name": "period", "field_guid": "region", "operation": "BETWEEN",
+             "empty_selection": "all", "date_input": "project_calendar_date"}
+    bindings["selectors"] = [field]
+    with pytest.raises(ValueError, match="time_zone"):
+        matrix_dataset_source(bindings)
+    field["time_zone"] = "America/New_York"
+    source = matrix_dataset_source(bindings)
+    values = ["2026-02-01T04:00:00Z", "2026-08-01T04:00:00Z"]
+    assert _run_sources(source, {"period": values})["where"][0]["values"] == ["2026-01-31", "2026-08-01"]
+    days = ["2026-02-01", "2026-08-01"]
+    assert _run_sources(source, {"period": days})["where"][0]["values"] == days
+    field["date_input"] = "utc_calendar_date"
+    with pytest.raises(ValueError, match="time_zone"):
+        matrix_dataset_source(bindings)
 
 
 def test_native_interval_delegates_to_editor_and_keeps_instant_timezone():
@@ -177,6 +195,8 @@ def test_weekly_recipe_compiles_dataset_rows_to_iso_week_totals(tmp_path) -> Non
                 "label": "2026-W36",
                 "date_from": "2026-08-31",
                 "date_to": "2026-09-06",
+                "observed_from": "2026-09-01",
+                "observed_to": "2026-09-03",
             }
         ],
         "rows": [
@@ -266,6 +286,20 @@ def _weekly_prepared(tmp_path, rows, binding=None):
     script += draft["tabs"]["prepare.js"]
     script += "console.log(JSON.stringify(module.exports.render.args));"
     return json.loads(subprocess.check_output(["node", "-e", script], text=True))[0]
+
+
+@pytest.mark.parametrize("count", [999, 1000, 1001])
+def test_weekly_limit_probe_never_presents_partial_totals(tmp_path, count):
+    rows = [{"Group": f"group-{i}", "Day": "2026-01-05", "Value": 2} for i in range(count)]
+    prepared = _weekly_prepared(tmp_path, rows)
+    if count <= 1000:
+        assert prepared["state"] == "ready"
+        assert prepared["grand_total"] == count * 2
+    else:
+        assert prepared["state"] == "incomplete"
+        assert prepared["grand_total"] is None and prepared["coverage"]["complete"] is False
+    draft = _compiled_weekly(tmp_path, _weekly_binding())
+    assert "limit: 1001" in draft["tabs"]["sources.js"]
 
 
 def test_weekly_additive_sum_uses_readback_semantics(tmp_path):

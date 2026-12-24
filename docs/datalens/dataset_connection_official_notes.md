@@ -1,36 +1,11 @@
-# Dataset And Connection Official Notes
+# Connection and dataset contracts
 
-Sources: the public DataLens API, the official DataLens documentation, and the
-compiled request/response schemas tracked by this project.
+Inspect the selected edition through `dl_server_info`, `dl_capabilities` and `dl_method_schema`. Resolve the connector discriminator and its required fields for the intended method. Creation and a partial update have separate contracts. Keep password placeholders, absent fields and explicit nulls distinct. Do not send a masked secret back to a connector.
 
-## Supported API Surface
+Read a new connection again and check any background operation before treating the connector as ready. Confirm supported source types, access mode, dialect, feature settings and permissions. Reuse an existing connection when it fits the authorized target. Use the appropriate QL workflow for Monium.
 
-- `getConnection`, `getDataset`, and `validateDataset` are read-only or validation evidence and can be called only with credentials.
-- `createConnection`, `updateConnection`, `createDataset`, and `updateDataset` are official methods, but MCP exposes them as safe-apply plans by default.
-- Dataset/connection object planning is separate from chart generation; charts must not smuggle connection or dataset mutations in template code.
+Read dataset metadata in the intended revision. Preserve physical field GUIDs, formulas, source parameters, aggregation, relations, existing fields outside the edit and provider extensions. Check the proposed dataset through `dl_dataset_validate`. Provider validation requires an explicit request and connector access. A proposed source refresh still requires a scoped save and readback to change the stored dataset.
 
-## Connection Rules
+Use [dataset and Wizard rules](../../skills/datalens-dataset-wizard/references/dataset-wizard-contracts.md) and [data verification](../data-validation.md). Confirm the connector from the installation's own contract. The SDK and Cloud catalogs alone cannot establish Enterprise support.
 
-- Connection payloads may include host, port, database path, username, SSL, SQL access level, and connector-specific credential fields. Any generated example must use placeholders and must pass sensitive-key validation.
-- SQL access level can enable subqueries, source parameterization, and QL chart capability in DataLens, but this repo still keeps QL outside chart creation routing.
-- Connection info/hints are metadata for users; they should not be copied into chart body code.
-
-## Dataset Rules
-
-- Dataset payloads own source tables, joins, fields, calculated fields, dimensions, measures, aggregations, default filters, and row-level security.
-- There is no standalone official field or calculated-field RPC in the reconciled method catalog. MCP field tools therefore return schema/payload plans, not executable API calls.
-- Use `validateDataset` where credentials exist before chart payload planning; offline plans must mark dataset validation as pending.
-- Field references in chart templates must be validated against a dataset schema or persisted requirements before generation.
-- Use `dl_plan_guarded_dataset_update` for dataset updates. It requires a
-  fresh current dataset payload, validates the proposed payload first, preserves
-  field GUIDs by default, and checks affected chart payloads for broken GUID
-  references before it builds an executable update plan.
-
-## Safe Apply Rules
-
-- Create/update plans must preserve unknown fields from fresh readback when updating existing objects.
-- Dataset and connection update plans must name the official method, schema ref, and support status from `config/datalens_api_methods.json`.
-- Saving a dataset, chart, or dashboard is followed by saved readback.
-  Implementation/fix/enhance delivery publishes through a publish-from-saved
-  plan and then verifies published readback.
-- Do not log or commit credential-like connection payloads, env files, or token material.
+[Archived edition for v1.7.2](https://github.com/ADIKANT/datalens-dev-mcp/blob/v1.7.2/docs/datalens/dataset_connection_official_notes.md)

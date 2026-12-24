@@ -1,9 +1,9 @@
 /**
- * Защищённая подготовка модели и рендер. Обычный перенос не требует изменений.
- * Route: editor_advanced. Технические имена параметров и aliases оставлены без перевода.
+ * Prepare готовит данные и строит график. Подключите свои поля в Sources.
+ * Route: editor_advanced. Имена полей и параметров совпадают с кодом примера.
  */
 // Части должны быть неотрицательными и образовывать положительный итог.
-// CUSTOMIZE — Необязательная настройка: меняйте значения только внутри этого блока.
+// CUSTOMIZE. Здесь можно изменить оформление, сохранив расчеты.
 const COOKBOOK_CUSTOMIZE = Object.freeze({
   palette: ['#2B75E2', '#F2994A', '#008A91', '#7A5AF8', '#D92D20'],
   numberFormat: 'decimal1',
@@ -11,7 +11,7 @@ const COOKBOOK_CUSTOMIZE = Object.freeze({
   emptyLabel: "Нет данных",
 });
 
-const __DL_TITLE_CONTRACT = Object.freeze({"display_title":"Иерархическая карта","family":"treemap","hint":"Площадь прямоугольников пропорциональна частям целого.","issues":[],"mode":"embedded_title","mutual_exclusion":{"native_and_runtime_hint":"forbidden","native_and_runtime_title":"forbidden"},"native_metadata":{"enableHint":false,"hideTitle":true,"hint":"Площадь прямоугольников пропорциональна частям целого.","title":"Иерархическая карта"},"ok":true,"route":"editor_advanced","runtime":{"renders_content_label":false,"renders_hint":true,"renders_title":true},"schema_id":"dashboard_title_contract","sha256":"b7c03860a0e239e7fe8dbea930b10561ac05573363bcb0b97a052b5262977a29"});
+const __DL_TITLE_CONTRACT = Object.freeze({"display_title":"Иерархическая карта","family":"treemap","hint":"Чем больше площадь прямоугольника, тем больше вклад категории в итог. Мелкие категории могут остаться без подписи.","issues":[],"mode":"embedded_title","mutual_exclusion":{"native_and_runtime_hint":"forbidden","native_and_runtime_title":"forbidden"},"native_metadata":{"enableHint":false,"hideTitle":true,"hint":"Чем больше площадь прямоугольника, тем больше вклад категории в итог. Мелкие категории могут остаться без подписи.","title":"Иерархическая карта"},"ok":true,"route":"editor_advanced","runtime":{"renders_content_label":false,"renders_hint":true,"renders_title":true},"schema_id":"dashboard_title_contract","sha256":"b7c03860a0e239e7fe8dbea930b10561ac05573363bcb0b97a052b5262977a29"});
 function __dlTitleEsc(value) {
   return String(value == null ? '' : value)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;')

@@ -1,20 +1,21 @@
 import json
 import subprocess
-from importlib.resources import files
 
 import pytest
 
+from datalens_dev_mcp.assets.recipes import renderer_source
 from datalens_dev_mcp.authoring.recipes import compile_recipe, list_recipes
 
 
 def render(value, previous, *, comparison_enabled=True, tooltip_target='kpi-delta', **semantics):
     config = list_recipes()['kpi_sparkline']['visual_contract']
+    config['locale'] = 'en'
     config['kpi'].update(semantics)
     config['comparison']['enabled'] = comparison_enabled
     config['tooltip']['raw_values'] = True  # Explicit precision diagnostics.
     config['labels'].update(unit='%' if semantics.get('value_scale') else 'ms', precision=1)
     data = {'value': value, 'previous': previous, 'points': [{'date': 'day', 'value': value}]}
-    source = files('datalens_dev_mcp.assets.recipes').joinpath('kpi_sparkline_renderer.js').read_text()
+    source = renderer_source('kpi_sparkline_renderer.js')
     script = "const vm=require('node:vm'); const Editor={wrapFn:x=>x,generateHtml:x=>x};" + source
     script += '\nconst r=module.exports('+json.dumps(data)+','+json.dumps(config)+');'
     script += "const invoke=(w,e)=>vm.runInNewContext('('+w.fn.toString()+')',{Editor})(e,...w.args);"
@@ -24,7 +25,7 @@ def render(value, previous, *, comparison_enabled=True, tooltip_target='kpi-delt
 
 @pytest.mark.parametrize('current,previous,direction,color', [(240,200,'lower_is_better','#B3261E'),(200,240,'lower_is_better','#0B8043'),(120,100,'higher_is_better','#0B8043'),(120,100,'neutral','#5F6368')])
 def test_direction(current, previous, direction, color):
-    assert 'color:'+color in render(current,previous,direction=direction)['body']
+    assert color in render(current,previous,direction=direction)['body']
 
 
 @pytest.mark.parametrize('current,previous,scale',[(84,80,'percent'),(.84,.8,'fraction')])
@@ -32,7 +33,7 @@ def test_direction(current, previous, direction, color):
 def test_percentage(current,previous,scale,kind,text):
     result=render(current,previous,value_scale=scale,delta_kind=kind)
     assert text in result['body'] and text in result['tooltip']
-    assert '84.0' in result['body'] and '80.0 %' in result['tooltip']
+    assert '84%' in result['body'] and '80%' in result['tooltip'] and ' %' not in result['tooltip']
 
 
 def test_units_raw_precision_and_baselines():
@@ -79,3 +80,35 @@ def test_profile_reference_and_explicit_priority(tmp_path):
     assert contract()['direction'] == 'higher_is_better'
     assert contract(reference={'kpi': {'direction': 'lower_is_better'}})['direction'] == 'higher_is_better'
     assert contract(reference={'kpi': {'direction': 'lower_is_better'}}, presentation={'kpi': {'direction': 'neutral'}})['direction'] == 'neutral'
+
+
+@pytest.mark.parametrize(
+    "current,previous,kind,scale,now,prior,change",
+    [
+        (8.137, 8.132, "absolute", None, "8.137", "8.132", "+0.0050 ms"),
+        (37.499, 37.501, "percentage_points", "percent", "37.499%", "37.501%", "-0.002 pp"),
+        (0.998, 1.0, "relative", "fraction", "99.8%", "100.0%", "-0.2%"),
+        (0.002, 0.001, "percentage_points", "fraction", "0.2%", "0.1%", "+0.1 pp"),
+        (100.1, 100, "relative", None, "100.1", "100.0", "+0.1%"),
+        (100.8, 100, "relative", None, "100.8", "100.0", "+0.8%"),
+        (99.2, 100, "relative", None, "99.2", "100.0", "-0.8%"),
+    ],
+)
+def test_close_values_and_signed_changes_survive_rounding(current, previous, kind, scale, now, prior, change):
+    options = {"value_scale": scale} if scale else {}
+    out = render(current, previous, delta_kind=kind, **options)
+    for section in ("body", "tooltip"):
+        visible = out[section].split("Raw value")[0]
+        assert now in visible
+        assert prior in visible
+        assert change in visible
+        assert "+&lt;" not in visible
+
+
+def test_precision_changes_only_for_a_visible_comparison():
+    for enabled, previous in ((False, .009), (True, .005), (True, None)):
+        out = render(.005, previous, value_scale="fraction", comparison_enabled=enabled)
+        assert "&lt;1%" in out["body"]
+    out = render(20.02, 20.02, delta_kind="absolute")
+    assert "20.0" in out["body"] and "20.02" not in out["body"]
+    assert "0.0 ms" in out["tooltip"]

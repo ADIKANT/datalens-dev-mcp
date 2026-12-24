@@ -1,30 +1,11 @@
-# Wizard Official Notes
+# Interpreting the native visualization contract
 
-Sources: the official DataLens API and Wizard documentation, the compiled
-request schemas, and `docs/route-policy.md`.
+The active OpenAPI and the actual object determine the native structure. Compare the selected installation's `getWizardChart`, `createWizardChart` and `updateWizardChart` contracts. Detail can differ between API versions, editions, SDK models and installations. Check the actual `deprecated` and `experimental` flags for the method or setting.
 
-## API Evidence
+For a native map verify geometry and geographic field types, color encoding and valid bounds. Confirm that the installation supports the requested layer. Use its native map options and preserve dashboard filtering.
 
-- Official API exposes experimental Wizard chart read/create/update methods. MCP records this as `PLAN_ONLY_SUPPORTED` for create/update and `EXECUTABLE_TOOL_SUPPORTED` for read. Source trace: `config/datalens_api_methods.json`, `Wizard` tag.
-- Wizard payload structure is official evidence for native standard chart planning across the 17 observed visualization IDs, including `funnel`. Source trace: `docs/route-policy.md` and the canonical template registry.
-- Public examples use synthetic identifiers and contain no exported live
-  payloads.
+For a dashboard widget, keep the title and methodology hint on the chart tab. Avoid duplicated titles, units and control labels inside the chart. Verify chart filtering against the target dataset and report any unsupported setting explicitly.
 
-## Native Map Contract
+[Native settings](wizard_chart_templates.md) · [Official sources](../sources_en.md) · [Technical coverage](api_contract_coverage.md)
 
-- Route id: `wizard_native`; `wizard_map_native` is normalized to `wizard_native/geolayer`.
-- Required inputs: workbook context, dataset reference, map question, geo field/evidence (`geopoint`, `geopolygon`, or lat/lon), measures, grouping dimension where needed, filters, selector bindings, tooltip fields, color role, and native dashboard/widget title/hint metadata.
-- Missing geo evidence returns a targeted question instead of inventing a map payload.
-- If a user explicitly requests JavaScript map rendering, return a blocked-route diagnostic: Advanced Editor map creation is closed by route policy; native Wizard map is the supported lane.
-
-## Dashboard Integration
-
-- Wizard widgets must be represented in dashboard object relations with selector targets and source dataset/connection dependencies.
-- Wizard uses the role-based `native_title` mode (`hideTitle=false`); switching
-  a Wizard plan to Editor after route planning is a validation error.
-- Native maps should inherit dashboard theme tokens and filter behavior; avoid duplicating controls inside a map body.
-
-## Native Boundary
-
-- Standard line, area, bar/column, table/pivot, KPI, combined, pie/donut, scatter/bubble, treemap, funnel, and map charts are Wizard-first.
-- Unknown visualization IDs remain create-blocked and may be updated only from fresh saved readback. JavaScript is used only for a registered capability gap, never after a failed Wizard attempt.
+[Archived edition for v1.7.2](https://github.com/ADIKANT/datalens-dev-mcp/blob/v1.7.2/docs/datalens/wizard_official_notes.md)

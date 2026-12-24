@@ -4,7 +4,7 @@
 
 [← Cookbook](../../README.md) · [Web](https://adikant.github.io/datalens-dev-mcp/cases/period-comparison-time-step/?lang=ru)
 
-Диапазон дат, способ сравнения, auto/day/week/month, KPI и линия current versus comparison.
+Выберите период и базу сравнения. Переключите дни, недели и месяцы и проверьте, в какие интервалы возникло отклонение от базы.
 
 ## Карта параметров
 

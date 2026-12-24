@@ -13,7 +13,7 @@ module.exports = {
       label: "Период",
       labelPlacement: 'left',
       width: '94%',
-      updateOnИзменение: true,
+      updateOnChange: true,
     },
   ],
 };

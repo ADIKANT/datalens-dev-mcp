@@ -1,165 +1,50 @@
-# Editor And Dashboard Authoring
+# Editor, Wizard and dashboard authoring
 
-Editor bundles keep DataLens tab payloads as strings.
+Start in the exact dashboard project. Keep any existing technology and style outside the requested change. Review the [visual standard](../skills/datalens-dashboard/references/decision-quality.md), [JavaScript and SQL guide](../skills/datalens-editor/references/javascript.md) and [analytical checks](../skills/datalens-dataset-wizard/references/dataset-wizard-contracts.md). These ship with the plugin. No external archive or personal profile is required.
 
-- Advanced Editor uses `meta.json`, `params.js`, `sources.js`, `controls.js`, and `prepare.js`.
-- Editor Table uses `meta.json`, `params.js`, `sources.js`, `prepare.js`, and `config.js`.
-- Markdown uses `meta.json`, `params.js`, `sources.js`, and `prepare.js`.
-- JavaScript controls use `meta.json`, `params.js`, `sources.js`, and `controls.js`.
+## Reuse the installed JavaScript catalog
 
-Do not put secrets in tabs, params, markdown, comments, or generated HTML.
+For new Editor charts, start with the [named templates and data shapes](../skills/datalens-editor/references/templates.md). Call `dl_authoring_defaults()` to discover `editor_templates` and then select the family. Read `recipe_contract.templates` for executable synthetic examples and `template_layouts` for structural choices. Use the template name and real data bindings in `dl_compile_recipe`. The compiler selects the layout without injecting sample data. The same package provides chart rendering, tooltip and raw export. Reuse the private draft reference. Keep narrow edits to an existing chart on their current technology.
 
-## Canonical authoring profile
+## Select the authoring contract
 
-Create and full-redesign generation defaults to `standard_dashboard`.
-`strict_dashboard`, `standard_dashboard`, and `registered_dashboard` are aliases
-for the same profile. It is a dashboard contract, not an instruction to convert
-every chart to JavaScript.
+1. Read the target's type, revision, parent, links, filters and affected fields. Inspect `dl_capabilities` by connector, visualization or Editor variant when necessary. A reference can supply structure, never another object's identifiers.
+2. For new standard charts prefer Wizard. See [native settings](../skills/datalens-dataset-wizard/references/dataset-wizard-contracts.md#native-visualization-settings) for comparisons, totals, overlap, shapes and legends. Keep an explicit unsupported-feature diagnostic. Use QL on request with source rights and verified SQL, PromQL or MonitoringQL.
+3. For Editor read [tab contracts](../skills/datalens-editor/references/editor-authoring.md). Set `presentation.locale` to the project's language. Use Russian when none is specified. New code has two-space indentation, a 100-character target and Russian comments about connections, filters, calculations and rendering. The formatter checks the parse tree. It preserves original text in unchanged tabs, including when other tabs are sent alongside them. Inspect SQL, regex and template literals at runtime.
+4. Call `dl_authoring_defaults` for the recipe's current schema. Use `dl_compile_recipe` for a local private artifact and verify its SHA256 and current scope at reuse. Carry the returned `visual_contract` to the corresponding widget. Keep each KPI independent. A family-specific feature needs an actual renderer or SDK consumer. See the [property matrix](authoring-property-consumers.md).
 
-The profile performs route selection first:
+| Recipe | Principal checks |
+|---|---|
+| `kpi_sparkline` | Use the same measure and cutoff for the aggregate and trend. Check close values, small changes, missing observations, a zero baseline and a single point |
+| `time_comparison` | Comparable intervals, progress through the current period and available history |
+| `categorical_bar` | Long names, label space, zero baseline, one meaningful legend at most |
+| `comparison_matrix` | Actual header levels, versions as strings, stable classifications, distinct missing and error states |
+| `cross_tab_totals` | Source-computed non-additive subtotals at the right grain |
+| `weekly_totals_table` | Calendar order, boundaries across years, sticky edges and missing weeks |
+| `native_detail_table` | GUIDs, useful columns, labels, pagination and export |
+| `selector` | Left title, clearing and independent parameter consumers |
+| `heatmap` | Full hour domain, real zero, absent observations, units and intensity scale |
+| `category_chart` | Ordered steps, measure direction, plan differences, additive waterfall and share denominators |
+| `part_to_whole` | Full denominator, distinct keys, external labels and inset legend |
+| `distribution` | Equal bins, ordered quantiles, coordinates and size units |
+| `sankey` | Directed acyclic flow, visible amounts and no double counting |
+| `source_status` | Distinct cutoff, verified load or revision, timestamp and zone per source |
+| `editor_table` | Adjacent dimension groups, numeric order, status labels and complete raw rows |
+| `selector_group` | Paired range endpoints, dynamic labels and matching consumer parameters |
+| `period_series` | First and last dates, nearby lines, gaps, signed stacks, previous-only series, close comparisons and interval tooltips |
 
-1. preserve the saved technology and visualization for an update;
-2. honor a direct Wizard, Editor, or QL request;
-3. use Editor for a documented capability gap;
-4. otherwise keep standard KPI, table, line, area, column, bar, combined,
-   pie/donut, scatter/bubble, treemap, and map charts on Wizard;
-5. never use QL unless the user requested QL directly.
+These rules apply to both editions. Local compilation does not grant access. When Enterprise has different tab or visualization contracts, verify the installed shape first. Do not drop an option or replace a chart type just to pass validation.
 
-For selected Editor objects, the same `standard_dashboard` profile applies
-the current template registry, Renderer Visual Spec, and a checksum-locked
-neutral runtime. The query and row normalization may vary, but the renderer,
-typography tokens, title chrome, and protected layout code may not be
-rewritten.
+## Composition and verification
 
-There is only one executable built-in contract. Historical profile names are
-accepted as input aliases, immediately normalized to `standard_dashboard`,
-and never select historical assets or behavior. A saved Editor object keeps
-its technology during an update, but its generated bundle is rebuilt and
-attested with the current contract. A project-local descriptor cannot override
-a reserved built-in alias.
+Review [widget copy and calendars](../skills/datalens-dashboard/references/decision-quality.md#widget-copy-and-calendars) for titles, hints, date controls and comparisons. Keep a data status panel independent of report filters when it describes an entire load. Check the published link with active parameters. Validate links in Editor-generated HTML against the allowed attributes and test navigation in the rendered view. Use [Wizard local fields](../skills/datalens-dataset-wizard/references/dataset-wizard-contracts.md#chart-local-fields-and-styling) when the calculation belongs only to one native chart.
 
-## Renderer Visual Spec
+For offline template work, run the [synthetic Chromium gallery](testing/golden_runtime_gallery.md). It checks the assembled JavaScript, scrolling and hover callbacks.
 
-Each generated component has top-level `authoring_profile`,
-`editor_render_profile`, `render_contract_id`, and `title_mode` fields.
-The title contract selects exactly one owner:
+Use [typed placement and updates](../skills/datalens-dashboard/references/composition.md#native-placement-in-api-v3). Use automatic selector widths to reserve room for Apply and Reset. Use two grid units per row. Assign a width to individual members with `width_percent` and a logical `row` starting at 1. Use a single `chart_group` for alternate views of one question. Preserve manual geometry and update native item and inner tab IDs in place.
 
-| Mode | Use |
-| --- | --- |
-| `embedded_title` | An Editor chart renders the exact title and hint in the protected runtime; native title is hidden. |
-| `content_label` | A KPI renders its label inside the card; there is no separate header. |
-| `tab_only` | The dashboard tab is the only visible title. |
-| `native_title` | Wizard and native table metadata own the title. |
-| `tab_strip` | A native header exposes an inner multi-tab switcher. |
+Use [insights](../skills/datalens-dashboard/references/composition.md#insight-sources-and-targeted-checks) only for explicitly requested analysis of permitted data. Review `insight_data_use` before saving. Changing a linked chart or its parameters can affect the model inputs. Keep existing access and model policies.
 
-Native and runtime title or hint ownership cannot coexist. `display_title` is
-an acceptance value and cannot be replaced with a technical entry or widget
-name.
+Run `dl_editor_validate` and `dl_object_diff` on the exact proposed change. Nonblocking `warnings` identify a code, path and message. Review missing hints, comments, density and semantics. Syntax, permissions, object identity, version and revision constraints are mandatory. Never change a formula to address style advice.
 
-The exact renderer includes reusable KPI, line/area, vertical and horizontal
-bar, comparison-context, legend, tooltip, plot-inset, and horizontal-scroll
-adapters. The bundle records runtime, adapter, selected asset, compiled tabs,
-render profile, and composite hashes.
-
-## Dashboard dashboard composition
-
-`dl_generate_editor_bundle` accepts a `dashboard_composition` object and writes
-a hash-bound skeleton. A batch composition declares:
-
-- semantic tabs and rows on a 36-column grid;
-- an exact mount → tab → widget relationship for every component;
-- equal heights for neighboring blocks and `gap_after=0` unless a spacer is
-  explicitly declared;
-- no more than three standard KPI cards per row;
-- `12×8` sparkline KPI and `12×6` compact KPI geometry;
-- a four-card `9`-column row only with an explicit override and successful
-  browser proof;
-- comparison-context height 1–3 according to its actual line count;
-- table guards for constant sticky columns, blank group headers, and clipped
-  labels without a short display label.
-
-A `selector_group` contains one or two ordered rows. Labels stay on the left,
-each row uses exactly 94 percent width, changes apply immediately, and no Apply
-button is rendered. One row has native height 2 and two rows have height 3. A
-blank multiselect means all values; Clear must keep it blank and must not
-restore a default. A neighboring load-date block uses the same height and
-vertical alignment.
-
-## Batch generation
-
-Generate the dashboard in one call:
-
-```json
-{
-  "authoring_profile": "strict_dashboard",
-  "chart_specs": [
-    {
-      "widget_id": "summary_metric",
-      "route": "wizard_native",
-      "dataset_alias": "main",
-      "columns": ["metric_value"]
-    },
-    {
-      "widget_id": "custom_ranking",
-      "route": "editor_advanced",
-      "dataset_alias": "main",
-      "columns": ["category", "metric_value"],
-      "title_mode": "embedded_title"
-    }
-  ]
-}
-```
-
-`chart_specs` accepts at most 100 unique widgets. Full bundles and tabs stay in
-artifacts; the MCP response contains bounded statuses, paths, and hashes. If
-`dashboard_composition` is omitted, the server builds the safe canonical skeleton; an
-explicit composition must declare all tabs, rows, and widgets. A
-comparison batch starts with its date selector and contains exactly one
-structured comparison-context block.
-
-## Final payload attestation
-
-`dl_validate_project` rebuilds the actual final payload instead of trusting a
-separate compiler output. It writes `final_payload_attestation` containing:
-
-- canonical and actual routes;
-- protected runtime and title-contract hashes;
-- selector and composition hashes;
-- hashes for every dashboard tab and component payload;
-- the complete dashboard payload hash.
-
-Validation reads materialized Editor tabs again, so rewriting `prepare.js` or
-another protected tab is detected. A Wizard-to-Editor substitution, unattested
-payload, create/redesign, or any post-validation title, selector, runtime,
-layout, or payload change blocks Safe Apply and requires validation again.
-
-Project-local execution commands cannot replace the protected composition path
-for `standard_dashboard`; attested payload planning and Safe Apply own the
-final request.
-
-## Browser QA and delivery
-
-Read the affected rendered element after scoped API and applicable data checks. A responsive change needs a wide viewport and 420 px; check scrolling, hover and legend where supported. A narrow metadata edit needs only the applicable readback, not a full dashboard tour. Selector changes need actual selection and clearing with the independent controls preserved.
-
-Save/readback, publish/readback, data and Browser evidence are separate. Before a requested publish, inspect all saved-versus-published differences for scope; preserve someone else's unpublished edits. No generic QA manifest, Safe Apply workflow or attestation is required. Name any native-host limitation without attributing it to the recipe or claiming a backend correction.
-
-Dashboard composition emits the native DataLens `widget.data.tabs[]` payload shape.
-Its `operation` selects a schema-valid `CreateDashboardV1Args` or
-`UpdateDashboardV1Args` envelope; the exact display title lives in dashboard
-metadata while the technical `entry.name` stays a safe lowercase identifier.
-The final attestation preserves every mount-to-chart binding: changing or
-swapping a nested `chartId` after validation is blocking, even when geometry
-and visible titles remain unchanged.
-
-## Project-local exact profiles
-
-A project may bind a reviewed custom Editor registry with `id`,
-`descriptor_path`, and `descriptor_sha256`. The descriptor and every dependency
-must remain inside the project root. It cannot add technologies, bypass the
-canonical route decision, alter protected runtime after validation, or enable
-fallback. Path escape, changed hashes, route conflicts, and missing families
-block generation.
-
-## Scoped implementation and evidence
-
-Follow the skill's [project/source selection and optimization](../skills/datalens-editor/references/editor-authoring.md#project-choice-semantic-checks-and-optimization), [native calendar chain](../skills/datalens-editor/references/editor-authoring.md#native-calendar-inputs) and [affected visual verification](../skills/datalens-editor/references/editor-authoring.md#affected-visual-verification). Project technology choices precede generic defaults. Metric/source changes need grain and denominator checks; label edits do not. Report physical scan, response size and render time separately, and preserve unrelated saved work before publishing.
+Save with `dl_object_create` or `dl_object_update`. Read back and compare saved values and dependencies. For an authorized release use `dl_object_publish` with that verified saved revision, then read back published state and query data separately. Use `dl_chart_data` for supported charts and compare actual values and filter behavior. A `dl_screenshot` result helps compare static views. Complete [interactive acceptance](../skills/datalens-dashboard/references/decision-quality.md#evidence-and-interactive-acceptance) independently, scrolling every affected page to the bottom.

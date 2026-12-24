@@ -1,12 +1,15 @@
 """Public handlers using the installed SDK; only HTTP and configuration are synthetic."""
 
 import json
+import runpy
 from copy import deepcopy
 from io import BytesIO
+from pathlib import Path
 
 import datalens_sdk
 import httpx
 import pytest
+from private_files import permissions
 
 from datalens_dev_mcp.api.runtime import DataLensRuntime
 from datalens_dev_mcp.api.sdk_adapter import SdkAdapter
@@ -71,6 +74,9 @@ class Provider:
                 self.state["dataset"]["revision_id"] = "I2"
             elif method == "createWizardChart":
                 self.state = wizard_state(payload["data"])
+            elif method == "updateHtmlPage":
+                if payload.get("mode") == "publish":
+                    self.state["publishedId"] = payload["revId"]
             elif method == "updateWizardChart":
                 # revId selects an existing revision; it is not a save CAS.
                 # Ordinary saves must omit it to persist their proposed data.
@@ -92,9 +98,15 @@ class Provider:
                 if payload.get("mode") == "publish":
                     self.state["entry"]["publishedId"] = payload["entry"].get("revId", "S3")
                 self.state["entry"]["revId"] = payload["entry"].get("revId", "S3")
+            if method in {"updateWizardChart", "updateEditorChart", "updateDashboard"} and payload.get("mode") == "save":
+                # A successful save advances the saved pointer, not the published pointer.
+                document = self.state.get("entry", self.state)
+                document["savedId"] = document["revId"]
             if self.after_write:
                 self.after_write(self)
         value = deepcopy(self.state)
+        if method.endswith("Dataset") and "revId" in value:
+            value.setdefault("savedId", value["revId"])
         if method.endswith(("WizardChart", "EditorChart")) and "entry" not in value:
             value = {"entry": value}
         return httpx.Response(200, json=value)
@@ -155,7 +167,7 @@ def test_public_dataset_full_state_and_reconcile(install_runtime, installation):
     desired["description"] = "after"
     result = update("dataset", "synthetic-dataset", {"dataset": desired})
     assert result["results"][0]["status"] == "completed", json.dumps(result, indent=2)
-    assert provider.writes == [("updateDataset", {"datasetId": "synthetic-dataset", "data": {"dataset": desired}})]
+    assert provider.writes == [("updateDataset", {"datasetId": "synthetic-dataset", "data": {"dataset": desired, "mode": "save"}})]
     assert provider.state["dataset"]["future"] == initial["dataset"]["future"]
     assert all(headers["x-dl-api-version"] == "3" for _, _, headers in provider.requests)
     call_tool("dl_operation_reconcile", {"operation_id": "sdk-v3-update"})
@@ -167,6 +179,105 @@ def test_public_dataset_full_state_and_reconcile(install_runtime, installation):
     assert provider.reads == reads + 1 and len(provider.writes) == 1
     assert provider.state["dataset"]["obligatory_filters"] == initial["dataset"]["obligatory_filters"]
     assert result["results"][0]["changed_fields"] == ["/dataset/description"]
+
+
+def test_dataset_saved_published_history_and_content_publish(install_runtime):
+    class DatasetBranches(Provider):
+        def __init__(self):
+            super().__init__(dataset_state())
+            self.saved, self.published = "A1", "P1"
+            self.history = {"A1": deepcopy(self.state), "P1": deepcopy(self.state)}
+            self.history["P1"]["dataset"]["description"] = "published-before"
+
+        def handle(self, request):
+            payload = json.loads(request.content)
+            method = request.url.path.rsplit("/", 1)[-1]
+            self.requests.append((method, payload, dict(request.headers)))
+            if method == "updateDataset":
+                self.writes.append((method, payload))
+                assert payload["data"]["dataset"]["revision_id"] == self.history[self.saved]["dataset"]["revision_id"]
+                revision = f"A{len(self.writes) + 1}"
+                self.history[revision] = {"id": "synthetic-dataset", "dataset": deepcopy(payload["data"]["dataset"])}
+                self.history[revision]["dataset"]["revision_id"] = f"I{len(self.writes) + 1}"
+                self.saved = revision
+                if payload["data"]["mode"] == "publish":
+                    self.published = revision
+            elif method == "getDataset":
+                revision = payload.get("rev_id") or self.saved
+            else:
+                raise AssertionError(method)
+            value = deepcopy(self.history[revision])
+            value.update(revId=revision, savedId=self.saved, publishedId=self.published)
+            return httpx.Response(200, json=value)
+
+    provider = DatasetBranches()
+    install_runtime(provider)
+    def read(branch="saved", revision=None):
+        args = {"object_type": "dataset", "object_id": "synthetic-dataset", "branch": branch}
+        if revision:
+            args["revision_id"] = revision
+        return call_tool("dl_object_get", args)
+    assert read("published")["object"]["dataset"]["description"] == "published-before"
+    assert read()["object"]["dataset"]["description"] == "before"
+    saved = update("dataset", "synthetic-dataset", {"dataset": {"description": "saved-after"}}, operation="branch-save")
+    assert saved["results"][0]["write_verified"] is True, saved
+    assert provider.published == "P1"
+    published = call_tool("dl_object_update", {"changes": [{"object_type": "dataset", "object_id": "synthetic-dataset",
+        "expected_revision": "A2", "patch": {"dataset": {"description": "published-after"}}}],
+        "delivery_mode": "publish", "operation_id": "content-publish"})
+    assert published["results"][0]["write_verified"] is True, published
+    assert provider.published == provider.saved == "A3"
+    assert read("published")["object"]["dataset"]["description"] == "published-after"
+    assert read(revision="A1")["object"]["dataset"]["description"] == "before"
+    assert [payload["data"]["mode"] for _, payload in provider.writes] == ["save", "publish"]
+
+
+def test_source_refresh_preserves_guid_formula_and_requires_explicit_save(install_runtime):
+    initial = dataset_state()
+    initial["dataset"]["sources"] = [{"id": "source-guid", "valid": True,
+        "parameters": {"sql": "SELECT amount, category FROM synthetic"},
+        "raw_schema": [{"name": "amount", "user_type": "float"}]}]
+    initial["dataset"]["source_avatars"] = [{"id": "avatar-guid", "source_id": "source-guid"}]
+    for field in initial["dataset"]["result_schema"]:
+        field.update(title=field["guid"], valid=True)
+    initial["dataset"]["result_schema"][1].update(calc_mode="formula", formula="SUM([one])")
+    class RefreshProvider(Provider):
+        def handle(self, request):
+            payload = json.loads(request.content)
+            if request.url.path.endswith("validateDataset"):
+                assert payload["data"]["updates"] == [{"action": "refresh_source", "source": {
+                    "id": "source-guid", "force_update_fields": False}}]
+                validated = deepcopy(payload["data"]["dataset"])
+                validated["component_errors"] = {"items": []}
+                validated["sources"][0]["raw_schema"].append({"name": "category", "user_type": "string"})
+                return httpx.Response(200, json={"dataset": validated})
+            return super().handle(request)
+    provider = RefreshProvider(initial)
+    install_runtime(provider)
+    result = call_tool("dl_dataset_validate", {"dataset_id": "synthetic-dataset", "provider": True,
+        "refresh_source_ids": ["source-guid"], "include_provider_state": True})
+    assert result["ok"] is True and result["persisted"] is False, result
+    assert provider.writes == []
+    validated = result["validated_dataset"]
+    assert validated["result_schema"] == initial["dataset"]["result_schema"]
+    assert validated["source_avatars"] == initial["dataset"]["source_avatars"]
+    assert len(validated["sources"][0]["raw_schema"]) == 2
+    saved = update("dataset", "synthetic-dataset", {"dataset": validated}, expected_revision="A1")
+    assert saved["results"][0]["write_verified"] is True, saved
+    assert provider.state["dataset"]["result_schema"] == initial["dataset"]["result_schema"]
+
+
+def test_dataset_content_publish_requires_a_new_observed_revision(install_runtime):
+    initial = dataset_state()
+    initial["publishedId"] = "A1"
+    provider = Provider(initial)
+    provider.after_write = lambda value: setattr(value, "state", deepcopy(initial))
+    install_runtime(provider)
+    result = call_tool("dl_object_update", {"changes": [{"object_type": "dataset", "object_id": "synthetic-dataset",
+        "patch": {"dataset": {"description": "before"}}}], "delivery_mode": "publish"})
+    assert len(provider.writes) == 1
+    assert result["results"][0].get("write_verified") is not True
+    assert result["results"][0]["verification_checks"]["revision"] is False
 
 
 def test_public_dataset_wrong_business_revision_is_mismatch(install_runtime):
@@ -342,7 +453,7 @@ def test_public_editor_one_tab_preserves_others_and_strips_secrets(install_runti
 
 @pytest.mark.parametrize("variant, supported", [("table_node", True), ("d3_node", True),
                                                ("control_node", True), ("markdown_node", False),
-                                               ("advanced-chart_node", False)])
+                                               ("advanced-chart_node", True)])
 def test_public_editor_activities_carrier_preserves_subtype_contract(install_runtime, variant, supported):
     provider = Provider(editor_state())
     provider.state["type"] = variant
@@ -351,7 +462,7 @@ def test_public_editor_activities_carrier_preserves_subtype_contract(install_run
     if supported:
         assert result["status"] == "completed", result
         data = provider.writes[0][1]["entry"]["data"]
-        assert data["activities"] == "module.exports={};"
+        assert data["activities"] == "module.exports = {};"
         assert data["sources"] == editor_state()["data"]["sources"]
     else:
         assert result["results"][0]["code"] == "input_error", result
@@ -398,6 +509,35 @@ def test_public_preview_rejects_schema_drift_on_every_page(install_runtime, drif
         assert result["ok"] is False, result
         assert "rows" not in result
         assert len(provider.requests) == (2 if drift == "second_page" else 1)
+
+
+@pytest.mark.parametrize("status,body,code,issue", [
+    (422, {"code": "ERR.DS_API.DB.SOURCE_CONNECT_ERROR"}, "source_error", "connection"),
+    (400, {"error": {"code": "ERR.DS_API.DB.SOURCE_ERROR.TIMEOUT"}}, "source_error", "query_timeout"),
+    (422, {"details": {"sources": [
+        {"exception": "Code: 48. DB::Exception: Multiple USING statements are not supported: While processing private-SQL"}
+    ]}}, "source_error", "join_using_unsupported"),
+    (422, {"code": "ERR.DS_API.ROW_COUNT_LIMIT"}, "data_limit_exceeded", None),
+    (422, {"details": {"sources": [{"status": 403, "code": "PRIVATE_FIELD"}]}}, "source_error", "permission"),
+    (403, {"code": "ERR.DS_API.DB.SOURCE_CONNECT_ERROR"}, "permission_denied", None),
+    (400, {"code": "INVALID_ARGUMENT"}, "provider_rejected", None),
+])
+def test_default_dataset_preview_keeps_safe_source_hints(install_runtime, status, body, code, issue):
+    class PreviewProvider(Provider):
+        def handle(self, request):
+            self.requests.append(request.url.path)
+            return httpx.Response(status, json={**body, "message": "private-SQL", "query": "private-value"})
+
+    provider = PreviewProvider({})
+    install_runtime(provider)
+    result = call_tool("dl_dataset_preview", {
+        "dataset_id": "synthetic-dataset", "columns": ["one"],
+        "fields": dataset_state()["dataset"]["result_schema"], "limit": 1,
+    })
+    assert not result["ok"] and result["code"] == code and result["http_status"] == status
+    assert result.get("source_issue") == issue and "rows" not in result
+    assert "private-" not in str(result) and "PRIVATE_FIELD" not in str(result)
+    assert len(provider.requests) == 1 and provider.requests[0].endswith("/getDatasetData")
 
 
 def test_preview_malformed_response_is_not_empty_success(install_runtime):
@@ -454,6 +594,27 @@ def dashboard_state(version=2):
     return {"entry": entry}
 
 
+@pytest.mark.parametrize("installation", ["yacloud", "enterprise"])
+def test_packaged_publish_example_previews_checks_scope_and_reuses_completed_revision(install_runtime, tmp_path, installation):
+    guide = Path(__file__).parents[2] / "skills/datalens-maintenance/references/portable-handoff.md"
+    script = guide.read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
+    path = tmp_path / "publish_saved.py"
+    path.write_text(script, encoding="utf-8")
+    publish = runpy.run_path(str(path))["publish_saved"]
+    provider = Provider(dashboard_state())
+    install_runtime(provider, installation)
+    target = {"object_id": "synthetic-dashboard", "workbook_id": "synthetic-workbook",
+              "expected_saved_revision": "S2", "operation_id": "publish-once"}
+    for bad in ({"expected_saved_revision": "old"}, {"workbook_id": "other"}):
+        with pytest.raises(RuntimeError, match="Target or revision changed"):
+            publish({**target, **bad}, True)
+    assert publish(target) == "Saved revision verified"
+    assert not provider.writes
+    assert publish(target, True) == "Published revision verified"
+    assert publish(target, True) == "Published revision verified"
+    assert len(provider.writes) == 1 and provider.writes[0][1]["mode"] == "publish"
+
+
 def test_public_dashboard_v2_geometry_unchanged(install_runtime):
     initial = dashboard_state()
     provider = Provider(initial)
@@ -497,7 +658,7 @@ def test_global_control_defaults_sdk_roundtrip_and_noop(install_runtime, drift):
     assert len(provider.writes) == 1
     assert provider.writes[0][1]["entry"]["data"] == expected
     change["expected_revision"] = "S3"
-    provider.state["entry"]["savedId"] = "S3"
+    assert provider.state["entry"]["savedId"] == "S3"
     repeated = call_tool("dl_object_update", {"changes": [change], "operation_id": "global-noop"})
     assert repeated["results"][0]["code"] == "no_change", repeated
     assert len(provider.writes) == 1
@@ -699,7 +860,7 @@ def test_server_info_keeps_loaded_sdk_identity_when_disk_distribution_changes(mo
         identity.metadata, "version", lambda name: "future-installed" if name == "datalens-sdk" else "other-package"
     )
     after = dl_server_info()
-    assert before["runtime"]["sdk_version"] == "3.2.0"
+    assert before["runtime"]["sdk_version"] == "3.4.0"
     assert after["runtime"]["sdk_version"] == before["runtime"]["sdk_version"]
     assert after["installed_sdk_version"] == "future-installed"
     assert after["active_sdk_matches_installed"] is False
@@ -707,7 +868,7 @@ def test_server_info_keeps_loaded_sdk_identity_when_disk_distribution_changes(mo
 
 def test_raw_editor_create_cannot_bypass_activities_contract(install_runtime):
     provider = Provider(editor_state())
-    runtime = install_runtime(provider)
+    runtime = install_runtime(provider, "enterprise")
     snapshot = editor_state()
     snapshot["data"].pop("secrets", None)
     snapshot["data"]["activities"] = "module.exports={};"
@@ -721,6 +882,25 @@ def test_raw_editor_create_cannot_bypass_activities_contract(install_runtime):
             {"workbook_id": "synthetic-workbook"},
         )
     assert not provider.writes
+
+
+@pytest.mark.parametrize("installation", ["yacloud", "enterprise"])
+def test_public_wizard_import_verifies_assigned_workbook_identity(install_runtime, installation):
+    data = {"sources": {"datasetsIds": ["synthetic-dataset"]},
+            "visualization": {"type": "flatTable", "columns": {"items": []},
+                              "colors": {"items": []}, "sort": {"items": []}}}
+    source = dict(wizard_state(data), key="Original", entryId="source", workbookId="archive")
+    provider = Provider(source)
+    install_runtime(provider, installation)
+    arguments = {"drafts": [{"client_ref": "copy", "object_type": "wizard_chart",
+                              "name": "Synthetic", "snapshot": source}],
+                 "destination": {"workbook_id": "synthetic-workbook"}, "operation_id": "copy-table"}
+    result = call_tool("dl_object_create", arguments)
+    assert result["results"][0]["status"] == "completed", result
+    assert [method for method, _, _ in provider.requests] == ["createWizardChart", "getWizardChart"]
+    assert provider.writes[0][1]["name"] == "Synthetic"
+    assert provider.writes[0][1]["workbookId"] == "synthetic-workbook"
+    assert provider.writes[0][1]["data"] == data
 
 
 def test_wizard_legacy_v2_artifact_rejected_locally(install_runtime):
@@ -745,17 +925,36 @@ def test_wizard_legacy_v2_artifact_rejected_locally(install_runtime):
 
 
 @pytest.mark.parametrize("effect", ["create", "update"])
-def test_html_page_content_authoring_stops_before_dispatch_without_readback_contract(install_runtime, effect):
-    provider = Provider(
-        {
-            "entryId": "synthetic-html",
-            "revId": "S2",
-            "savedId": "S2",
-            "data": {},
-            "meta": {"objectId": "synthetic-storage"},
-        }
-    )
+@pytest.mark.parametrize("unavailable", [False, True])
+def test_html_page_content_authoring_and_preview_boundary(install_runtime, monkeypatch, effect, unavailable):
+    authored = '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"></head><body>Пример</body></html>'
+    class HtmlProvider(Provider):
+        def handle(self, request):
+            method = request.url.path.rsplit("/", 1)[-1]
+            payload = json.loads(request.content)
+            if method == "getHtmlPagePreviewUrl":
+                self.requests.append((method, payload, dict(request.headers)))
+                assert payload["revId"] == self.state["revId"] and "branch" not in payload
+                return httpx.Response(200, json={"url": "https://storage.invalid/page?signature=synthetic-private"})
+            if method in {"createHtmlPage", "updateHtmlPage"}:
+                self.writes.append((method, payload))
+                self.state.update(revId="S3", savedId="S3")
+                return httpx.Response(200, json={"entry": self.state, "warnings": []})
+            return super().handle(request)
+    provider = HtmlProvider({"entryId": "synthetic-html", "revId": "S2", "savedId": "S2", "publishedId": "S1",
+                             "data": {}, "meta": {"objectId": "synthetic-storage"}, "key": "Synthetic",
+                             "type": "html-page", "scope": "artifact", "annotation": None,
+                             "collectionId": None, "workbookId": "synthetic-workbook", "tenantId": "synthetic",
+                             "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z",
+                             "createdBy": "synthetic", "updatedBy": "synthetic", "hidden": False,
+                             "public": False, "version": 1})
     install_runtime(provider)
+    def preview(url):
+        if unavailable:
+            from datalens_dev_mcp.api.errors import DataLensApiError
+            raise DataLensApiError("Preview unavailable", http_status=403)
+        return authored.replace("<head>", '<head><meta http-equiv="Content-Security-Policy" content="default-src self">')
+    monkeypatch.setattr("datalens_dev_mcp.maintenance.read_html_preview", preview)
     if effect == "create":
         result = call_tool(
             "dl_object_create",
@@ -765,7 +964,7 @@ def test_html_page_content_authoring_stops_before_dispatch_without_readback_cont
                         "client_ref": "page",
                         "object_type": "html_page",
                         "name": "Synthetic",
-                        "content": "<html><body>Local artifact</body></html>",
+                        "content": authored,
                     }
                 ],
                 "destination": {"workbook_id": "synthetic-workbook"},
@@ -773,10 +972,11 @@ def test_html_page_content_authoring_stops_before_dispatch_without_readback_cont
             },
         )
     else:
-        result = update("html_page", "synthetic-html", {"content": "<html><body>Local artifact</body></html>"})
-    assert result["results"][0]["code"] == "input_error", json.dumps(result, indent=2)
-    assert "content readback" in result["results"][0]["error"]
-    assert not provider.writes
+        result = update("html_page", "synthetic-html", {"content": authored})
+    expected = ("uncertain" if effect == "create" else "blocked") if unavailable else "completed"
+    assert result["status"] == expected, result
+    assert len(provider.writes) == (0 if unavailable and effect == "update" else 1)
+    assert "signature=" not in json.dumps(result)
 
 
 @pytest.mark.parametrize("stale", [False, True])
@@ -793,7 +993,7 @@ def test_html_page_metadata_and_exact_revision_publish(install_runtime, stale):
     install_runtime(provider)
 
     def drift(p, count):
-        if stale and count == 3:
+        if stale and count == 5:
             p.state["revId"] = "S-other"
 
     provider.before_read = drift
@@ -868,6 +1068,10 @@ def test_preview_refresh_uses_runtime_owner_once(monkeypatch):
     calls, refreshes = [], []
 
     def network(transport, request):
+        if request.method == "GET":
+            assert request.url.path == "/3/json/"
+            assert "authorization" not in request.headers
+            return httpx.Response(404)
         calls.append(request.headers.get("authorization"))
         if len(calls) == 1:
             return httpx.Response(401, json={"code": "UNAUTHORIZED", "message": "expired"})
@@ -962,7 +1166,8 @@ def test_public_unbranched_type_has_no_publish_dispatch(install_runtime, object_
         "dl_object_publish",
         {"targets": [{"object_type": object_type, "object_id": "synthetic"}], "operation_id": "no-publish"},
     )
-    assert result["results"][0]["code"] == "object_has_no_publish_branch"
+    assert result["results"][0]["code"] == ("dataset_revision_promotion_unsupported" if object_type == "dataset"
+                                           else "object_has_no_publish_branch")
     assert not provider.requests
 
 
@@ -970,15 +1175,20 @@ def test_public_unbranched_type_has_no_publish_dispatch(install_runtime, object_
 def test_native_stdio_http_fault_receipts(tmp_path, fault):
     """Real stdio process and local HTTP; optional exact installed interpreter."""
     import os
-    import selectors
     import socket
     import subprocess
     import sys
     import time
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    from threading import Thread
+    from queue import Queue
+    from threading import Event, Thread
 
     state = dataset_state()
+    state["savedId"] = state["revId"]
+    # Hold just the selected HTTP response until the stdio deadline is observed.
+    # A short total timeout can expire during cold schema loading before the intended fault.
+    blocked = Event()
+    release_response = Event()
     effects = []
     requests = []
     durable = tmp_path / "provider.json"
@@ -996,17 +1206,17 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
                 state["dataset"] = payload["data"]["dataset"]
                 state["dataset"]["revision_id"] = "I2"
                 state["revId"] = "A2"
+                state["savedId"] = "A2"
                 durable.write_text(json.dumps({"effects": len(effects), "state": state}))
                 if fault == "receipt_storage":
-                    (tmp_path / "datalens-dev-mcp" / "operations").chmod(0o500)
+                    permissions(tmp_path / "datalens-dev-mcp" / "operations", 0o500)
                 if fault == "lost_response":
                     self.connection.shutdown(socket.SHUT_RDWR)
                     self.connection.close()
                     return
-                if fault == "slow_write":
-                    time.sleep(0.35)
-            if fault == "preflight_slow":
-                time.sleep(0.35)
+            if fault == "preflight_slow" or (fault == "slow_write" and method == "updateDataset"):
+                blocked.set()
+                release_response.wait(timeout=8)
             status = 429 if fault == "readback_429" and effects and method == "getDataset" else 200
             content = json.dumps({**state, **({"padding": "x" * 3000} if fault.startswith("oversize") else {})}).encode()
             if fault == "oversize_gzip":
@@ -1034,13 +1244,20 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
     env.update(DATALENS_ENV_FILE=str(envfile), DATALENS_API_BASE_URL=f"http://127.0.0.1:{http.server_port}",
                DATALENS_ORG_ID="synthetic", DATALENS_IAM_TOKEN="synthetic", XDG_STATE_HOME=str(tmp_path),
                DATALENS_READ_RETRIES="0", DATALENS_READ_BUDGET_SEC="1",
-               DATALENS_OPERATION_BUDGET_SEC="0.15" if fault in {"slow_write", "preflight_slow"} else "2",
+               DATALENS_OPERATION_BUDGET_SEC="2",
                DATALENS_MAX_RESPONSE_BYTES="1024" if fault.startswith("oversize") else "32768")
     interpreter = os.environ.get("DATALENS_TEST_PYTHON", sys.executable)
     process = subprocess.Popen([interpreter, "-I", "-m", "datalens_dev_mcp.cli", "stdio"], cwd=tmp_path,
                                env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    selector = selectors.DefaultSelector()
-    selector.register(process.stdout, selectors.EVENT_READ)
+    # Windows select() supports sockets only. Keep a bounded wait for pipe reads.
+    output = Queue()
+
+    def responses():
+        for line in process.stdout:
+            output.put(line)
+
+    reader = Thread(target=responses, daemon=True)
+    reader.start()
     request_id = 0
     def call(name, arguments):
         nonlocal request_id
@@ -1048,8 +1265,7 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
         process.stdin.write(json.dumps({"id": request_id, "method": "tools/call", "params": {
             "name": name, "arguments": arguments}}) + "\n")
         process.stdin.flush()
-        assert selector.select(5), f"stdio response missing for {name}"
-        response = json.loads(process.stdout.readline())
+        response = json.loads(output.get(timeout=8))
         assert response["id"] == request_id
         return response.get("result", {}).get("structuredContent", response)
     try:
@@ -1064,7 +1280,9 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
                                     "patch": {"dataset": {"description": "second"}}})
         result = call("dl_object_update", args)
         assert result.get("operation_id") == "local-fault", result
-        assert len(effects) == (0 if fault in {"preflight_slow", "oversize", "oversize_gzip"} else 1)
+        if fault in {"slow_write", "preflight_slow"}:
+            assert blocked.is_set(), (requests, result)
+        assert len(effects) == (0 if fault in {"preflight_slow", "oversize", "oversize_gzip"} else 1), (requests, result)
         if fault in {"slow_write", "preflight_slow"}:
             if result.get("worker_active"):
                 info = call("dl_server_info", {})
@@ -1072,7 +1290,12 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
                 assert info["domain"]["available"] is not info["domain"]["worker_active"]
             else:
                 assert result["status"] in {"failed", "uncertain"}
-            time.sleep(0.4)  # Let the one in-flight provider call unwind, without a read storm.
+            release_response.set()
+            deadline = time.monotonic() + 3
+            while call("dl_server_info", {})["domain"]["worker_active"]:
+                assert time.monotonic() < deadline, "worker did not release the completed request"
+                time.sleep(0.05)
+            assert len(effects) == int(fault == "slow_write")
         if fault in {"lost_response", "readback_429"}:
             assert result["status"] == "uncertain", result
             row = result["results"][0]
@@ -1081,7 +1304,10 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
             assert repeated["status"] == "uncertain"
             assert len(effects) == 1
         if fault == "receipt_storage":
-            (tmp_path / "datalens-dev-mcp" / "operations").chmod(0o700)
+            directory = tmp_path / "datalens-dev-mcp" / "operations"
+            permissions(directory, 0o700)
+            with (directory / ".store.lock").open("r+b"):
+                pass
             assert result["code"] == "receipt_storage_failed", result
             assert result["receipt_persisted"] is False
             assert result["results"][0]["effect_outcome"] == "applied"
@@ -1091,7 +1317,7 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
             assert len(effects) == 1
             reconciled = call("dl_operation_reconcile", {"operation_id": "local-fault"})
             assert len(effects) == 1
-            assert reconciled["status"] == ("uncertain" if fault == "readback_429" else "completed")
+            assert reconciled["status"] == ("uncertain" if fault == "readback_429" else "completed"), reconciled
         if fault == "healthy":
             assert result["status"] == "completed", result
         receipt = call("dl_operation_get", {"operation_id": "local-fault"})
@@ -1106,12 +1332,14 @@ def test_native_stdio_http_fault_receipts(tmp_path, fault):
                                  "print(json.dumps(dl_operation_get('local-fault')))")], cwd=tmp_path, env=env,
                                capture_output=True, text=True, check=True, timeout=5)
         assert json.loads(probe.stdout)["results"] == receipt["results"]
-        assert not process.stdout.read(), "late duplicate stdio response"
+        reader.join(3)
+        assert not reader.is_alive() and output.empty(), "late duplicate stdio response"
     finally:
+        release_response.set()
         if process.poll() is None:
             process.kill()
             process.wait()
-        selector.close()
+        reader.join(3)
         http.shutdown()
         http.server_close()
         thread.join(2)
@@ -1169,7 +1397,14 @@ def test_connection_preserves_observed_access_without_sdk_defaults(install_runti
         result = update("connection", "synthetic-connection", {"description": "after"})
     assert result["status"] == "completed", result
     assert len(provider.writes) == 1
-    payload = provider.writes[0][1] if create else provider.writes[0][1]["data"]
+    if create:
+        payload = provider.writes[0][1]
+    else:
+        # Test what is preserved on the provider. A narrow patch must not
+        # resubmit read-only, unsupported or independently managed fields.
+        required = {"host": "synthetic.invalid", "port": 8443} if installation == "enterprise" else {}
+        assert provider.writes[0][1]["data"] == {"description": "after", **required}
+        payload = provider.state
     assert ("ai_access_level" in payload) == (access != "absent")
     if access != "absent":
         assert payload["ai_access_level"] == access
@@ -1189,3 +1424,240 @@ def test_sdk_dataset_raw_replacement_still_drops_inner_revision():
     payload = dataset_content_from_snapshot(DatasetSnapshotView.from_raw(original))
     assert "revision_id" not in payload
     assert original["dataset"]["revision_id"] == "I1"
+
+
+@pytest.mark.parametrize('installation', ['yacloud', 'enterprise'])
+@pytest.mark.parametrize('failure', ['server_error', 'lost_response'])
+@pytest.mark.parametrize('evidence', ['unique', 'absent', 'duplicate', 'partial', 'unreadable', 'wrong_workbook', 'drift'])
+@pytest.mark.parametrize('raw_import', [False, True])
+def test_dashboard_create_recovers_provider_identity_after_lost_ack(install_runtime, installation, failure, evidence, raw_import):
+    from datalens_dev_mcp.operation_store import OperationStore
+
+    class LostAck(Provider):
+        def handle(self, request):
+            method = request.url.path.rsplit('/', 1)[-1]
+            payload = json.loads(request.content)
+            if method == 'createDashboard':
+                self.writes.append((method, payload))
+                retained = OperationStore().get('recover-create')['results'][0]
+                self.pre_dispatch = retained
+                self.state['entry'].update(deepcopy(payload['entry']))
+                if failure == 'lost_response':
+                    raise httpx.ReadTimeout('synthetic lost acknowledgement', request=request)
+                return httpx.Response(500, json={'code': 'INTERNAL_ERROR'})
+            if method == 'getWorkbookEntries':
+                entries = [{'entryId': 'synthetic-dashboard', 'scope': 'dash', 'type': '',
+                            'key': 'Renamed after creation', 'workbookId': 'synthetic-workbook'}]
+                if evidence in {'duplicate', 'unreadable'}:
+                    entries.append({**entries[0], 'entryId': 'second'})
+                return httpx.Response(200, json={'entries': entries,
+                                                'nextPageToken': 'more' if evidence == 'partial' else ''})
+            if method == 'getDashboard':
+                value = deepcopy(self.state)
+                value['entry']['entryId'] = payload['dashboardId']
+                if evidence == 'unreadable' and payload['dashboardId'] == 'second':
+                    return httpx.Response(403, json={'code': 'FORBIDDEN'})
+                if evidence == 'absent':
+                    value['entry']['meta'] = {}
+                if evidence == 'wrong_workbook':
+                    value['entry']['workbookId'] = 'other-workbook'
+                if evidence == 'drift':
+                    value['entry']['data']['tabs'][0]['title'] = 'Manual change'
+                return httpx.Response(200, json=value)
+            return super().handle(request)
+
+    provider = LostAck(dashboard_state())
+    install_runtime(provider, installation)
+    draft = {'client_ref': 'd', 'object_type': 'dashboard', 'name': 'Synthetic',
+             'dashboard': {'tabs': [{'title': 'Recovery', 'tab_id': 'recovery', 'items': [
+                 {'kind': 'text', 'item_id': 'text', 'text': 'Synthetic', 'at': [0, 0, 36, 4]}]}]}}
+    if raw_import:
+        draft.pop('dashboard')
+        draft['snapshot'] = dashboard_state()
+        draft['snapshot']['entry']['meta'] = {'user_setting': 'preserved', 'datalens_dev_mcp_create_id': 'source-marker'}
+    result = call_tool('dl_object_create', {'drafts': [draft],
+        'destination': {'workbook_id': 'synthetic-workbook'}, 'operation_id': 'recover-create'})
+    if raw_import:
+        sent_meta = provider.writes[0][1]['entry']['meta']
+        assert sent_meta['user_setting'] == 'preserved'
+        assert sent_meta['datalens_dev_mcp_create_id'] != 'source-marker'
+    item = result['results'][0]
+    if evidence != 'unique':
+        assert result['status'] == 'uncertain', result
+        if evidence == 'drift':
+            assert item['target']['object_id'] == 'synthetic-dashboard'
+            assert item['effect_outcome'] == 'applied' and not item.get('write_verified')
+        else:
+            assert 'target' not in item and item['effect_outcome'] == 'unknown'
+        assert len(provider.writes) == 1
+        if evidence == 'absent':
+            # A later explicit reconcile uses the persisted marker after restart;
+            # the provider became visible, with no resubmitted mutation.
+            evidence = 'unique'
+            recovered = call_tool('dl_operation_reconcile', {'operation_id': 'recover-create'})
+            assert recovered['status'] == 'completed', recovered
+            assert len(provider.writes) == 1
+        return
+    assert result['status'] == 'completed', json.dumps(result, indent=2)
+    assert item['target']['object_id'] == 'synthetic-dashboard'
+    assert item['effect_evidence'] == 'persisted_create_marker_and_full_readback'
+    assert item['verification_checks']['content'] is True
+    assert provider.pre_dispatch['desired']['entry']['data'] == provider.writes[0][1]['entry']['data']
+    marker = provider.pre_dispatch['create_recovery']['marker']
+    assert provider.writes[0][1]['entry']['meta']['datalens_dev_mcp_create_id'] == marker
+    assert len(provider.writes) == 1
+    again = call_tool('dl_operation_reconcile', {'operation_id': 'recover-create'})
+    assert again['status'] == 'completed' and len(provider.writes) == 1
+
+
+def test_raw_dataset_create_checks_payload_not_template_identity(install_runtime):
+    source = dataset_state()
+    provider = Provider(source)
+    def created(p):
+        method, payload = p.writes[-1]
+        if method == 'createDataset':
+            assert payload["workbook_id"] == "synthetic-workbook"
+            p.state = {'id': 'created-dataset', 'name': payload['name'], 'revId': 'C1',
+                       'workbook_id': payload['workbook_id'], 'dataset': deepcopy(payload['dataset'])}
+    provider.after_write = created
+    install_runtime(provider)
+    result = call_tool('dl_object_create', {
+        'drafts': [{'object_type': 'dataset', 'name': 'Imported Dataset',
+                    'client_ref': 'imported', 'snapshot': source}],
+        'destination': {'workbook_id': 'synthetic-workbook'}, 'operation_id': 'dataset-import'})
+    item = result['results'][0]
+    assert item['status'] == 'completed', item
+    assert item['target']['object_id'] == 'created-dataset'
+    assert item['verification_checks']['identity'] is True
+    assert len(provider.writes) == 1
+
+
+def test_acknowledged_dataset_create_can_resolve_changed_provider_state(install_runtime):
+    source = dataset_state()
+    provider = Provider(source)
+    def created(p):
+        method, payload = p.writes[-1]
+        if method == 'createDataset':
+            assert payload["workbook_id"] == "synthetic-workbook"
+            p.state = {'id': 'created-dataset', 'name': payload['name'], 'revId': 'C1',
+                       'workbook_id': payload['workbook_id'], 'dataset': deepcopy(payload['dataset'])}
+            p.state['dataset']['description'] = 'Provider normalized content'
+    provider.after_write = created
+    install_runtime(provider)
+    result = call_tool('dl_object_create', {
+        'drafts': [{'object_type': 'dataset', 'name': 'Imported Dataset',
+                    'client_ref': 'imported', 'snapshot': source}],
+        'destination': {'workbook_id': 'synthetic-workbook'}, 'operation_id': 'dataset-normalized'})
+    assert result['results'][0]['status'] == 'uncertain'
+    resolved = call_tool('dl_operation_reconcile', {'operation_id': 'dataset-normalized'})
+    item = resolved['results'][0]
+    assert item['status'] == 'resolved', item
+    assert item['effect_outcome'] == 'applied'
+    assert item['write_verified'] is False
+    assert item['continuation_requires_fresh_cas'] is True
+    assert resolved['write_replayed'] is False
+    assert len(provider.writes) == 1
+
+
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+@pytest.mark.parametrize("location", ["folder", "workbook"])
+def test_typed_connection_uses_edition_and_exact_location(install_runtime, edition, location):
+    class NewConnection(Provider):
+        def handle(self, request):
+            if request.url.path.endswith("/createConnection"):
+                body = json.loads(request.content)
+                self.writes.append(("createConnection", body))
+                self.state.update(body)
+                self.state.pop("dir_path", None)
+                return httpx.Response(200, json={"id": "new"})
+            return super().handle(request)
+
+    provider = NewConnection({"id": "new"})
+    install_runtime(provider, installation=edition)
+    destination = {"path": "Synthetic"} if location == "folder" else {"workbook_id": "book"}
+    params = {"port": 5432, "host": "synthetic.invalid", "description": "Synthetic"}
+    if edition == "enterprise" and location == "workbook":
+        params["dir_path"] = "Synthetic"
+    draft = {"object_type": "connection", "client_ref": "db", "name": "Postgres", "connection": {"type": "postgres", "parameters": params}}
+    result = call_tool("dl_object_create", {"drafts": [draft], "destination": destination})
+    assert result["status"] == "completed", result
+    expected = {"name": "Postgres", "type": "postgres", **params,
+                **({"dir_path": "Synthetic"} if location == "folder" else destination)}
+    assert provider.writes == [("createConnection", expected)]
+    assert result["results"][0]["target"]["object_id"] == "new"
+
+
+@pytest.mark.parametrize("patch", [{"port": "wrong"}, {"future_unconfirmed": True}, {"host": 123}])
+def test_connection_update_only_accepts_supported_changes(install_runtime, patch):
+    provider = Provider({"id": "sample", "name": "Postgres", "type": "postgres", "host": "synthetic.invalid",
+                         "port": 5432, "future": {"kept": True}})
+    install_runtime(provider)
+    result = call_tool("dl_object_update", {"changes": [{"object_type": "connection", "object_id": "sample",
+                                                        "patch": patch}]})
+    assert result["status"] == "failed" and not provider.writes, result
+
+
+def test_typed_enterprise_incomplete_batch_preflight(install_runtime):
+    provider = Provider({})
+    install_runtime(provider, installation="enterprise")
+    draft = {"object_type": "connection", "client_ref": "db", "name": "Postgres",
+             "connection": {"type": "postgres", "parameters": {"port": 5432, "host": "synthetic.invalid"}}}
+    first = deepcopy(draft)
+    first["client_ref"] = "first"
+    first["connection"]["parameters"]["dir_path"] = "Synthetic"
+    result = call_tool("dl_object_create", {"drafts": [first, draft], "destination": {"workbook_id": "book"}})
+    assert result["status"] == "failed" and not provider.writes, result
+    assert "dir_path" in str(result["results"][1])
+
+
+@pytest.mark.parametrize("mode,kind,level", [("sql", "postgres", "dashsql"), ("promql", "promql", None),
+                                            ("monitoringql", "monitoring", None)])
+def test_ql_chart_builder_keeps_direct_source_and_query(install_runtime, mode, kind, level):
+    class QLProvider(Provider):
+        def handle(self, request):
+            method = request.url.path.rsplit("/", 1)[-1]
+            if method == "getConnection":
+                return httpx.Response(200, json={"id": "db", "name": "Source", "type": kind,
+                                                 "raw_sql_level": level, "data_export_forbidden": True})
+            if method == "createQLChart":
+                wire = json.loads(request.content)
+                self.writes.append((method, wire))
+                self.state.update(wire)
+            return httpx.Response(200, json=self.state)
+
+    provider = QLProvider({"entryId": "chart", "type": "ql", "name": "Series", "revId": "r1", "savedId": "r1"})
+    install_runtime(provider)
+    ql = {"visualization": "line", "language": mode, "connection_id": "db",
+          "roles": {"x": [{"name": "day", "cast": "genericdatetime"}], "y": [{"name": "n", "cast": "integer"}]}}
+    if mode == "sql":
+        ql.update(query="SELECT\n  day,\n  count(*) AS n\nFROM events\nWHERE region IN ({{region}})\nGROUP BY day",
+                  params=[{"name": "region", "type": "string", "default": "sample"}])
+    else:
+        ql.update(queries=[{"name": "A", "value": "sum(up)" if mode == "promql" else "sum({sensor='sample'})"}])
+    draft = {"client_ref": "ql", "object_type": "ql_chart", "name": "Series", "ql": ql}
+    report = call_tool("dl_editor_validate", {"drafts": [draft]})
+    assert report["ok"] and "ql_static_contract" in str(report), report
+    assert not provider.writes
+    result = call_tool("dl_object_create", {"drafts": [draft], "destination": {"workbook_id": "book"}})
+    assert result["status"] == "completed", result
+    assert [method for method, _ in provider.writes] == ["createQLChart"]
+    data = provider.writes[0][1]["data"]
+    assert data["connection"] == {"type": kind, "entryId": "db", "dataExportForbidden": True}
+    assert data["chartType"] == mode and data["extraSettings"]["legendMode"] == "hide"
+    assert all(p["settings"]["grid"] == "off" for p in data["visualization"]["placeholders"] if "grid" in p["settings"])
+    if mode == "sql":
+        assert data["queryValue"] == ql["query"] and data["params"][0]["defaultValue"] == "sample"
+    else:
+        assert data["queries"][0]["value"] == ql["queries"][0]["value"] and not data["queryValue"]
+
+
+@pytest.mark.parametrize("kind,level", [("postgres", "off"), ("mysql", "subselect"), ("promql", None),
+                                        ("postgres", None), ("monitoring", "template")])
+def test_ql_preflight_without_rights_never_dispatches_write(install_runtime, kind, level):
+    provider = Provider({"id": "db", "type": kind, "name": "Source", "raw_sql_level": level})
+    install_runtime(provider)
+    draft = {"client_ref": "chart", "object_type": "ql_chart", "name": "Chart",
+             "ql": {"connection_id": "db", "visualization": "indicator", "language": "sql",
+                    "query": "SELECT count(*) AS n FROM events", "roles": {"measures": ["n"]}}}
+    result = call_tool("dl_object_create", {"drafts": [draft], "destination": {"workbook_id": "book"}})
+    assert result["status"] == "failed" and not provider.writes and provider.reads >= 1, result

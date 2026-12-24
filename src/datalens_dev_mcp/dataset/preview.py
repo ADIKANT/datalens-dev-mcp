@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from typing import Any, Protocol
 
 from datalens_dev_mcp.api.errors import DataLensApiError
+from datalens_dev_mcp.api.private import check_query_output
 from datalens_dev_mcp.dataset.contracts import TECHNICAL_MEASURES, validate_dataset_fields
 
 
@@ -63,7 +65,18 @@ def compile_preview_request(
             )
         else:
             normalized_filters.append(dict(item))
-    normalized_sort = [dict(item) for item in sort or []]
+    for index, parameter in enumerate(params or []):
+        if parameter.get("guid") not in known:
+            issues.append({"code": "unknown_parameter_guid", "path": f"params/{index}/guid",
+                           "message": "Parameter GUID is not in the selected dataset schema"})
+    normalized_sort = [{"guid": item.get("guid", item.get("column")), "direction": item.get("direction")}
+                       for item in sort or []]
+    if offset > 0 and not normalized_sort:
+        issues.append({"code": "offset_requires_sort", "path": "sort", "message": "Positive offset requires sorting"})
+    if normalized_sort:
+        for guid in tie_breaker_guids or []:
+            if guid in normalized_columns and guid not in {item["guid"] for item in normalized_sort}:
+                normalized_sort.append({"guid": guid, "direction": "asc"})
     sort_guids = [str(item.get("guid") or "") for item in normalized_sort]
     for index, item in enumerate(normalized_sort):
         guid = str(item.get("guid") or "")
@@ -136,8 +149,8 @@ class DatasetPreviewService:
         if not compiled["ok"]:
             return compiled
         fields = kwargs["fields"]
-        used = set(kwargs["columns"]) | {item.get("guid") for key in ("filters", "params", "sort")
-                                        for item in kwargs.get(key) or []}
+        used = set(compiled["request"]["columns"]) | {
+            item.get("guid") for key in ("filters", "params", "sort") for item in compiled["request"].get(key, [])}
         calculated = [(index, field) for index, field in enumerate(fields) if field.get("guid") in used
                       and (field.get("formula") or field.get("calc_mode") == "formula")]
         if calculated:
@@ -153,8 +166,19 @@ class DatasetPreviewService:
         request = dict(compiled["request"])
         rows: list[Any] = []
         pages = 0
-        for page_index in range(int(compiled["max_pages"])):
-            request["offset"] = int(compiled["request"]["offset"]) + page_index * int(request["limit"])
+        seen = set()
+        warnings = []
+        order = [request["columns"].index(item["guid"]) for item in request.get("sort", [])]
+        if request["offset"] > 0 and not compiled["deterministic"]:
+            warnings.append({"code": "pagination_order_unverified", "path": "sort",
+                             "message": "Без уникального ключа нельзя подтвердить границы страницы."})
+        expected_first = None
+        limit = request["limit"]
+        pages_limit = int(compiled["max_pages"])
+        for page_index in range(pages_limit):
+            # Reserve a single look-ahead row to verify the next page, without an extra source query.
+            request = {**compiled["request"], "offset": compiled["request"]["offset"] + page_index * limit,
+                       "limit": min(100_000, limit + int(page_index + 1 < pages_limit))}
             raw = self.dataset_query(request) if self.dataset_query is not None else self.api.read("getDatasetData", request)
             try:
                 page_rows = _rows(raw, columns=request["columns"])
@@ -166,16 +190,35 @@ class DatasetPreviewService:
                 raise DataLensApiError(str(exc), method="getDatasetData", remote_code="invalid_response",
                                        stage="response_validation", response_received=True,
                                        dispatch_state="dispatched") from exc
+            if page_index:
+                if expected_first is None and page_rows:
+                    warnings.append({"code": "pagination_boundary_unverified", "path": f"pages/{page_index}",
+                                     "message": "Не удалось проверить отсутствие пропусков на границе страниц."})
+                elif expected_first is not None and (not page_rows or expected_first != page_rows[0]):
+                    warnings.append({"code": "pagination_boundary_changed", "path": f"pages/{page_index}",
+                                     "message": "Первая строка страницы изменилась. Возможен пропуск данных."})
+            expected_first = page_rows[limit] if len(page_rows) > limit else None
+            page_rows = page_rows[:limit]
+            if compiled["deterministic"]:
+                for row in page_rows:
+                    key = json.dumps([row[i] for i in order], sort_keys=True, ensure_ascii=False)
+                    if key in seen and not any(w["code"] == "pagination_duplicate" for w in warnings):
+                        warnings.append({"code": "pagination_duplicate", "path": f"pages/{page_index}",
+                                         "message": "Ключ сортировки повторился. Полнота выборки не подтверждена."})
+                    seen.add(key)
             rows.extend(page_rows)
             pages += 1
-            if len(page_rows) < int(request["limit"]):
+            if len(page_rows) < limit:
                 break
         return {
             "ok": True,
             "columns": list(request["columns"]),
             "rows": rows,
             "page_count": pages,
-            "complete": pages < int(compiled["max_pages"]) or (not rows) or len(page_rows) < int(request["limit"]),
+            "complete": not warnings and len(page_rows) < limit,
+            "next_offset": request["offset"] + len(page_rows) if len(page_rows) == limit else None,
+            "warnings": warnings,
+            "snapshot_consistency": "not_guaranteed" if pages > 1 else "single_page",
             "evidence": "dataset_query_only",
         }
 
@@ -194,4 +237,5 @@ def _rows(raw: Mapping[str, Any], *, columns: list[str]) -> list[Any]:
         raise TypeError("getDatasetData response must contain a column schema")
     if [column.get("guid") for column in schema] != columns:
         raise ValueError("getDatasetData response schema must match requested column GUIDs and order")
+    check_query_output("getDatasetData", {"schema": schema, "rows": rows})
     return list(rows)

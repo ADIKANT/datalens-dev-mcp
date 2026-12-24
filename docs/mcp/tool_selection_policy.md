@@ -1,19 +1,9 @@
-# Выбор инструментов
+# Выбор инструментов по цели
 
-`tools/list` по умолчанию содержит восемь task-level инструментов `autonomous-v2`. Выбор начинается с цели пользователя, а low-level lifecycle остаётся server-owned.
+1. Определите активную установку и точную область задачи. Для поиска начните с `dl_navigation`, `dl_workbooks_list` или `dl_workbook_entries`.
+2. Выберите нужную ревизию в `dl_object_get`. Связи и историю проверьте через `dl_object_relations` и `dl_object_revisions`.
+3. Сверьте данные в `dl_dataset_preview` или `dl_chart_data`, если это входит в задачу. Чтение данных может запустить запрос к источнику.
+4. Для правки используйте адресный `dl_object_diff`, затем `dl_object_update` с актуальной ревизией. Для нового объекта используйте `dl_object_create`. При выпуске публикуйте только проверенную сохраненную версию через `dl_object_publish`.
+5. Для удаления, управления доступом и инфраструктурой откройте соответствующий раздел [справочника](../tools.md). Действуйте в пределах запроса и учитывайте последствия отдельно.
 
-## Рекомендуемый порядок
-
-1. `dl_task_start` — компиляция цели, режима доставки, evidence и browser policy; остановка на `PLAN_VALIDATED` по умолчанию.
-2. `dl_task_status` и `dl_inspect` — состояние и bounded обзор при необходимости.
-3. `dl_plan` — явное чтение task-bound plan hash.
-4. `dl_execute` — исполнение только совпадающего плана для write-task.
-5. `dl_task_resume` — restart-safe продолжение server-owned переходов.
-6. `dl_verify` — проверка требуемой точки доказательства.
-7. `dl_evidence` — один bounded artifact вместо тяжёлого inline-ответа.
-
-В профиле `legacy-v1` низкоуровневые вызовы остаются доступными для совместимости. Новая автономная задача не выбирает их через prompt: сервер использует внутренний registry, object plan и Safe Apply.
-
-Произвольное удаление целого объекта недоступно. Manifest action
-`retire_legacy_objects` требует `confirm_delete=true` для совпадающего плана.
-Удаление содержимого внутри объекта остаётся update.
+[Предыдущая редакция для v1.7.2](https://github.com/ADIKANT/datalens-dev-mcp/blob/v1.7.2/docs/mcp/tool_selection_policy.md)

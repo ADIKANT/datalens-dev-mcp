@@ -70,7 +70,7 @@ def test_period_kpi_queries_follow_effective_consumers(comparison, sparkline, va
     assert result["queries"]["current_total"]["columns"] == ["current"]
     assert result["queries"]["current_total"]["where"][0]["column"] == "date"
     assert ("before" in result["params"]) is comparison
-    assert ("No data" in result["html"]) is (value is None)
+    assert ("Нет данных" in result["html"]) is (value is None)
     assert ("kpi-previous" in result["html"]) is (comparison and value is not None)
 
 
