@@ -83,6 +83,61 @@ def test_public_batch_preserves_type_dataset_and_field_slots_for_each_native_vie
             _slots(view, expected["wizard"]["roles"])
 
 
+def test_indicator_contrast_follows_the_prepared_foreground_in_a_mixed_batch(site, tmp_path, monkeypatch):
+    def plan(color):
+        return {"color_plan": {"measures": {VALUE: color}}}
+
+    # The expected ratios were computed independently with decimal sRGB luminance.
+    dark, light, safe = "#365778", "#FFFFDD", "#398AD7"
+    direct, planned = "indicator_style/color", "presentation/color_plan/measures"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    config = tmp_path / "datalens-dev-mcp" / "authoring.json"
+    config.parent.mkdir(exist_ok=True)
+    inherited = {"defaults": {"color_plan": {"measures": {VOLUME: dark}}}}
+    config.write_text(json.dumps(inherited), encoding="utf-8")
+    cases = [
+        ({"indicator_style": {"color": dark}}, dark, direct),
+        ({"presentation": plan(light)}, light, planned),
+        ({"presentation": plan(safe)}, safe, None),
+        ({"indicator_style": {"color": safe}, "presentation": plan(light)}, safe, None),
+        ({"indicator_style": {"color": dark}, "presentation": plan(light)}, dark, direct),
+        ({"indicator_style": {"color": light.lower()}, "presentation": plan(safe)}, light.lower(), direct),
+        ({"indicator_style": {"size": "m"}, "presentation": plan(dark)}, dark, planned),
+        ({"roles": {"measures": [VOLUME]}}, dark, planned),
+        ({}, None, None),
+        ({"presentation": {"color_plan": {"measures": {VOLUME: light}}}}, None, None),
+        # The typed plan binds measures only. An uncolored SDK slot must not warn.
+        ({"roles": {"y": [VALUE]}, "presentation": plan(light)}, None, None),
+    ]
+    expected = {dark: ("темном", "7,523", "1,636"), light: ("светлом", "1,019", "12,070")}
+    drafts = [dict(draft("indicator", **settings), client_ref=f"number-{i}")
+              for i, (settings, _, _) in enumerate(cases)]
+    original = deepcopy(drafts)
+    batch = site.invoke("editor_validate", drafts=drafts, destination={"workbook_id": "book"}, output_dir=str(tmp_path))
+    assert batch["ok"] and batch["provider_writes"] == 0 and not site.calls and drafts == original, batch
+    assert batch["proof_level"] == "static_validity_only"
+    notices = []
+    for index, (item, (_, color, path)) in enumerate(zip(batch["items"], cases, strict=True)):
+        assert item["client_ref"] == drafts[index]["client_ref"] and item["status"] == "valid"
+        wire = json.loads(Path(item["prepared_request"]["artifact_path"]).read_bytes())
+        site.registry.validate("createWizardChart", wire)
+        settings = wire["data"]["visualization"].get("chartSettings", {})
+        assert settings.get("metricFontColor") == color
+        warnings = [w for w in item["warnings"] if w["code"] == "indicator_contrast_low"]
+        if path is None:
+            assert not warnings
+            continue
+        notice, = warnings
+        notices.append(notice)
+        assert notice["path"] == f"drafts/{index}/wizard/{path}"
+        message = notice["message"]
+        failed, white, gray = expected[color.upper()]
+        assert color in message and f"на {failed} фоне" in message and "3:1 для крупного текста" in message
+        assert f"{white}:1 на светлом #FFFFFF" in message and f"{gray}:1 на темном #343535" in message
+        assert "эталонных фонах" in message and "Проверьте" in message and "обеих темах" in message
+    assert notices == [w for w in batch["warnings"] if w["code"] == "indicator_contrast_low"]
+
+
 def test_invalid_unbound_layers_are_local_to_the_item(site):
     charts = []
     for kind, layers in [

@@ -7,7 +7,12 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
-from datalens_dev_mcp.authoring.colors import indicator_contrast
+from datalens_dev_mcp.authoring.colors import (
+    INDICATOR_DARK,
+    INDICATOR_LIGHT,
+    LARGE_TEXT_MIN_CONTRAST,
+    indicator_contrast_ratios,
+)
 from datalens_dev_mcp.authoring.series import series_legend
 from datalens_dev_mcp.editor.analysis import has_copy_separator, source_advice
 
@@ -69,32 +74,57 @@ def _window_date_advice(draft, wizard, add):
                 "Проверьте исполнение чарта для обеих веток и тип параметра на этом этапе.")
 
 
+def _effective_wizard(wizard):
+    from datalens_dev_mcp.wizard.authoring import resolve_wizard_presentation
+
+    try:
+        return resolve_wizard_presentation(wizard)[0]
+    except (OSError, TypeError, ValueError, AttributeError, KeyError):
+        return {}  # The typed validator owns invalid specifications and profiles.
+
+
+def _contrast_label(ratio: float) -> str:
+    # A value below the threshold must not display as passing after rounding.
+    places = 3
+    while ratio < LARGE_TEXT_MIN_CONTRAST <= round(ratio, places):
+        places += 1
+    return f"{ratio:.{places}f}:1".replace(".", ",")
+
+
+def _indicator_advice(wizard, add):
+    style = _mapping(wizard.get("indicator_style"))
+    path = "wizard/indicator_style/color"
+    if "color" not in style:
+        # Use the same measure binding and inherited plan as the prepared request.
+        style = _mapping(_effective_wizard(wizard).get("indicator_style"))
+        path = "wizard/presentation/color_plan/measures"
+    color = style.get("color")
+    if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        return
+    light, dark = indicator_contrast_ratios(color)
+    if min(light, dark) >= LARGE_TEXT_MIN_CONTRAST:
+        return
+    background = "светлом" if light < dark else "темном"
+    add("indicator_contrast_low", path,
+        f"Контраст цвета {color} на {background} фоне ниже порога {LARGE_TEXT_MIN_CONTRAST}:1 для крупного текста. "
+        f"Расчет на эталонных фонах дает {_contrast_label(light)} на светлом {INDICATOR_LIGHT} "
+        f"и {_contrast_label(dark)} на темном {INDICATOR_DARK}. "
+        "Проверьте в обеих темах DataLens, хорошо ли видно число в виджете.")
+
+
 def _wizard_display(wizard, roles, add):
     visual = wizard.get("visualization")
     style = _mapping(wizard.get("presentation"))
     if visual == "indicator":
-        color = _mapping(wizard.get("indicator_style")).get("color")
-        measures = _array(roles.get("measures", roles.get("y")))
-        path = "wizard/indicator_style/color"
-        if color is None and len(measures) == 1 and isinstance(measures[0], str):
-            color = _mapping(_mapping(style.get("color_plan")).get("measures")).get(measures[0])
-            path = "wizard/presentation/color_plan/measures"
-        if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color) and indicator_contrast(color) < 3:
-            add("indicator_contrast_low", path, "На светлом или темном фоне контраст крупного числа ниже 3:1. "
-                "Проверьте обе темы или оставьте цвет текста по умолчанию.")
+        _indicator_advice(wizard, add)
+        return
     normalized = visual in ("bar_100p", "column_100p", "area_100p")
     lines = visual == "line" and len(_array(roles.get("y"))) + len(_array(roles.get("y2"))) > 1
     if not (normalized or lines):
         return
     labels = _mapping(style.get("labels")).get("visible")
     if labels is None:
-        from datalens_dev_mcp.wizard.authoring import resolve_wizard_presentation
-
-        try:
-            effective, _ = resolve_wizard_presentation(wizard)
-        except (OSError, TypeError, ValueError, AttributeError, KeyError):
-            return  # The typed validator owns invalid specifications and profiles.
-        labels = _mapping(effective.get("roles")).get("labels")
+        labels = _mapping(_effective_wizard(wizard).get("roles")).get("labels")
     if not labels:
         return
     if normalized:

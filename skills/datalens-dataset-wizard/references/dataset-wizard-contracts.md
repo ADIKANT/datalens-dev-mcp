@@ -346,7 +346,9 @@ When a chart compares several measures, `chartSettings.tooltipSum` defaults to `
 
 For a funnel with one measure per stage, supply `roles.measures` in process order, for example `["ordered","shipped","accepted"]`. Omit the dimension and map `measure_colors` by GUID. In the prepared and published chart verify `Measure Names` in dimensions, the displayed stage titles in the color map and `Measure Values` for shared labels. For a long-format dataset keep its real stage dimension and a single measure. Check stage names, order, values and units in the widget even when the data response is correct.
 
-For shared `Measure Values` labels in a funnel or series chart, `point_label_precision=0` rounds just the label. Keep measure precision in `formats` or `presentation.labels.precision`. Large indicator colors need contrast on both light and dark backgrounds. For `indicator_contrast_low` check the rendered number on each theme and retain explicit user colors unless a change was requested.
+For shared `Measure Values` labels in a funnel or series chart, `point_label_precision=0` rounds just the label. Keep measure precision in `formats` or `presentation.labels.precision`.
+
+For indicators, `indicator_style.color` takes precedence over the color bound to the measure by `presentation.color_plan`. The advisory `indicator_contrast_low` reports both calculated ratios on the reference backgrounds `#FFFFFF` and `#343535` and identifies which falls below 3:1 for large text before rounding. It does not inspect the open theme. Check the rendered number in both themes and keep the chosen color unless the user requests a change.
 
 ## Native visualization settings
 

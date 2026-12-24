@@ -20,6 +20,9 @@ _STYLES = {
 _SIGNALS = {"positive": "#147657", "negative": "#BA3548", "neutral": "#728095"}
 _KEYS = {"brand", "style", "measures", "dimensions", "signals", "seeds", "series_dimension"}
 _PATH = "/presentation/color_plan"
+INDICATOR_LIGHT = "#FFFFFF"
+INDICATOR_DARK = "#343535"
+LARGE_TEXT_MIN_CONTRAST = 3
 
 
 def _hex(value: Any, path: str) -> str:
@@ -68,16 +71,25 @@ def _hls(color: str) -> tuple[float, float, float]:
     return colorsys.rgb_to_hls(*(int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)))
 
 
+def _contrast_luminance(code: str) -> float:
+    rgb = (int(code[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    linear = (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in rgb)
+    return sum(coef * v for coef, v in zip((.2126, .7152, .0722), linear, strict=True)) + .05
+
+
+_LIGHT = _contrast_luminance(INDICATOR_LIGHT)
+_DARK = _contrast_luminance(INDICATOR_DARK)
+
+
+def indicator_contrast_ratios(color: str) -> tuple[float, float]:
+    """Unrounded ratios against the light and dark reference backgrounds, in that order."""
+    ink = _contrast_luminance(color)
+    return _LIGHT / ink, max(ink, _DARK) / min(ink, _DARK)
+
+
 def indicator_contrast(color: str) -> float:
     """Minimum large-text contrast on the reference light and dark widget backgrounds."""
-    def luminance(code: str) -> float:
-        rgb = (int(code[i:i + 2], 16) / 255 for i in (1, 3, 5))
-        linear = (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in rgb)
-        return sum(coef * v for coef, v in zip((.2126, .7152, .0722), linear, strict=True))
-
-    ink = luminance(color) + .05
-    dark = luminance("#343535") + .05
-    return min(1.05 / ink, max(ink, dark) / min(ink, dark))
+    return min(indicator_contrast_ratios(color))
 
 
 def _swatch(hue: float, light: float, saturation: float) -> str:
