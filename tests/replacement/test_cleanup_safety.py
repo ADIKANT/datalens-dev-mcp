@@ -40,6 +40,99 @@ def setup():
     return provider, CleanupService(reader=provider, deleter=provider)
 
 
+def _throttle(*args, **kwargs):
+    return {"complete": False, "http_status": 429, "response_received": True, "retry_after_sec": 12}
+
+
+def test_cleanup_resume_reports_the_latest_preflight_and_actual_dispatch():
+    from datalens_dev_mcp.operation_store import compact_operation
+
+    p, service = setup()
+    p.edges = {"data": [], "chart": [], "protected": []}
+    preview = service.preview([obj("dataset", "data"), obj("widget", "chart")],
+                              preserve_roots=[obj("dashboard", "protected")])
+    targets = preview["delete"]
+    original = p.object_relations
+    p.object_relations = _throttle
+    stopped = service.apply(preview, confirmed_delete=targets)
+    assert stopped["code"] == "rate_limited" and stopped["retry_after_sec"] == 12
+    assert not stopped["new_delete_dispatched"] and not p.calls
+    oid = stopped["operation_id"]
+
+    claims = []
+
+    def inspect_claim(*args, **kwargs):
+        if not claims:
+            claims.append(service.store.get(oid))
+        return original(*args, **kwargs)
+
+    p.object_relations = inspect_claim
+    result = service.apply(preview, confirmed_delete=targets)
+    assert claims[0]["status"] == "pending"
+    stale = {"preview", "new_delete_dispatched", "code", "retry_after_sec", "next_action"}
+    assert not (stale | {"progress"}) & claims[0].keys()
+    assert p.calls == [target["object_id"] for target in targets]
+    for view in (result, service.store.get(oid), compact_operation(result), service.reconcile(oid)):
+        assert view["ok"] and view["status"] == "completed"
+        assert view["operation_id"] == oid and view["preview_digest"] == preview["preview_digest"]
+        assert not stale & view.keys()
+        assert len(view["results"]) == 2
+        assert all(row["absence_verified"] and row["dispatch_state"] == "dispatched" for row in view["results"])
+    assert len(p.calls) == 2
+
+
+def test_cleanup_reconcile_before_dispatch_preserves_retry_and_rechecks_changed_dependencies():
+    p, service = setup()
+    p.edges = {"data": [], "protected": []}
+    preview = service.preview([obj("dataset", "data")], preserve_roots=[obj("dashboard", "protected")])
+    original = p.object_relations
+    p.object_relations = _throttle
+    stop = service.apply(preview, confirmed_delete=preview["delete"])
+    oid = stop["operation_id"]
+    check = service.reconcile(oid)
+    assert check == {**stop, "write_replayed": False}
+    assert service.store.get(oid) == stop
+    p.object_relations = lambda *a, **kw: {"complete": False, "http_status": 429, "response_received": True}
+    limited = service.apply(preview, confirmed_delete=preview["delete"])
+    assert limited["status"] == "preview_changed" and limited["code"] == "rate_limited"
+    assert "retry_after_sec" not in limited and not limited["new_delete_dispatched"]
+    p.object_relations = original
+    p.edges["protected"] = ["data"]
+    blocked = service.apply(preview, confirmed_delete=preview["delete"])
+    assert blocked["status"] == "preview_changed" and not blocked["new_delete_dispatched"]
+    assert blocked["preview"]["preserve"] and not blocked["preview"]["delete"]
+    assert blocked.get("code") != "rate_limited" and "retry_after_sec" not in blocked
+    assert not p.calls
+    # A contradictory or incomplete receipt must never authorize a retry.
+    p.edges["protected"] = []
+    blocked["results"][0]["effect_outcome"] = "unknown"
+    service.store.put(blocked)
+    assert not service.apply(preview, confirmed_delete=preview["delete"])["ok"]
+    assert not p.calls
+
+
+def test_legacy_cleanup_warning_is_superseded_only_after_confirmed_absence():
+    from datalens_dev_mcp.operation_store import compact_operation, normalize_operation
+
+    p, service = setup()
+    p.edges = {"data": []}
+    preview = service.preview([obj("dataset", "data")], preserve_roots=[])
+    done = service.apply(preview, confirmed_delete=preview["delete"])
+    assert done["ok"] and done["results"][0]["absence_verified"]
+    old = {**done, "code": "rate_limited", "retry_after_sec": 12, "new_delete_dispatched": False,
+           "preview": {"complete": False, "code": "rate_limited"}}
+    stored = service.store.put(old)
+    oid = stored["operation_id"]
+    for view in (normalize_operation(stored), compact_operation(stored), service.reconcile(oid)):
+        assert view["ok"] and view["results"] == done["results"]
+        assert not {"code", "retry_after_sec", "new_delete_dispatched", "preview"} & view.keys()
+    assert service.store.get(oid) == stored and p.calls == ["data"]
+    for unresolved in ({**stored, "ok": False, "status": "uncertain"},
+                       {**stored, "results": [{**done["results"][0], "effect_outcome": "unknown"}]},
+                       {**stored, "results": [{**done["results"][0], "absence_verified": False}]}):
+        assert normalize_operation(unresolved) == unresolved
+
+
 def test_separately_authorized_repeat_keeps_original_unknown_and_never_replays():
     from datalens_dev_mcp.operation_store import compact_operation
 
