@@ -74,13 +74,14 @@ def semantic_merge(base: Any, patch: Any) -> Any:
 
 
 def semantic_diff(current: Any, proposed: Any, path: str = "", *, address_items: bool = False) -> list[dict[str, Any]]:
-    # Only an explicitly expanded dashboard preview may expose individual view settings.
+    # Only explicitly expanded previews expose individual view settings or Dataset components.
     # Reordered collections and ambiguous IDs remain one atomic change.
     if address_items and isinstance(current, list) and isinstance(proposed, list) and len(current) == len(proposed):
-        ids = [item.get("id") for item in current if isinstance(item, dict)]
+        identity = "guid" if path == "/dataset/result_schema" else "id"
+        ids = [item.get(identity) for item in current if isinstance(item, dict)]
         if (len(ids) == len(current) and all(isinstance(key, str) and key for key in ids)
                 and len(set(ids)) == len(ids)
-                and all(isinstance(item, dict) and item.get("id") == key for item, key in zip(proposed, ids))):
+                and all(isinstance(item, dict) and item.get(identity) == key for item, key in zip(proposed, ids))):
             return [change for i, item in enumerate(current)
                     for change in semantic_diff(item, proposed[i], f"{path}/{i}", address_items=True)]
     if isinstance(current, dict) and isinstance(proposed, dict):
@@ -170,6 +171,11 @@ class ObjectMutationService:
         return None
 
     def _validate_visual_change(self, kind, current, proposed, patch=None):
+        if kind == "dataset" and isinstance(current.get("dataset"), dict) and isinstance(proposed.get("dataset"), dict):
+            from datalens_dev_mcp.dataset.sources import check_join_edit
+
+            check_join_edit(current["dataset"], proposed["dataset"])
+            return
         if kind not in {"dashboard", "report", "wizard_chart"}:
             return
         from datalens_dev_mcp.api.schemas import OperationRegistry
@@ -254,7 +260,7 @@ class ObjectMutationService:
         self._validate_visual_change(object_type, current["object"], proposed)
         validate_legacy_edit(self.backend, object_type, current["object"], proposed, addressed=dashboard_patch is not None)
         changes = semantic_diff(_recordable(current["object"], object_type), _recordable(proposed, object_type),
-                                address_items=dashboard_patch is not None and include_proposed)
+                                address_items=include_proposed and (dashboard_patch is not None or object_type == "dataset"))
         result = {
             "ok": True,
             "identity": current["identity"],
@@ -304,7 +310,9 @@ class ObjectMutationService:
                 draft = drafts[index] = format_editor_payload(draft, str(draft.get("object_type")))
                 registry = self._active_registry(draft)
                 items[index]["warnings"] = advice(draft, prefix=f"drafts/{index}/", registry=registry)
-                if draft.get("object_type") == "report" or any(
+                dataset = draft.get("dataset")
+                joined = isinstance(dataset, dict) and ("sources" in dataset or "relations" in dataset)
+                if joined or draft.get("object_type") == "report" or any(
                         key in draft for key in ("wizard", "dashboard", "recipe_id", "connection", "ql")):
                     errors, _ = _validate_supported_draft(
                         draft, str(draft.get("object_type")),
@@ -515,6 +523,11 @@ class ObjectMutationService:
                     delivery_mode=delivery_mode,
                 )
                 if object_type == "dataset" and isinstance(proposed.get("dataset"), dict):
+                    from datalens_dev_mcp.dataset.sources import join_intent
+
+                    # Verify the join even when the caller only changed one source.
+                    for key, value in join_intent(proposed["dataset"]).items():
+                        item["desired"].setdefault("dataset", {}).setdefault(key, _recordable(value, object_type))
                     # A description-only edit still replaces every row policy. Verify the
                     # full rules without copying them into a compact receipt or its diff.
                     item["dataset_workbook_id"] = current["object"].get("workbook_id")

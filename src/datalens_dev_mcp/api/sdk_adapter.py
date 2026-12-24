@@ -752,10 +752,7 @@ class SdkAdapter:
                 connection_id = specification.get("connection_id")
                 if not isinstance(connection_id, str) or not connection_id:
                     raise ValueError("typed Dataset requires connection_id")
-                from datalens_dev_mcp.api.connections import validate_dataset_source
-
                 connection = self._get_domain("connection", connection_id)
-                validate_dataset_source(connection, specification["source"]["source_type"], self._registry("createDataset"))
                 client = self._sdk_client()
                 from datalens_dev_mcp.dataset.creation import validated_dataset_builder
 

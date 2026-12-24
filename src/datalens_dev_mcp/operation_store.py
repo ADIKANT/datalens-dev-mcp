@@ -632,8 +632,15 @@ def compact_operation(record: dict[str, Any]) -> dict[str, Any]:
         # Preserve the exact mismatch path and code, never the error body.
         if (item.get("target") or {}).get("object_type") == "dataset":
             for diff in compact_items[-1].get("readback_diff", []):
+                path = diff.get("path", "")
+                # A mismatch can replace a whole source or just its SQL. Keep
+                # the path and classification in compact and retained replies.
+                if re.fullmatch(r"/dataset/sources(?:/[0-9]+(?:/parameters(?:/subsql)?)?)?", path):
+                    for side in ("expected", "observed"):
+                        if diff.get(side) is not None:
+                            diff[side] = {"value_omitted": True}
                 observed = diff.get("observed")
-                if (re.fullmatch(r"/dataset/sources/[0-9]+/error", diff.get("path", ""))
+                if (re.fullmatch(r"/dataset/sources/[0-9]+/error", path)
                         and isinstance(observed, dict) and observed.get("code") == REFERENCED_ENTRY_DENIED):
                     diff["observed"] = {"code": REFERENCED_ENTRY_DENIED}
         if "changes" in item:
