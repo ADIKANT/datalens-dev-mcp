@@ -63,6 +63,46 @@ def _workbook_patch(patch: dict[str, Any]) -> dict[str, str]:
     return normalized
 
 
+def _check_dashboard_patch_level(current: dict[str, Any], patch: dict[str, Any]) -> None:
+    """Reject edits outside the dashboard document the SDK will serialize."""
+    wrapped = isinstance(current.get("entry"), dict)
+    level = "patch.entry" if wrapped else "patch"
+    path = "/entry/data" if wrapped else "/data"
+    fields = ("data", "meta", "annotation")
+
+    def mismatch(reason: str) -> InputContractError:
+        return InputContractError(
+            f"Saved dashboard data is at {path}. {reason} Use dashboard_patch for edits by native ID."
+        )
+
+    if wrapped:
+        for field in fields:
+            if field in patch:
+                raise mismatch(f"Remove patch.{field} and supply {level}.{field} only.")
+    document = patch.get("entry", {}) if wrapped else patch
+    if not isinstance(document, dict):
+        raise mismatch(f"{level} must be an object. Use {level}.data for dashboard content.")
+    if "entry" in document:
+        nested = document["entry"]
+        field = next((key for key in fields if isinstance(nested, dict) and key in nested), "data")
+        raise mismatch(f"Remove the extra {level}.entry wrapper and use {level}.{field}.")
+    if "object" in patch or "object" in document:
+        raise mismatch(f"Omit the object wrapper from the read result. Use {level}.data for dashboard content.")
+    for key in ("tabs", "settings"):
+        if key in patch or key in document:
+            raise mismatch(f"Put {key} at {level}.data.{key}.")
+    if "data" in document and not isinstance(document["data"], dict):
+        raise mismatch(f"{level}.data must be an object.")
+
+
+def _prepare_raw_patch(object_type: str, current: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    if object_type == "workbook":
+        return _workbook_patch(patch)
+    if object_type == "dashboard" and patch:
+        _check_dashboard_patch_level(current, patch)
+    return format_editor_payload(patch, object_type, current=current)
+
+
 def semantic_merge(base: Any, patch: Any) -> Any:
     """Merge mappings narrowly; lists are intentional atomic values."""
     if isinstance(base, dict) and isinstance(patch, dict):
@@ -251,9 +291,8 @@ class ObjectMutationService:
                 raise InputContractError("dashboard_patch requires complete full saved state")
             proposed, _ = apply_dashboard_patch(current["object"], dashboard_patch)
         else:
-            if object_type == "workbook":
-                patch = _workbook_patch(patch)
-            proposed = semantic_merge(current["object"], format_editor_payload(patch, object_type, current=current["object"]))
+            patch = _prepare_raw_patch(object_type, current["object"], patch)
+            proposed = semantic_merge(current["object"], patch)
         from datalens_dev_mcp.api.legacy_documents import validate_legacy_edit
 
         _check_patch_identity(current["object"], proposed)
@@ -472,17 +511,7 @@ class ObjectMutationService:
                     )
                     last_saved = self._save(record)
                     continue
-                patch = format_editor_payload(change.get("patch") or {}, object_type, current=current["object"])
-                if object_type == "workbook":
-                    patch = _workbook_patch(patch)
-                if (object_type == "dashboard" and "data" in patch
-                        and "data" not in current["object"]
-                        and isinstance(current["object"].get("entry"), dict)
-                        and "data" in current["object"]["entry"]):
-                    raise InputContractError(
-                        "Dashboard patch must follow the readback wrapper: use entry/data, "
-                        "or dashboard_patch for native-ID edits; root data would not update entry/data"
-                    )
+                patch = _prepare_raw_patch(object_type, current["object"], change.get("patch") or {})
                 proposed = semantic_merge(current["object"], patch)
                 if object_type == "html_page":
                     if set(patch) - {"description", "content", "annotation"} or (

@@ -50,6 +50,10 @@ Use `dl_chart_data` with `timing_only=true` to measure latency without returning
 
 Distinguish nonblocking `warnings` with code, path and message from contract errors or an unknown mutation outcome. Respect [read budgets](../skills/datalens-inspect/references/direct-reads.md#rate-limits). Use `dl_operation_get(operation_id="existing-operation",include_detail=true)` for a known receipt.
 
+### Choose the dashboard patch level
+
+Use `dashboard_patch` for a selector group identified by its ID. For a raw `patch`, inspect the full saved object. Use `patch.entry.data` for `object.entry.data` and `patch.data` for `object.data`. Keep `meta` and `annotation` beside `data`. If the levels are mixed, `dl_object_diff` returns `code=input_error`. In `dl_object_update` the rejected item carries that code in `results[i]` and no write is sent for it. Correct the [field path](../skills/datalens-dashboard/references/composition.md#raw-dashboard-patches) and preview again.
+
 ### Check the method on the selected installation
 
 Use [the active contract](../skills/datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract). An exact `dl_capabilities` or `dl_method_schema` lookup returns `method_check`, even when a page or filter hides the operation. Check the installation, API version, schema source and `availability`. A catalog comparison leaves the selected installation unchanged. A schema match alone cannot establish access.

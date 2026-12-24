@@ -1221,7 +1221,13 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_object_diff",
-        "description": "Preview one saved object by object_type and object_id. For inline patch or dashboard_patch omit expected_revision. For a custom Editor artifact supply artifact_path, artifact_sha256 and expected_revision. Set include_proposed=true for the full snapshot and precise paths within stable dashboard views and Dataset components with stable IDs.",
+        "description": (
+            "Preview one saved object by object_type and object_id. For inline patch or dashboard_patch omit "
+            "expected_revision. Match a raw dashboard patch to the saved object using patch.entry.data or patch.data. "
+            "For a custom Editor artifact supply artifact_path, artifact_sha256 and expected_revision. "
+            "Set include_proposed=true for the full snapshot and precise paths within stable dashboard views "
+            "and Dataset components with stable IDs."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1269,7 +1275,15 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_object_update",
-        "description": "Apply narrow saved-object patches with revision checks and readback; exact no-ops do not write. For existing dashboard tabs use dashboard_patch plus expected_revision: items/globalItems keyed by id with optional namespace, group_control children via group keyed by native id, layout by i, connections by from/to, with add/update/remove and small tab metadata patches. Send only changed records, not whole tabs. Named global parameter removal uses remove_global_params. Compiled Editor updates use artifact_path. Writes retain private receipts; unknown effects are not replayed.",
+        "description": (
+            "Apply narrow saved-object patches with revision checks and readback. Exact no-ops do not write. "
+            "For existing dashboard tabs use dashboard_patch with expected_revision. Address items/globalItems "
+            "by id with optional namespace, group_control children via group by native id, layout by i and "
+            "connections by from/to. Use add/update/remove or small tab metadata patches. Send only changed records. "
+            "Raw dashboard patches must match the saved level (patch.entry.data or patch.data). "
+            "Named global parameter removal uses remove_global_params. Compiled Editor updates use artifact_path. "
+            "Writes retain private receipts. Unknown effects are never replayed automatically."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {

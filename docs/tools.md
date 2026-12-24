@@ -50,6 +50,10 @@
 
 В ответах различайте `warnings` с кодом, путем и сообщением, ошибки контракта и неопределенный исход записи. Учитывайте [ограничения частоты](../skills/datalens-inspect/references/direct-reads.md#rate-limits). Подробности известной операции доступны через `dl_operation_get(operation_id="existing-operation",include_detail=true)`.
 
+### Как выбрать уровень правки дашборда
+
+Для изменения группы селекторов по ID используйте `dashboard_patch`. Если нужен обычный `patch`, сверьте его с полным результатом чтения сохраненной версии. Для `object.entry.data` передайте `patch.entry.data`, для `object.data` используйте `patch.data`. Поля `meta` и `annotation` передавайте на том же уровне, что и `data`. При смешении уровней `dl_object_diff` возвращает `code=input_error`, а `dl_object_update` указывает этот код в `results[i]` отклоненного изменения. Сервер не отправляет его на запись. Исправьте [путь к полю](../skills/datalens-dashboard/references/composition.md#raw-dashboard-patches) и повторите сравнение.
+
 ### Как проверить метод на выбранной установке
 
 Откройте [контракт выбранной установки](../skills/datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract). При запросе по имени метода `dl_capabilities` и `dl_method_schema` возвращают `method_check`. Он доступен и при пустой странице результатов. Сверьте редакцию, версию API, источник схемы и `availability`. Сравнение каталогов сохраняет текущий профиль. Права на объект нужно проверить отдельно.
