@@ -1336,7 +1336,15 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_operation_reconcile",
-        "description": "Reconcile by exact target readback without replay. Check top-level status=completed separately from results[i].code=reconciled_applied and write_verified=true on the rechecked item. Acknowledged writes with unverified content require fresh CAS for new changes. An Enterprise Dataset create with a retained source access denial can be rechecked against its original result revision. Unknown effects and connection provisioning remain held. New workbook dashboard creates recover by a persisted metadata marker and full readback, without replay. investigate_create=true also checks legacy unmarked creates by name. A name or absence cannot establish effect.",
+        "description": (
+            "Reconcile by exact target readback without replay. Check top-level status=completed separately from "
+            "results[i].code=reconciled_applied and write_verified=true on the rechecked item. Acknowledged writes "
+            "with unverified content require fresh CAS for new changes. Use the original operation_id to recheck "
+            "an Enterprise v3 Dataset create with a retained source access denial or only reordered ref_field_ids. "
+            "The original result revision must match. Unknown effects and connection provisioning remain held. "
+            "New workbook dashboard creates recover by a persisted metadata marker and full readback, without replay. "
+            "investigate_create=true also checks legacy unmarked creates by name. A name or absence cannot establish effect."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {"operation_id": {"type": "string", "minLength": 1},

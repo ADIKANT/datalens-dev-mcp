@@ -64,6 +64,8 @@ On HTTP 427 with `provider_code=ERR.CHARTS.DATA_FETCHING_ERROR`, inspect the err
 
 For a rechecked create, read the overall `status=completed` separately from the item's `results[i].code=reconciled_applied`, `write_verified=true` and empty `readback_diff`. Confirm `write_replayed=false` and the original result revision. Check remaining items separately.
 
+When Enterprise v3 returns the same unique IDs in a different order within `deps[i].ref_field_ids`, `normalizations` records `dataset_reference_order` with the path and count. Formula text and field order still matter. For a past Dataset create, use `dl_operation_reconcile` with the original `operation_id` in the same profile. [Rechecking a resolved receipt](../skills/datalens-inspect/references/direct-reads.md#reconcile-without-replay) requires complete evidence and the same revision.
+
 ## State, screenshots and data protection
 
 `dl_compile_recipe` saves each build in a separate directory under `output_dir`. You can use the same parent for several charts. Give each chart its own `client_ref`. Pass the complete `draft_reference`, including the path and digest, to `dl_editor_validate` and `dl_object_create`. If the bytes change, review the difference and recompile. An update also needs the target ID, type and fresh saved revision.
