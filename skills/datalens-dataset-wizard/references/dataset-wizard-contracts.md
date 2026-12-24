@@ -206,6 +206,29 @@ The compiler adds a field to the chart's source updates. It leaves the underlyin
 - An axis with one assigned field can set `mode` to `continuous` for elapsed time or `discrete` for equally spaced observations. A discrete date uses the field's `format`. Verify both ends of the axis at 420 px and on a wide screen. Check short ranges, a single observation, long periods and filters that leave calendar gaps. Explain skipped days when using observation order. Use `labels_view` only with a supported orientation. Turning labels sideways can still clip the last date.
 - Use `axis_settings` keyed by an assigned `x`, `y` or `y2` role. A numeric scale can set `title`, `precision`, `postfix` and increasing `limits`. For an already scaled percentage use `{"x":{"precision":1,"postfix":"%","limits":[0,100]}}`. Use `date_format` on a time axis. Check a filtered single point as well as the full range. Scale tick formatting must not round the underlying measures.
 
+## Hidden rank filters
+
+For a top ten by amount, first confirm the category grain and how to handle ties. [RANK_UNIQUE](https://yandex.cloud/en/docs/datalens/function-ref/RANK_UNIQUE) assigns different positions to equal amounts. If every category tied at the cutoff must appear, agree on a ranking rule that preserves ties.
+
+This Enterprise 26.10 example assumes a dimension with GUID `group` and a measure titled `Amount` with GUID `amount` and sum aggregation. Put the following settings inside `wizard` alongside the observed `dataset_id`.
+
+```json
+{
+  "visualization": "bar",
+  "roles": {"x": ["amount"], "y": ["group"], "labels": ["amount"]},
+  "local_fields": [
+    {"guid": "rank", "title": "Position", "type": "MEASURE", "data_type": "integer",
+     "formula": "RANK_UNIQUE([Amount], \"desc\")"}
+  ],
+  "filters": [{"field_guid": "rank", "operation": "LT", "values": ["11"]}],
+  "sort": [{"field_guid": "amount", "direction": "desc"}]
+}
+```
+
+For a column chart, swap the two axes. To order by rank, set `sort` to `[{"field_guid":"rank","direction":"asc"}]`. Keep a hidden rank out of `roles.labels` and `formats`. If a rank is explicitly requested as a label, keep its formatting. When the sum is also chart-local, declare it before the rank.
+
+Check each `dl_editor_validate(drafts=[...])` item by `client_ref`. With current `dataset_fields`, a destination and an output directory, inspect `data.sources.updates`, `data.sources.filters`, `data.visualization.sort` and `data.visualization.labels` in its prepared request. Check the same fields after publication. Verify the returned categories and amounts separately, including a tie near tenth place, a smaller selection and a reset.
+
 ## Flat table totals
 
 Before creating a Wizard `flat_table`, check `dl_capabilities(method="createWizardChart", refresh=true)` for the selected installation. Resolve each column, color and sort GUID against Dataset readback or `wizard.local_fields`. A numeric identifier can be a dimension. A date used only as a filter does not group rows.

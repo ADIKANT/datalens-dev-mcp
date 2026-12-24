@@ -21,6 +21,8 @@ New typed Wizard drafts resolve the same profile as recipes. Pass `wizard.projec
 
 For a Wizard `flat_table`, [check whether totals repeat the only row](references/dataset-wizard-contracts.md#flat-table-totals). Use the actual column and sort roles, preserve explicit settings and verify the published result.
 
+For a ranked bar or column chart, [keep a filter-only rank out of labels](references/dataset-wizard-contracts.md#hidden-rank-filters). Check each `dl_editor_validate` item by `client_ref`, including valid charts in a mixed batch.
+
 For a parameterized source, [check both template settings, native dates and constrained strings](references/dataset-wizard-contracts.md#constrained-source-parameters). Preserve existing native lists including non-ASCII values. Verify each parameter independently, together and after reset in every affected widget view.
 
 A new `dataset` draft keeps `object_type`, `name` and `client_ref` at its root; `connection_id`, source and fields belong inside `dataset`. Use typed public operations; the backend compiles against its pinned SDK. Measure Names and Measure Values are chart technical fields, not physical columns.

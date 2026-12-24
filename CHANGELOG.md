@@ -4,6 +4,7 @@
 
 - On the verified Enterprise 26.10 create contract, turn off the automatic total for Wizard tables with only measures. Keep explicit settings and grouped tables. Flag missing field roles and possible repeated totals.
 - Preserve measures used only to sort or filter an Enterprise 26.10 flat table. Report a misplaced title or format on its own draft so the remaining charts can still be checked.
+- Keep a rank used only for filtering or sorting out of Enterprise 26.10 bar and column labels. Isolate Wizard SDK configuration errors by draft.
 - Distinguish chart timings with and without parameters on Enterprise 26.10. The timer measures a client read, which may trigger multiple SQL queries.
 
 ## 1.13.5

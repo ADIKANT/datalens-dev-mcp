@@ -116,6 +116,12 @@ def _style_builder(builder, spec, lookup):
                 builder.column_bars(field, **settings)
 
 
+def _format_roles_only(visualization, registry) -> bool:
+    # Sort and filter references participate in field validation but cannot own SDK formatting.
+    return (visualization in {"flat_table", "bar", "column"} and registry is not None
+            and registry.enterprise_wizard_v3_draft)
+
+
 def _configure_wizard(client, dataset, specification, profile, *, name, location, registry=None):
     visualization = str(specification.get("visualization") or "")
     if visualization not in WIZARD_VARIANTS:
@@ -251,9 +257,7 @@ def _configure_wizard(client, dataset, specification, profile, *, name, location
             raise ValueError("labels_position must be inside, outside or auto")
         _setter(builder, "labels_position")(mode=specification["labels_position"])
     labels = profile["values"]["labels"]
-    # The SDK validates filter and sort references but cannot decorate those slots.
-    table_contract = visualization == "flat_table" and registry is not None and registry.enterprise_wizard_26_10
-    format_guids = set(placed if table_contract else used_guids)
+    format_guids = set(placed if _format_roles_only(visualization, registry) else used_guids)
     formats = specification.get("formats", {})
     if not isinstance(formats, Mapping) or set(formats) - {
         field.get("guid") for field in schema
@@ -385,9 +389,6 @@ def resolve_wizard_presentation(
             if registry is not None and registry.enterprise_wizard_26_10:
                 roles = specification["roles"]
                 columns = set(roles.get("columns", []))
-                formats = specification.get("formats", {})
-                if not isinstance(formats, Mapping) or set(formats) - columns - set(roles.get("colors", [])):
-                    raise ValueError("wizard/formats: use a measure GUID from roles.columns or roles.colors")
                 titles = specification.get("column_titles", {})
                 if not isinstance(titles, Mapping) or set(titles) - columns:
                     raise ValueError("wizard/column_titles: use a GUID from roles.columns")
@@ -423,6 +424,15 @@ def resolve_wizard_presentation(
         result["grid"] = {"x": grid["x_grid"], "y": grid["y_grid"], **result.get("grid", {})}
         if visualization == "line":
             result["grid"].setdefault("y2", False)
+    if _format_roles_only(visualization, registry) and "formats" in result:
+        # Resolve labels first. A profile can add or hide an otherwise visible measure.
+        roles = result["roles"]
+        placed = ({*roles.get("columns", []), *roles.get("colors", [])} if visualization == "flat_table"
+                  else {guid for guids in roles.values() for guid in guids})
+        formats = result["formats"]
+        if not isinstance(formats, Mapping) or set(formats) - placed:
+            raise ValueError("wizard/formats: use measure GUIDs assigned to display roles. "
+                             "Remove formats for fields used only in filters or sorting.")
     return result, profile
 
 
@@ -508,6 +518,7 @@ def prepare_wizard_create(client: Any, dataset: Dataset, specification: Mapping[
     """Use the same SDK conversion for static validation, batch preflight and dispatch."""
     from datalens_sdk.converter.wizard import WizardChartConverter
     from datalens_sdk.domain.specs.raw_resource import RawCreateSpec
+    from datalens_sdk.errors import DataLensConfigurationError
     from datalens_sdk.serialization.artifacts import ChartSnapshotView
 
     from datalens_dev_mcp.api.schemas import OperationRegistry
@@ -526,8 +537,12 @@ def prepare_wizard_create(client: Any, dataset: Dataset, specification: Mapping[
         raise ValueError("native_feature_unavailable: local_fields require a verified v3 Wizard contract")
     if legacy and resolved["visualization"] == "treemap":
         projected = {k: v for k, v in resolved.items() if k != "legend"}
-    builder = _configure_wizard(client, dataset, projected, profile, name=name, location=location, registry=registry)
-    payload = WizardChartConverter.from_domain_create(builder.to_spec()).to_payload()
+    try:
+        builder = _configure_wizard(client, dataset, projected, profile, name=name, location=location, registry=registry)
+        payload = WizardChartConverter.from_domain_create(builder.to_spec()).to_payload()
+    except DataLensConfigurationError:
+        # Local SDK diagnostics can echo caller-supplied fields and settings.
+        raise ValueError("Wizard SDK rejected the chart settings. Check the field roles, formats and palette.") from None
     visual = payload["data"]["visualization"]
     fields = {field["guid"]: field for field in (*dataset.result_schema, *resolved.get("local_fields", []))}
     if legacy:
