@@ -250,6 +250,8 @@ def test_reconcile_is_read_only_and_preserves_both_receipts(enterprise_26_10, mo
     result = site.invoke("operation_reconcile", operation_id="create")
     assert result["status"] == "completed" and result["ok"] and not result["write_replayed"], result
     item, = result["results"]
+    assert result["operation_id"] == receipt["operation_id"] == "create"
+    assert item["target"] == prior["target"] == {"object_type": "dataset", "object_id": "dataset"}
     assert item["code"] == "reconciled_applied" and item["write_verified"]
     assert not item.get("continuation_requires_fresh_cas") and not item["readback_diff"]
     assert item["observed_revision"] == item["returned_revision"] == "next"

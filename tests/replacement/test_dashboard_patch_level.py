@@ -34,7 +34,8 @@ def rejected(patch, expected_path, operation_id):
 
 
 @pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
-def test_raw_button_reset_matches_addressed_preview_and_saves_once(installation, request, monkeypatch, edition):
+@pytest.mark.parametrize("first", ["patch", "dashboard_patch"])
+def test_raw_button_reset_matches_addressed_preview_and_saves_once(installation, request, monkeypatch, edition, first):
     site = installation() if edition == "yacloud" else request.getfixturevalue("enterprise_26_10")
     state = _stub(site, "Dashboard", False, monkeypatch)
     draft = example({"element": "select", "options": ["North", "South"], "default_value": "North"})
@@ -66,11 +67,13 @@ def test_raw_button_reset_matches_addressed_preview_and_saves_once(installation,
     assert [w["path"] for w in result["warnings"] if w["code"] == "selector_apply_unverified"] == [
         "dashboard/data/tabs/0/items/0/data/buttonApply"]
     assert state == before
-    saved = site.invoke("object_update", changes=[{**raw, "expected_revision": "saved"}], operation_id="correct")
+    change, repeat = (raw, addressed) if first == "patch" else (addressed, raw)
+    saved = site.invoke("object_update", changes=[{**change, "expected_revision": "saved"}], operation_id="correct")
     _assert_success(site, saved, "updateDashboard")
+    assert saved["results"][0]["write_verified"] and not saved["results"][0]["readback_diff"]
     assert state["entry"]["data"] == {**before["entry"]["data"], "tabs": tabs}
     assert state["entry"]["publishedId"] == before["entry"]["publishedId"]
-    again = site.invoke("object_update", changes=[{**addressed, "expected_revision": "next"}], operation_id="same")
+    again = site.invoke("object_update", changes=[{**repeat, "expected_revision": "next"}], operation_id="same")
     assert again["results"][0]["code"] == "no_change"
     assert [method for method, _ in site.calls if method != "getDashboard"] == ["updateDashboard"]
 
