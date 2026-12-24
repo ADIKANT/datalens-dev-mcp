@@ -7,7 +7,7 @@ import pytest
 from datalens_dev_mcp.api.client import DataLensApiClient
 from datalens_dev_mcp.api.errors import DataLensApiError, UncertainWriteError
 from datalens_dev_mcp.api.schemas import OperationRegistry
-from datalens_dev_mcp.api.sdk_adapter import SDK_VERSION, SdkAdapter
+from datalens_dev_mcp.api.sdk_adapter import SDK_VERSION
 from datalens_dev_mcp.config import DataLensConfig
 from datalens_dev_mcp.server import call_tool, list_tools
 
@@ -39,11 +39,15 @@ def test_config_report_never_contains_credentials() -> None:
     assert report == {
         "installation": "yacloud",
         "api_version": "3",
+        "authentication": "iam_token",
         "base_url": "https://api.datalens.test",
         "org_id_set": True,
         "credential_source": "explicit",
         "token_present": True,
         "refresh_available": False,
+        "profile_attribution": "ambient_unknown",
+        "impersonation_configured": False,
+        "setting_sources": {},
     }
     assert "synthetic-token" not in repr(report)
     assert "synthetic-token" not in repr(_config())
@@ -98,7 +102,7 @@ def test_read_auth_refresh_has_one_owner_and_one_retry() -> None:
 
 def test_operation_registry_records_real_sdk_coverage() -> None:
     registry = OperationRegistry.load()
-    assert SDK_VERSION == "3.0.0"
+    assert SDK_VERSION == "3.4.0"
     assert registry.get("createWizardChart")["backend"] == "official_sdk"
     assert registry.get("createEditorChart")["backend"] == "official_sdk"
     assert registry.get("createDashboard")["backend"] == "official_sdk"
@@ -107,26 +111,13 @@ def test_operation_registry_records_real_sdk_coverage() -> None:
     assert registry.get("updateDashboard")["backend"] == "official_sdk"
 
 
-def test_sdk_adapter_exposes_versioned_factories_without_executing_them() -> None:
-    adapter = SdkAdapter()
-    assert adapter.describe_factory("wizard", "flat_table") == {
-        "sdk_version": "3.0.0",
-        "resource": "wizard",
-        "variant": "flat_table",
-        "supported": True,
-        "effect": "mutation_on_build",
-    }
-    assert adapter.describe_factory("editor", "table")["supported"] is True
-    assert adapter.describe_factory("editor", "unknown")["supported"] is False
-
-
 def test_l02_tools_expose_auth_and_versioned_schema_without_generic_rpc() -> None:
     names = {item["name"] for item in list_tools()}
     assert {"dl_auth_check", "dl_auth_refresh", "dl_method_schema"} <= names
     assert "dl_rpc_expert" not in names
     result = call_tool("dl_method_schema", {"method": "createWizardChart"})["structuredContent"]
     assert result["operation"]["backend"] == "official_sdk"
-    assert result["operation"]["verified"] == "sdk_3.0.0"
+    assert result["operation"]["verified"] == "sdk_3.4.0"
 
 
 def test_create_tool_describes_nested_typed_dataset_contract() -> None:

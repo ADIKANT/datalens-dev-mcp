@@ -35,8 +35,8 @@ def test_time_comparison_compiles_two_explicit_series_without_inventing_formula(
     assert visual["type"] == "line"
     assert visual["x"]["items"] == [{"guid": "date-guid", "datasetId": "synthetic-dataset"}]
     assert visual["y"]["items"] == [
-        {"guid": "revenue-guid", "datasetId": "synthetic-dataset"},
-        {"guid": "prior-guid", "datasetId": "synthetic-dataset"},
+        {"guid": "revenue-guid", "datasetId": "synthetic-dataset", "formatting": {"showRankDelimiter": True}},
+        {"guid": "prior-guid", "datasetId": "synthetic-dataset", "formatting": {"showRankDelimiter": True}},
     ]
     assert visual["sort"]["items"] == [
         {"guid": "date-guid", "datasetId": "synthetic-dataset", "direction": "ASC"}

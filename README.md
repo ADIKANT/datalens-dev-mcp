@@ -1,14 +1,18 @@
 # datalens-dev-mcp
 
-**Русский** · [English](README_en.md)
+**Русский** · [English](README_en.md) · [Документация](docs/README.md)
 
-Публичный локальный MCP-плагин для разработки и сопровождения объектов Yandex DataLens. Версия 1.0 заменяет внутренний task workflow прямыми типизированными операциями: чтение, authoring, save/readback, publish-from-saved, backup и dependency-safe cleanup.
+С DataLens Dev MCP можно собрать дашборд в диалоге с Codex, понять расчет показателя и исправить существующий отчет. Приложите техническое задание, таблицу Excel или ссылку на отчет. Укажите, что должно получиться и где сохранить результат.
 
-Плагин не является продуктом Yandex и работает только с правами текущего пользователя. Он не содержит языковую модель, Memory Bank, task compiler/journal, произвольный RPC/eval или browser-write fallback.
+Плагин включает локальный Python-сервер MCP и навыки работы с DataLens Cloud и Enterprise. Он действует в пределах прав активной учетной записи. Codex устанавливается отдельно. Это независимый проект.
 
-## Быстрый старт
+## Установка в Codex
 
-Требуется Python 3.11+.
+Откройте локальный проект и попросите Codex [установить плагин](docs/installation.md#installation-with-codex) из [репозитория](https://github.com/ADIKANT/datalens-dev-mcp). Для Cloud укажите ID организации и разрешенный профиль `yc`. Попросите проверить доступ, сохранив настройки других плагинов. При первом входе может потребоваться подтвердить учетную запись в браузере. Токены и ключи храните вне чата и Git. Для Enterprise используйте [настройки своей установки](docs/access.md#enterprise).
+
+## Начало работы
+
+Установите пакет в отдельное окружение с Python 3.11 или новее. Добавьте исполняемый файл в путь поиска программ хоста и подключите [плагин](.codex-plugin/plugin.json) с одним [stdio-сервером](.mcp.json).
 
 ```bash
 python3 -m venv .venv
@@ -16,42 +20,61 @@ python3 -m venv .venv
 .venv/bin/datalens-dev-mcp --version
 ```
 
-Подключение stdio описано в [.mcp.json](.mcp.json). Для live-доступа задайте собственные `DATALENS_ORG_ID` и `DATALENS_IAM_TOKEN` в окружении либо в защищённом файле `${XDG_CONFIG_HOME:-~/.config}/datalens-dev-mcp/credentials.env`; явный `DATALENS_ENV_FILE` имеет приоритет. Значения credentials никогда не возвращаются инструментами.
+1. Вынесите настройки за пределы репозитория. Для [Cloud](docs/access.md#cloud) нужны IAM и организация. Для [Enterprise](docs/access.md#enterprise) укажите адрес API и один источник авторизации, токен или ключ сервисного аккаунта.
+2. Выберите один профиль через `DATALENS_ENV_FILE`. После смены профиля переподключите только DataLens MCP. Проверьте версию через `dl_server_info`, доступ через `dl_auth_check`, схему установки через `dl_capabilities(refresh=true)`.
+3. Откройте каталог нужного проекта. Укажите конкретный объект и желаемый результат. Например, "Сверь значения на сохраненной и опубликованной версиях графика за одну неделю. Ничего не меняй".
 
-## Предметный маршрут
+[Установка и откат](docs/installation.md) · [Параметры](docs/configuration.md) · [Справочник инструментов](docs/tools.md) · [Примеры вызовов](docs/datalens/api_examples.md)
 
-- Inspect: точные ID, saved/published revision, pagination и прямые relations.
-- Dataset/Wizard: реальные GUID, aggregation/formula restrictions и bounded `getDatasetData` preview.
-- Editor: отдельные contracts для Table, Gravity, Advanced, Markdown и Selector; локальная проверка не выдаётся за browser runtime.
-- Authoring: восемь versioned recipes — KPI, time comparison, bar, dynamic matrix, weekly totals, cross-tab, native table и selector. Большой JS берётся из canonical packaged renderer и сохраняется в локальный artifact; MCP по умолчанию возвращает компактный `draft_reference`. [Карта применяющих consumers](https://github.com/ADIKANT/datalens-dev-mcp/blob/main/docs/authoring-property-consumers.md) отделяет наличие настройки от runtime-доказательства.
-- Delivery: create/update всегда заканчиваются saved readback. Publish — отдельная операция только из свежей saved revision с published readback.
-- Maintenance: snapshot export честно помечен как не доказанный full restore; cleanup требует неизменившийся exact delete set.
+## Примеры задач
 
-Порядок defaults: generic → user → project → explicit reference → explicit call. Пользовательский файл: `${XDG_CONFIG_HOME:-~/.config}/datalens-dev-mcp/authoring.json`; проектный: `.datalens/authoring.json`.
+| Задача | Что указать и что проверить |
+| --- | --- |
+| Перенести отчет из Excel | Приложите файл и ТЗ. Укажите воркбук и подключение. Сопоставьте исходные вопросы с вкладками, фильтрами и расчетами, включая строки итогов. |
+| Разобрать чужой отчет | Дайте ссылку и ограничьте работу чтением. Проследите путь от виджета к формуле, полям и источнику. Для демо подготовьте объяснение, что изменилось по сравнению с исходным отчетом. |
+| Проверить долю | Зафиксируйте период и знаменатель. Сравните общий результат с отношением сумм при выборе одной группы и после сброса. |
+| Сделать календарь на JavaScript | Укажите единицу загрузки и образец оформления. Проверьте шкалу, наведение и выбор сотрудника. |
+| Доработать вкладку за несколько шагов | Сначала добавьте подписи, затем переключение дня, недели, месяца, квартала и года. Сохраните ручные размеры. Проверьте связанные виджеты после каждой смены шага. |
+| Восстановить отчет после замены витрины | Укажите новые поля и затронутые объекты. Сверьте фильтры и ручные правки. Опубликуйте проверенную сохраненную ревизию, если нужна публикация. |
 
-## SDK и API
+Уточните, какие данные можно показывать модели. Ответы инструментов могут попасть в контекст Codex. Для [замера времени запроса](docs/tools.md) без вывода значений используйте `dl_chart_data(timing_only=true)`. Для [переноса между установками](skills/datalens-maintenance/references/portable-handoff.md) сохраните нужные объекты, привязки и проверенные команды в закрытом каталоге.
 
-Официальный `datalens-sdk==3.0.0` используется для поддержанных typed операций. Точечный Public API adapter остаётся для full-state Dataset update, relations, проверенных HTML Page metadata/revision операций и license endpoints. MCP и публичный модуль `datalens_dev_mcp.sdk` вызывают одни и те же сервисы. Границы SDK, старых snapshots и HTML content описаны в [совместимости SDK](docs/testing/sdk-v3-compatibility.md).
+## Разработка дашбордов
 
-`.build()` и `.execute()` выполняют внешнюю запись. Pure authoring (`dl_compile_recipe`) сети не вызывает. SDK raw replace применяется только после fresh read и narrow semantic merge; серверной общей CAS/транзакции для batch не обещается.
+Для серии связанных графиков задайте [общую палитру](skills/datalens-dashboard/references/decision-quality.md#shared-color-plan) в `dl_authoring_defaults` через `explicit.color_plan`. Закрепите фирменные цвета, выберите насыщенность и назначьте отдельные оттенки для каждого справочника. Передайте полученную карту в Wizard или Editor. При смене фильтра цвет категории сохранится.
 
-## Основные ограничения
+[Локальные поля Wizard](skills/datalens-dataset-wizard/references/dataset-wizard-contracts.md#chart-local-fields-and-styling) позволяют добавить расчет в один чарт и сохранить общий датасет без изменений. Перед созданием проверьте формулы и структуру запроса через `dl_editor_validate`. Для сравнения с начала месяца или года сверьте первую видимую точку с [полным календарным интервалом](skills/datalens-dashboard/references/decision-quality.md#widget-copy-and-calendars).
 
-- Dataset и Connection не получают выдуманный publish lifecycle.
-- Wizard, Editor и QL не взаимозаменяются автоматически; update сохраняет технологию.
-- `getDatasetData` подтверждает Dataset-backed данные, но не Editor runtime и не published branch.
-- Browser используется read-only, когда задача требует rendered evidence, после API/readback и применимой проверки данных.
-- Неоднозначная потеря ответа не повторяет write: используется `dl_operation_reconcile` по известному ID/revision.
-- License revoke и общий ACL mutation не заявлены как поддержанные.
+- Для стандартных новых графиков используйте Wizard. Editor подходит по запросу или при подтвержденном ограничении Wizard. Для создания QL нужны прямая просьба и доступный метод `createQLChart`. Перед правкой проверьте `updateQLChart` через `dl_capabilities`. Сохраняйте технологию существующих объектов и ручные правки.
+- Десять рецептов охватывают KPI, сравнения во времени, категории, матрицы, итоги, недельные таблицы, детализацию, селекторы, тепловые карты и временные ряды. `dl_compile_recipe` формирует локальный черновик. Заголовок и пояснение принадлежат виджету, каждый KPI создается отдельно. [Правила визуализации](skills/datalens-dashboard/references/decision-quality.md) и [примеры компоновки](skills/datalens-dashboard/references/composition.md) входят в плагин.
+- Профиль версии 2 использует общие настройки, затем пользовательский файл `authoring.json` в каталоге конфигурации, проектный `.datalens/authoring.json` и явные параметры задачи. Образец задает структуру и технологию. [Руководство по JavaScript](docs/editor-authoring.md) описывает проверки и сохранение неизмененных вкладок.
+- Перед правкой прочитайте нужную ревизию. Сравните изменения через `dl_object_diff`. Проверьте результат сохранения и фактические данные. При выпуске опубликуйте проверенную сохраненную ревизию и повторите проверку на опубликованной. Учитывайте свежесть экстракта. Проверьте взаимодействия в браузере в режиме чтения.
+- При потере ответа на запись используйте `dl_operation_reconcile`. Результат может быть уже применен. Для удаления нужны свежая проверка зависимостей, точный набор целей и проверка сохранности остальных объектов.
 
-Полный tools/list возвращает закрытые JSON Schemas. Карта 62 пользовательских случаев находится в `datalens_dev_mcp/schemas/capability-coverage.json`. Пять bundled skills загружают только нужные references.
+## Отчеты и перенос
 
-## Разработка
+Для слайдов используйте `object_type="report"` и `report_patch` по ID группы и элемента. Перед изменением структуры проверьте состав и зависимости через `dl_container_preview`. [Руководство](docs/workbook-transfer.md) описывает выборочное восстановление из локального снимка, штатный экспорт, импорт и сверку после явного переключения установки.
 
-```bash
-.venv/bin/python -m pip install -e '.[test]'
-.venv/bin/pytest -q tests/replacement
-python -m build
-```
+## SQL
 
-Лицензия: Apache-2.0 для кода; дополнительные условия и атрибуции см. в [NOTICE](NOTICE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) и [LICENSES](LICENSES).
+Для [SQL](docs/sql.md) отдельно доступны сохранение текста и выполнение. Перед запуском проверьте подключение, диалект, параметры, права и последствия каждого оператора. Асинхронный запрос Trino можно продолжить по идентификатору операции после переподключения к той же установке.
+
+## DataLens Platform
+
+[Руководство по Platform](docs/platform.md) охватывает окружения, хранилища, REST-каталоги, поставки данных, Trino, Spark и Airflow. Перед изменением проверьте зависимости, тариф и активные процессы. Убедитесь в завершении фоновой операции и сверьте состояние самого ресурса.
+
+## Администрирование
+
+[Проверка прав и последствий](docs/administration.md) охватывает роли, привязки общих объектов, аудит, лицензии, встраивание и рассылки. Сначала проверьте текущие права, адресата и область изменения. Операцию с финансовыми последствиями или передачей данных выполняйте только по прямому запросу.
+
+## API и совместимость
+
+Сервер использует официальный `datalens-sdk==3.4.0` и типизированные адаптеры Public API. После обновления Cloud от 14 декабря 2026 года каталог v3 содержит 179 операций Cloud и 128 контрактов Enterprise с учетом кандидатов SDK. Наличие записи в каталоге, реализация, доступность в установке и права проверяются отдельно. Запросите `dl_method_schema(method="getChartData",detail=true)` для схемы провайдера. Схемы вызовов MCP возвращает `tools/list`.
+
+Для прежних установок доступны проверяемые отдельно контракты v2. Работа с дашбордом и Wizard требует согласованных схем чтения и записи. Проверьте ограничения через `dl_method_schema` до правки.
+
+[Покрытие и ограничения](docs/datalens/api_contract_coverage.md) · [Обновление контрактов](docs/contract-updates.md) · [Проверки выпуска](docs/testing/stable-releases.md)
+
+Для разработки установите `python -m pip install -e '.[test,dev]'` и выберите [проверки по смыслу изменения](docs/testing/behavior-checks.md). Для итоговой проверки выполните `python -m pytest tests/replacement -q --verify-domain-coverage`.
+
+Код распространяется по [Apache-2.0](LICENSE). Дополнительные условия указаны в [NOTICE](NOTICE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) и [LICENSES](LICENSES).

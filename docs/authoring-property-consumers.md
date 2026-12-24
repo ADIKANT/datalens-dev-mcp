@@ -4,6 +4,12 @@ Recipe output is accepted only when the named consumer applies the property. A v
 
 | Property | Applying consumer | Observable check |
 | --- | --- | --- |
+| `bindings.template` | Packaged layout and corresponding recipe renderer | The same template survives a connection change. Altered compiled tabs fail revalidation. |
+| Dataset `row_fields` | Saved field readback, projected Sources and Prepare | Required roles resolve by GUID and title. Unknown and missing roles fail before a write. |
+| `calendar_window` | Independent daily KPI calculation | Compare selected and prior ranges, leap days, ISO week-years and incomplete coverage. |
+| `date.step_parameter` | Shared selector and time-series aggregation | Change the step once and verify each bound chart, its unit and totals. |
+| `date.source_grain` | Calendar coverage and allowed selector options | Compare both period ends in the tooltip and export. Keep supplied partial ranges and reject steps that split totals. |
+| Source timestamps | `source_status` | Keep the business cutoff separate from the verified time and kind of update. |
 | Object name | SDK create/update metadata | Saved object metadata contains the requested name. |
 | Visible title and owner | Dashboard widget, Wizard title, or Editor renderer | The title appears exactly once at the selected owner. |
 | Hint | Dashboard nested chart-tab `enableHint` and `hint`; explicit body exceptions use Editor renderer | Hover opens the requested explanatory content. |
@@ -16,7 +22,10 @@ Recipe output is accepted only when the named consumer applies the property. A v
 | Theme and geometry | DataLens theme tokens, dashboard widget geometry and renderer viewport | Auto inherits DataLens CSS variables; saved widget size is preserved on narrow updates. |
 | Selector semantics | Native SDK group members or external Editor params and dashboard bindings | Default, empty/clear, select-all and every declared consumer use the same parameter. |
 
-The three reference-complete families are `kpi_sparkline`, `comparison_matrix` (dynamic multi-level version matrix), and `weekly_totals_table` (ISO-week totals). `cross_tab_totals` remains the native Wizard pivot route when its properties are sufficient.
+The [recipe implementation matrix](datalens/template_family_implementation_matrix.md)
+lists the actual registry bindings and technology for each family. Use `cross_tab_totals`
+for a native Wizard pivot where its properties are sufficient. Always preserve the
+existing technology when editing.
 
 Static renderer tests prove property application in the packaged function. Provider save/readback, Dataset/source execution and Browser rendering are separate evidence levels.
 
@@ -30,18 +39,20 @@ Personal migrations are narrow, backed up and never performed during MCP startup
 
 Recipes and direct typed Wizard/Dashboard builders consume this resolver. Wizard
 labels use actual roles; formatting uses `measure_format`. Grids are off on x/y/y2;
-line/column numeric exceptions need a reason. A single categorical bar is
+supported explicit overrides remain valid without a reason. A single categorical bar is
 monochrome, so filtering cannot reassign category colors. Multi-measure colors are
-GUID keyed, with finite palette collisions diagnosed; supply `measure_colors` for
+GUID keyed, with deterministic collision resolution and an advisory beyond the palette; supply `measure_colors` for
 semantic roles. Period-series renderer colors come from bound series, not position.
 
-New chart placement requires explanatory hint text. New recipe source is checked
+New chart placement enables hints only when explanatory text is supplied. New recipe source is checked
 against its compiled presentation before batch dispatch, and local Dashboard
 validation runs the SDK converter. Wizard drafts with `dataset_fields` also run
 the actual local SDK converter; without that readback, field/type validity remains
 a scoped server preflight read before the first batch write. Pure local validation
 never needs a provider call. Existing raw imports and narrow updates retain their separate
 preservation validation. No extra save or automatic restyle is performed.
+
+For Wizard v3 the serialized palette uses visible series names. The authoring keys remain GUIDs. When setting a series title, check the new legend item and its color after applying a filter. A chart-local field goes into the chart's source updates and must leave the observed dataset unchanged. Validate the [local field and style contract](../skills/datalens-dataset-wizard/references/dataset-wizard-contracts.md#chart-local-fields-and-styling) before saving.
 
 ## Dataset weekly source semantics
 
@@ -52,3 +63,5 @@ For averages, ratios and distinct counts, supply an explicit `source` transform 
 Explicit null, absent metric values and empty/whitespace strings stay unknown. Any unknown component makes the corresponding weekly cell and row/column/grand total null, rendered as a dash. Actual numeric zero remains zero. Missing group/week combinations default to null; `rows[].value_states` distinguishes `missing`, `unknown` and `value`. For count measures only, `metric.missing_combinations: "zero"` declares absent combinations to be zero, while explicit unknowns still propagate. The default policy is `"unknown"`. Weeks are drawn from the returned rows, not an invented calendar range.
 
 Dataset parameters accept a scalar or singleton array, normalized to one string value in `{id, value}`. Numeric zero and boolean false become `"0"` and `"false"`. Null, undefined, empty string and empty/cleared arrays omit the parameter; omitted parameters use the Dataset's own behavior. Multiple nonempty values are rejected because this binding does not support multivalue Dataset parameters. Selector filters keep their separate `where` contract and clear policy.
+
+Weekly and matrix Dataset shortcuts request one extra row to detect bounded overflow. At the provider maximum, a full-cap result remains conservatively incomplete. Incomplete sources expose no grand total and render an explicit incomplete message; exactly the requested count is complete when the extra-row probe finds no overflow. Backup manifests separately report file creation, target revision and content coverage; snapshots are not verified restores.

@@ -6,22 +6,27 @@ import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
+from datetime import UTC
 from typing import Any
 from urllib.parse import urlparse
 
 from datalens_dev_mcp.api.errors import InputContractError
+from datalens_dev_mcp.authoring.advice import advice, unique
 from datalens_dev_mcp.authoring.artifacts import resolve_artifact
 from datalens_dev_mcp.authoring.models import ValidationResult
+from datalens_dev_mcp.authoring.template_bindings import SOURCE_STEPS, step_options
 from datalens_dev_mcp.dashboard.composition import object_references, validate_dashboard_contract
 from datalens_dev_mcp.dataset.contracts import TECHNICAL_MEASURES, extract_dataset_fields, validate_dataset_fields
+from datalens_dev_mcp.editor.analysis import exported_parameters, parameter_reads
 from datalens_dev_mcp.editor.validation import validate_editor_draft
+from datalens_dev_mcp.wizard.native import NATIVE_SETTINGS, WIRE_TYPES, apply_native
 
 # DataLens US verifyEntryName / KEY_REG; confirmed by the cloud provider.
 # Explicit ASCII ranges preserve JavaScript \w semantics, unlike Python \w.
 _ENTRY_EDGE = r"A-Za-zА-Яа-яЁё0-9_@()%"
 _ENTRY_INNER = _ENTRY_EDGE + r".,:;'\u00A0\u180E\u2000-\u200B\u202F\u205F\u3000\uFEFF| \-–—−$*&"
 _CLOUD_ENTRY_TYPES = frozenset({
-    "dataset", "connection", "wizard_chart", "editor_chart", "ql_chart", "dashboard",
+    "dataset", "connection", "wizard_chart", "editor_chart", "ql_chart", "dashboard", "report",
     "advanced-chart_node", "advanced_chart", "table_node", "d3_node", "markdown_node", "control_node",
 })
 
@@ -69,7 +74,7 @@ WIZARD_VISUALIZATIONS = frozenset(
         "treemap",
     }
 )
-WIZARD_SETTINGS = frozenset(
+WIZARD_SETTINGS = NATIVE_SETTINGS | frozenset(
     {
         "dataset_id",
         "visualization",
@@ -83,15 +88,16 @@ WIZARD_SETTINGS = frozenset(
         "legend",
         "labels_position",
         "subtotals",
-        "family", "project_root", "presentation", "grid_reason", "measure_colors",
+        "family", "project_root", "presentation", "grid_reason", "measure_colors", "local_fields",
     }
 )
-SUPPORTED_OBJECT_TYPES = frozenset({"dataset", "wizard_chart", "dashboard", *EDITOR_OBJECT_TYPES})
+SUPPORTED_OBJECT_TYPES = frozenset({"dataset", "wizard_chart", "dashboard", "report", *EDITOR_OBJECT_TYPES})
 KNOWN_NOT_CHECKED_TYPES = frozenset({"connection", "workbook", "ql_chart", "html_page"})
 
 
 def validate_drafts(
-    drafts: Sequence[Mapping[str, Any]], *, installation: str = "", base_url: str = ""
+    drafts: Sequence[Mapping[str, Any]], *, installation: str = "", base_url: str = "",
+    destination: dict[str, Any] | None = None, output_dir: str | None = None, registry: Any = None
 ) -> ValidationResult:
     """Validate a concrete authoring batch without contacting DataLens."""
     if not isinstance(drafts, Sequence) or isinstance(drafts, (str, bytes, bytearray)):
@@ -111,6 +117,8 @@ def validate_drafts(
             "proof_level": "static_validity_only",
         }
 
+    if (destination is None) != (output_dir is None):
+        raise ValueError("wire preparation requires both destination and output_dir")
     resolved: list[dict[str, Any] | None] = []
     items: list[dict[str, Any]] = []
     for index, raw in enumerate(drafts):
@@ -176,8 +184,10 @@ def validate_drafts(
                 validate_entry_name(name, object_type, installation=installation, base_url=base_url)
             except InputContractError as exc:
                 item["errors"].append(_error("entry_name_invalid", f"drafts/{item['index']}/name", str(exc)))
-        if object_type in SUPPORTED_OBJECT_TYPES:
-            errors, checks = _validate_supported_draft(draft, object_type)
+        if object_type in SUPPORTED_OBJECT_TYPES or (
+                object_type == "connection" and "connection" in draft) or (object_type == "ql_chart" and "ql" in draft):
+            item["warnings"].extend(advice(draft, registry=registry, prefix=f"drafts/{item['index']}/"))
+            errors, checks = _validate_supported_draft(draft, object_type, installation=installation, registry=registry)
             item["errors"].extend(errors)
             item["checks"].extend(checks)
             item["status"] = "invalid" if item["errors"] else "valid"
@@ -205,16 +215,73 @@ def validate_drafts(
         if item["errors"] and item["status"] == "valid":
             item["status"] = "invalid"
 
+    if destination is not None:
+        import hashlib
+        import os
+        from datetime import datetime
+        from pathlib import Path
+
+        from datalens_dev_mcp import __version__
+        from datalens_dev_mcp.api.private import private_temp
+        from datalens_dev_mcp.api.sdk_adapter import SDK_VERSION, prepare_dashboard_wire, prepare_wizard_wire
+
+        if set(destination) != {"workbook_id"} or not isinstance(destination["workbook_id"], str) or not destination["workbook_id"]:
+            raise ValueError("wire preparation requires exactly one workbook_id destination")
+        directory = Path(output_dir).expanduser()
+        if not directory.is_absolute():
+            raise ValueError("output_dir must be an absolute local path")
+        for draft, item in zip(resolved, items, strict=True):
+            if item["status"] != "valid":
+                continue
+            wizard = draft.get("object_type") == "wizard_chart"
+            kind = "wizard" if wizard else "dashboard"
+            project = prepare_wizard_wire if wizard else prepare_dashboard_wire
+            try:
+                wire = project(draft, destination, installation=installation or "yacloud", registry=registry)
+            except (ValueError, TypeError) as exc:
+                item["status"] = "invalid"
+                item["errors"].append(_error("wire_preparation_failed", f"drafts/{item['index']}/{kind}", _compact_error(exc)))
+                continue
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            descriptor, filename = private_temp(prefix=f"{kind}-wire-", suffix=".json", dir=directory)
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(wire)
+            item["prepared_request"] = {
+                "method": "createWizardChart" if wizard else "createDashboard", "artifact_path": filename,
+                "request_sha256": hashlib.sha256(wire).hexdigest(), "request_bytes": len(wire),
+                "runtime_version": __version__, "sdk_version": SDK_VERSION,
+                "prepared_at": datetime.now(UTC).isoformat(), "destination": dict(destination),
+                "installation": installation or "yacloud", "provider_scope_verified": False,
+                "delivery_mode": "save", "wire_mode": "absent_in_create_contract", "proof_level": "static_validity_only", "provider_writes": 0,
+                "normalization": "official_sdk_create_converter_and_httpx_json_encoder",
+                "runtime_added_fields": ["entry.meta.datalens_dev_mcp_create_id"],
+                "wire_scope": "template_before_per_operation_recovery_marker",
+                "required_fields": ["entry.name", "entry.workbookId", "entry.data.tabs"],
+            }
+            if wizard:
+                item["prepared_request"].update(
+                    runtime_added_fields=[], wire_scope="template_from_supplied_fields",
+                    required_fields=["name", "workbookId", "data.sources", "data.visualization"],
+                )
+            item["checks"].append("sdk_wire_serialization")
+
     return {
         "ok": all(item["status"] == "valid" for item in items),
         "items": items,
+        "warnings": unique([warning for item in items for warning in item["warnings"]]),
         "errors": [],
         "provider_writes": 0,
         "proof_level": "static_validity_only",
     }
 
 
+def _static_defaults(draft: Mapping[str, Any]) -> dict | None:
+    tabs = draft.get("tabs")
+    return exported_parameters(tabs.get("params.js")) if isinstance(tabs, Mapping) else None
+
+
 def _validate_selector_consumers(resolved: list[dict[str, Any] | None], items: list[dict[str, Any]]) -> None:
+    readers: dict[str, set[str] | None] = {}
     by_ref = {
         str(draft["client_ref"]): draft
         for draft in resolved
@@ -229,7 +296,16 @@ def _validate_selector_consumers(resolved: list[dict[str, Any] | None], items: l
             continue
         param_name = selector.get("param_name")
         consumers = selector.get("consumers") or []
-        if not isinstance(param_name, str) or not param_name or not isinstance(consumers, list):
+        step_defaults = None
+        control = draft.get("bindings")
+        if (draft.get("recipe_id") == "selector" and isinstance(control, Mapping)
+                and control.get("template") == "time-step-selector"):
+            step_defaults = _static_defaults(draft)
+        names = [param_name]
+        if draft.get("recipe_id") == "selector_group":
+            names = [field[k] for field in (draft.get("bindings") or {}).get("controls", [])
+                     if isinstance(field, Mapping) for k in ("name", "param_to") if k in field]
+        if not names or not all(isinstance(k, str) and k for k in names) or not isinstance(consumers, list):
             continue
         for consumer_index, consumer in enumerate(consumers):
             consumer_ref = consumer.get("client_ref") if isinstance(consumer, Mapping) else consumer
@@ -243,14 +319,53 @@ def _validate_selector_consumers(resolved: list[dict[str, Any] | None], items: l
             bindings = by_ref[consumer_ref].get("bindings") or {}
             source = bindings.get("source") if isinstance(bindings, Mapping) else None
             params = source.get("params") if isinstance(source, Mapping) else None
-            if consumer_parameter != param_name or not isinstance(params, Mapping) or param_name not in params:
+            literal = _static_defaults(by_ref[consumer_ref])
+            tabs = by_ref[consumer_ref].get("tabs")
+            if literal is not None:
+                params = literal
+            elif isinstance(tabs, Mapping) and tabs.get("params.js"):
+                items[index]["warnings"].append(_error(
+                    "js_dynamic_params_unverified", path,
+                    "Проверьте на данных, что потребитель принимает параметры селектора."))
+                if consumer_parameter == param_name:
+                    continue
+            missing = [k for k in names if not isinstance(params, Mapping) or k not in params]
+            if consumer_parameter != param_name or missing:
                 items[index]["errors"].append(
                     _error(
                         "selector_consumer_parameter_unbound",
                         path,
-                        f"consumer {consumer_ref} does not declare selector parameter {param_name}",
+                        f"consumer {consumer_ref} does not declare selector parameter {', '.join(missing or names)}",
                     )
                 )
+            elif (
+                step_defaults is not None and param_name in step_defaults
+                and by_ref[consumer_ref].get("recipe_id") == "period_series"
+                and literal is not None and literal[param_name] != step_defaults[param_name]
+            ):
+                items[index]["errors"].append(_error(
+                    "selector_default_mismatch", path,
+                    f"Match date.default_step on {consumer_ref} to the selector default for {param_name}.",
+                ))
+            elif step_defaults is not None and by_ref[consumer_ref].get("recipe_id") == "period_series":
+                date = bindings.get("date")
+                source = date.get("source_grain") if isinstance(date, Mapping) else None
+                if isinstance(source, str) and source in SOURCE_STEPS:
+                    invalid = [s for s in step_options(control.get("options")) if s not in SOURCE_STEPS[source]]
+                    if invalid:
+                        items[index]["errors"].append(_error(
+                            "selector_source_grain_mismatch", path,
+                            f"{consumer_ref} uses {source} totals. Remove incompatible steps: {', '.join(invalid)}.",
+                        ))
+            elif literal is not None and not by_ref[consumer_ref].get("recipe_id"):
+                if consumer_ref not in readers:
+                    readers[consumer_ref] = parameter_reads(tabs)
+                read = readers[consumer_ref]
+                if read is not None and (unused := [k for k in names if k not in read]):
+                    items[index]["warnings"].append(_error(
+                        "selector_consumer_read_missing", path,
+                        f"В коде {consumer_ref} не найдено прямое чтение {', '.join(unused)}. "
+                        "Проверьте отбор при выборе значения и после сброса."))
 
 
 def _validate_client_refs(resolved: list[dict[str, Any] | None], items: list[dict[str, Any]]) -> None:
@@ -331,7 +446,8 @@ def _cycle_refs(graph: dict[str, set[str]]) -> set[str]:
     return cycles
 
 
-def _validate_supported_draft(draft: Mapping[str, Any], object_type: str) -> tuple[list[dict[str, str]], list[str]]:
+def _validate_supported_draft(draft: Mapping[str, Any], object_type: str, *, installation: str = "yacloud",
+                              registry: Any = None) -> tuple[list[dict[str, str]], list[str]]:
     errors: list[dict[str, str]] = []
     if not isinstance(draft.get("name"), str) or not str(draft.get("name")).strip():
         errors.append(_error("object_name_missing", "name", "draft requires a nonempty object name"))
@@ -344,22 +460,82 @@ def _validate_supported_draft(draft: Mapping[str, Any], object_type: str) -> tup
         editor_draft["validation_scope"] = "complete_draft"
         if draft.get("recipe_id"):
             from datalens_dev_mcp.authoring.recipes import compile_recipe
+            from datalens_dev_mcp.editor.formatting import format_editor_payload, same_source
 
             try:
                 expected = compile_recipe(draft["recipe_id"], draft.get("bindings") or {},
                                           presentation={**(draft.get("visual_contract") or {}),
                                                         "technology": draft.get("technology")})["draft"]
+                if object_type != "editor_chart" and object_type != expected.get("object_type"):
+                    errors.append(_error("recipe_payload_drift", "object_type", "compiled recipe object type changed"))
+                if editor_draft.get("variant") != expected.get("variant"):
+                    errors.append(_error("recipe_payload_drift", "variant", "compiled recipe variant changed"))
+                supplied = format_editor_payload(dict(draft), object_type, current=expected)
+                tabs = supplied.get("tabs")
+                if not isinstance(tabs, Mapping):
+                    raise TypeError("A compiled Editor recipe needs a tabs object")
+                for tab in sorted(set(tabs) - set(expected.get("tabs", {}))):
+                    errors.append(_error("recipe_payload_drift", f"tabs/{tab}", "unexpected tab in a compiled recipe"))
                 for tab, source in expected.get("tabs", {}).items():
-                    if draft.get("tabs", {}).get(tab) != source:
+                    submitted = tabs.get(tab)
+                    if submitted == source:
+                        continue
+                    if tab == "params.js" and (defaults := exported_parameters(source)) is not None:
+                        matches = exported_parameters(submitted) == defaults
+                    elif tab.endswith(".js") and isinstance(submitted, str):
+                        matches = same_source(submitted, source)
+                    else:
+                        matches = False
+                    if not matches:
                         errors.append(_error("recipe_payload_drift", f"tabs/{tab}",
                                              "compiled recipe source differs from its effective contract; recompile or author an explicit custom draft"))
             except (ValueError, TypeError, KeyError) as exc:
                 errors.append(_error("recipe_compilation_invalid", "visual_contract", str(exc)))
-        report = validate_editor_draft(editor_draft)
+        if registry is None:
+            from datalens_dev_mcp.api.schemas import OperationRegistry
+
+            registry = OperationRegistry.load(installation or "yacloud")
+        report = validate_editor_draft(editor_draft, registry=registry)
         errors.extend(deepcopy(report["issues"]))
         return errors, ["editor_static_contract"]
+    if object_type == "ql_chart":
+        import datalens_sdk as dl
+
+        from datalens_dev_mcp.api.schemas import OperationRegistry
+        from datalens_dev_mcp.authoring.ql import prepare_ql
+
+        try:
+            cls = dl.DataLensClientEnterprise if installation == "enterprise" else dl.DataLensClientYC
+            prepare_ql(cls(http_client=object()), draft["ql"], name=draft["name"],
+                       location=dl.EntryLocation.workbook("static"),
+                       registry=registry or OperationRegistry.load(installation or "yacloud"))
+        except (KeyError, ValueError, TypeError) as exc:
+            errors.append(_error("ql_contract_invalid", "ql", str(exc)))
+        return errors, ["ql_static_contract"]
+    if object_type == "report":
+        from datalens_dev_mcp.api.schemas import OperationRegistry
+        from datalens_dev_mcp.authoring.reports import prepare_report
+        from datalens_dev_mcp.dashboard.composition import bind_object_references
+
+        try:
+            spec = draft["report"]
+            bound = bind_object_references(spec, {key: "static-" + key for key in object_references(spec)})
+            prepare_report(bound, draft["name"], {"workbook_id": "local-validation"},
+                           registry or OperationRegistry.load(installation or "yacloud"))
+        except (KeyError, ValueError, TypeError, AttributeError) as exc:
+            errors.append(_error("report_contract_invalid", "report", _compact_error(exc)))
+        return errors, ["report_static_contract"]
+    if object_type == "connection":
+        from datalens_dev_mcp.api.connections import connection_parameters
+        from datalens_dev_mcp.api.schemas import OperationRegistry
+
+        try:
+            connection_parameters(draft["connection"], draft["name"], registry or OperationRegistry.load(installation or "yacloud"))
+        except (KeyError, InputContractError) as exc:
+            errors.append(_error("connection_contract_invalid", "connection", str(exc)))
+        return errors, ["connection_static_contract"]
     if object_type == "wizard_chart":
-        errors.extend(_validate_wizard(draft))
+        errors.extend(_validate_wizard(draft, installation=installation, registry=registry))
         return errors, ["wizard_static_contract"]
     if object_type == "dataset":
         specification = draft.get("dataset")
@@ -389,7 +565,15 @@ def _validate_supported_draft(draft: Mapping[str, Any], object_type: str) -> tup
     dashboard = draft.get("dashboard")
     if not isinstance(dashboard, Mapping):
         snapshot = draft.get("snapshot")
-        dashboard = snapshot.get("data", snapshot) if isinstance(snapshot, Mapping) else None
+        if isinstance(snapshot, Mapping):
+            from datalens_dev_mcp.api.schemas import OperationRegistry
+            from datalens_dev_mcp.api.sdk_adapter import prepare_dashboard_import
+
+            try:
+                prepare_dashboard_import(dict(snapshot), registry or OperationRegistry.load(installation or "yacloud"))
+            except (ValueError, TypeError, KeyError, AttributeError) as exc:
+                errors.append(_error("dashboard_compilation_invalid", "snapshot", _compact_error(exc)))
+            return errors, ["dashboard_static_contract"]
     if not isinstance(dashboard, Mapping):
         errors.append(
             _error("dashboard_contract_missing", "dashboard", "Dashboard draft requires dashboard or snapshot content")
@@ -399,23 +583,19 @@ def _validate_supported_draft(draft: Mapping[str, Any], object_type: str) -> tup
         if "dashboard" in draft and not errors:
             # Real SDK conversion checks settings, groups, geometry and hints
             # without constructing a provider session or calling build().
-            from datalens_sdk import DataLensClientYC, Workbook
-            from datalens_sdk.converter.dashboard import DashboardConverter
-
-            from datalens_dev_mcp.authoring.typed_graph import dashboard_builder
-            from datalens_dev_mcp.dashboard.composition import bind_object_references, object_references
+            from datalens_dev_mcp.api.sdk_adapter import prepare_dashboard_wire
+            from datalens_dev_mcp.dashboard.composition import bind_object_references
 
             try:
                 bound = bind_object_references(dict(dashboard), {ref: ref for ref in object_references(dashboard)})
-                with DataLensClientYC(auth=None) as client:
-                    builder = dashboard_builder(client, bound, name=draft["name"], location=Workbook.workbook("local-validation"))
-                    DashboardConverter.from_domain_create(builder.to_spec()).to_payload()
+                prepare_dashboard_wire({**draft, "dashboard": bound}, {"workbook_id": "local-validation"},
+                                       installation=installation or "yacloud", registry=registry)
             except (ValueError, TypeError, KeyError) as exc:
                 errors.append(_error("dashboard_compilation_invalid", "dashboard", str(exc)))
     return errors, ["dashboard_static_contract"]
 
 
-def _validate_wizard(draft: Mapping[str, Any]) -> list[dict[str, str]]:
+def _validate_wizard(draft: Mapping[str, Any], *, installation: str = "yacloud", registry: Any = None) -> list[dict[str, str]]:
     specification = draft.get("wizard")
     if not isinstance(specification, Mapping):
         return [_error("wizard_contract_missing", "wizard", "Wizard draft requires a wizard object")]
@@ -425,7 +605,7 @@ def _validate_wizard(draft: Mapping[str, Any]) -> list[dict[str, str]]:
             _error(
                 "wizard_setting_unsupported",
                 f"wizard/{setting}",
-                f"unsupported Wizard setting: {setting}",
+                f"unsupported Wizard setting: {setting}; allowed: {', '.join(sorted(WIZARD_SETTINGS))}",
             )
         )
     dataset_id = specification.get("dataset_id")
@@ -443,11 +623,12 @@ def _validate_wizard(draft: Mapping[str, Any]) -> list[dict[str, str]]:
             _error(
                 "wizard_visualization_unsupported",
                 "wizard/visualization",
-                f"unsupported Wizard visualization: {visualization or '<missing>'}",
+                f"unsupported Wizard visualization: {visualization or '<missing>'}; "
+                f"allowed: {', '.join(sorted(WIZARD_VISUALIZATIONS))}",
             )
         )
-    roles = specification.get("roles")
-    if not isinstance(roles, Mapping) or not roles:
+    roles = specification.get("roles", {})
+    if not isinstance(roles, Mapping) or (not roles and visualization != "geolayer"):
         errors.append(_error("wizard_roles_missing", "wizard/roles", "Wizard draft requires nonempty field roles"))
         return errors
     for role, values in roles.items():
@@ -465,7 +646,7 @@ def _validate_wizard(draft: Mapping[str, Any]) -> list[dict[str, str]]:
                 )
             )
     if not errors:
-        from datalens_dev_mcp.wizard.authoring import resolve_wizard_presentation
+        from datalens_dev_mcp.wizard.authoring import resolve_wizard_presentation, validate_unbound_wizard
 
         try:
             compiled, _ = resolve_wizard_presentation(specification)
@@ -481,24 +662,36 @@ def _validate_wizard(draft: Mapping[str, Any]) -> list[dict[str, str]]:
             # converter as the write route, still without a provider request.
             fields = draft.get("dataset_fields") or (draft.get("bindings") or {}).get("dataset_fields")
             if fields:
-                from datalens_sdk import DataLensClientYC, Dataset, Workbook
-                from datalens_sdk.converter.wizard import WizardChartConverter
+                from datalens_sdk import DataLensClientEnterprise, DataLensClientYC, Dataset, Workbook
 
-                from datalens_dev_mcp.wizard.authoring import wizard_builder
+                from datalens_dev_mcp.wizard.authoring import prepare_wizard_create
 
-                with DataLensClientYC(auth=None) as client:
+                with (DataLensClientEnterprise if installation == "enterprise" else DataLensClientYC)(http_client=object()) as client:
                     dataset = Dataset(id=str(specification["dataset_id"]), result_schema=tuple(fields))
-                    builder = wizard_builder(client, dataset, specification, name=draft["name"],
-                                             location=Workbook.workbook("local-validation"))
-                    WizardChartConverter.from_domain_create(builder.to_spec()).to_payload()
-        except (ValueError, TypeError, KeyError) as exc:
-            errors.append(_error("wizard_compilation_invalid", "wizard", str(exc)))
+                    prepare_wizard_create(client, dataset, specification, name=draft["name"],
+                                          location=Workbook.workbook("local-validation"), registry=registry)
+            else:
+                from datalens_dev_mcp.api.schemas import OperationRegistry
+
+                registry = registry or OperationRegistry.load(installation or "yacloud")
+                validate_unbound_wizard(compiled)
+                if registry.get("createWizardChart").get("legacy_format"):
+                    from datalens_dev_mcp.wizard.legacy import validate_legacy_settings
+
+                    validate_legacy_settings(specification)
+                else:
+                    apply_native(compiled, registry, {"type": WIRE_TYPES.get(visualization, visualization)})
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            code = "native_feature_unavailable" if "native_feature_unavailable" in str(exc) else "wizard_compilation_invalid"
+            errors.append(_error(code, "wizard", str(exc)))
     return errors
 
 
 def _validate_typed_dataset(specification: Mapping[str, Any]) -> list[dict[str, str]]:
     errors: list[dict[str, str]] = []
-    supported = {"connection_id", "source", "fields", "parameters", "description"}
+    from datalens_dev_mcp.dataset.parameters import typed_parameters
+
+    supported = {"connection_id", "source", "fields", "parameters", "description", "template_enabled"}
     for setting in sorted(set(specification) - supported):
         errors.append(
             _error(
@@ -555,6 +748,9 @@ def _validate_typed_dataset(specification: Mapping[str, Any]) -> list[dict[str, 
             _error("dataset_fields_missing", "dataset/fields", "typed Dataset requires a nonempty fields array")
         )
     else:
+        for issue in validate_dataset_fields(fields)["issues"]:
+            if issue["code"] == "field_title_duplicate":
+                errors.append(_error(issue["code"], "dataset/" + issue["path"], issue["message"]))
         for index, field in enumerate(fields):
             if not isinstance(field, Mapping):
                 continue
@@ -594,15 +790,10 @@ def _validate_typed_dataset(specification: Mapping[str, Any]) -> list[dict[str, 
                         "Dataset calculation requires a nonempty formula",
                     )
                 )
-    parameters = specification.get("parameters", [])
-    if not isinstance(parameters, list):
-        errors.append(
-            _error(
-                "dataset_parameters_invalid",
-                "dataset/parameters",
-                "Dataset parameters must be an array",
-            )
-        )
+    try:
+        typed_parameters(specification)
+    except InputContractError as exc:
+        errors.append(_error("dataset_parameters_invalid", "dataset/parameters", str(exc)))
     return errors
 
 

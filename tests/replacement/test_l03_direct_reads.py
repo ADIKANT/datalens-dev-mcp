@@ -68,6 +68,21 @@ def test_workbook_entries_are_explicitly_partial_at_bound() -> None:
     assert result["next_page_token"] == "next-1"
 
 
+def test_inventory_continuation_resumes_numeric_page_and_binds_scope():
+    api = FakeApi({"getWorkbookEntries": [
+        {"entries": [{"entryId": "a", "scope": "dash"}], "nextPageToken": "p2"},
+        {"entries": [{"entryId": "b", "scope": "dash"}]},
+    ]})
+    reader = ObjectReadService(api=api, sdk=FakeSdk({}))
+    first = reader.workbook_entries("wb-1", max_pages=1)
+    with pytest.raises(ValueError, match="continuation"):
+        reader.workbook_entries("other", continuation=first["continuation"])
+    second = reader.workbook_entries("wb-1", continuation=first["continuation"])
+    assert [payload["page"] for _, payload in api.calls] == [0, 1]
+    assert second["complete"] and second["continuation"] is None
+    assert [row["id"] for row in second["objects"]] == ["b"]
+
+
 def test_typed_object_get_preserves_requested_branch_and_revision() -> None:
     sdk = FakeSdk({("wizard_chart", "chart-1", "published"): {"id": "chart-1", "rev_id": "rev-7"}})
     result = ObjectReadService(api=FakeApi({}), sdk=sdk).object_get(
@@ -82,10 +97,10 @@ def test_typed_object_get_preserves_requested_branch_and_revision() -> None:
     assert sdk.calls == [("wizard_chart", "chart-1", "published", "rev-7")]
 
 
-def test_unbranched_object_reports_actual_semantics() -> None:
+def test_dataset_reports_selected_branch() -> None:
     sdk = FakeSdk({("dataset", "dataset-1", "published"): {"id": "dataset-1", "revId": "rev-2"}})
     result = ObjectReadService(api=FakeApi({}), sdk=sdk).object_get("dataset", "dataset-1", branch="published")
-    assert result["identity"]["branch"] == "unbranched"
+    assert result["identity"]["branch"] == "published"
 
 
 @pytest.mark.parametrize(
@@ -229,3 +244,34 @@ def test_valid_empty_inventory_is_complete(method, container):
     reader = ObjectReadService(api=FakeApi({method: [{container: []}]}), sdk=FakeSdk({}))
     result = reader.workbook_entries("synthetic") if container == "entries" else reader.workbooks_list()
     assert result["ok"] is True and result["complete"] is True and result["object_count"] == 0
+
+
+
+def test_selected_publication_manifest_keeps_foreign_saved_changes_out():
+    import pytest
+
+    from datalens_dev_mcp.api.errors import ResponseIdentityError
+    from datalens_dev_mcp.objects.read import ObjectReadService
+
+    reader = ObjectReadService(api=None, sdk=None)
+    def read(kind, oid, *, branch="saved", **kwargs):
+        if oid == "revision-instead-of-object":
+            raise ResponseIdentityError("object_id", {"object_id": oid}, {"object_id": "chart"})
+        assert oid in {"root", "chart"}  # unselected foreign dependency is never read/published
+        return {"ok": True, "identity": {"object_id": oid, "object_type": kind, "revision_id": oid + "-" + branch},
+                "object": {"entry": {"entryId": oid, "workbookId": "w", "type": kind}}}
+    reader.object_get = read
+    relations = {"complete": True, "direction": "from", "object_id": "root", "relations": [
+        {"id": "chart", "object_type": "editor_chart"}, {"id": "foreign", "object_type": "editor_chart"}]}
+    targets = [{"object_id": "root", "object_type": "dashboard", "expected_saved_revision": "root-saved"},
+               {"object_id": "chart", "object_type": "editor_chart", "expected_saved_revision": "chart-saved"}]
+    result = reader.publication_manifest(relations, targets)
+    assert result["ready"] is True and result["provider_writes"] == 0
+    assert [row["object_id"] for row in result["objects"]] == ["chart", "root"]
+    assert result["objects"][0]["published_revision"] == "chart-published"
+    assert result["objects"][0]["saved_revision"] == "chart-saved"
+    targets[1]["expected_saved_revision"] = "stale"
+    assert reader.publication_manifest(relations, targets)["ready"] is False
+    with pytest.raises(ValueError):
+        reader.publication_manifest(relations, [{"object_type": "editor_chart", "object_id": "unrelated",
+                                                "expected_saved_revision": "r"}])

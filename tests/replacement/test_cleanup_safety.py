@@ -20,6 +20,9 @@ class Provider:
         ids = self.edges.get(identity, []) if direction == "from" else [k for k, v in self.edges.items() if identity in v]
         return {"complete": True, "relations": [{"id": k, "type": self.types[k]} for k in ids]}
 
+    def confirm_absence(self, kind, identity, *, acknowledged):
+        return identity in self.absent
+
     def object_get(self, kind, identity, **kwargs):
         if identity in self.absent:
             raise DataLensApiError("absent", http_status=404, response_received=True)

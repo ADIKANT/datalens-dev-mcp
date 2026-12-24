@@ -16,5 +16,4 @@ emitted on the DataLens Params tab is an array of strings. Legacy `param` /
 `options` inputs remain available only when a caller supplies them explicitly;
 the static golden fixture path is the only path that reads example inputs.
 
-Multi-control rows keep left labels and percentage widths with a 94 percent row
-budget.
+Use left labels and let DataLens size multiple controls and their buttons. The single select without buttons uses 99% of its row. The static example illustrates the earlier layout.

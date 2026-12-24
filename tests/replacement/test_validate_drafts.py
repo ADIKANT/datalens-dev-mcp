@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from private_files import assert_private
+
 from datalens_dev_mcp import server
 from datalens_dev_mcp.authoring.recipes import compile_recipe
 from datalens_dev_mcp.editor.validation import validate_editor_draft
@@ -219,13 +221,11 @@ def test_validate_drafts_rejects_wizard_setting_not_supported_by_builder() -> No
     )
 
     assert result["ok"] is False
-    assert result["items"][0]["errors"] == [
-        {
-            "code": "wizard_setting_unsupported",
-            "path": "wizard/params",
-            "message": "unsupported Wizard setting: params",
-        }
-    ]
+    errors = result["items"][0]["errors"]
+    assert len(errors) == 1
+    assert errors[0]["code"] == "wizard_setting_unsupported"
+    assert errors[0]["path"] == "wizard/params"
+    assert errors[0]["message"].startswith("unsupported Wizard setting: params; allowed:")
 
 
 def test_validate_drafts_requires_selector_parameter_in_every_declared_consumer() -> None:
@@ -256,6 +256,39 @@ def test_validate_drafts_requires_selector_parameter_in_every_declared_consumer(
         "path": "drafts/1/bindings/consumers/0",
         "message": "consumer matrix does not declare selector parameter priority_filter",
     }
+
+
+def test_selector_checks_raw_params_for_all_consumers_without_running_javascript():
+    selector = compile_recipe("selector", {
+        "parameter": {"name": "item", "default": []}, "options": ["A"],
+        "consumers": ["first", "second"],
+    })["draft"]
+    selector.update(client_ref="selector", name="Selector")
+
+    def chart(ref, params):
+        return {**VALID_EDITOR, "client_ref": ref,
+                "tabs": {**VALID_EDITOR["tabs"], "params.js": params}}
+
+    first = chart("first", "module.exports = {item: []};")
+    bad = chart("second", "module.exports = {region: []};")
+    checked = validate_drafts([first, bad, selector])
+    assert [(e["code"], e["path"]) for e in checked["items"][2]["errors"]] == [
+        ("selector_consumer_parameter_unbound", "drafts/2/bindings/consumers/1")]
+    good = chart("second", "module.exports = {item: ['A']};")
+    first["tabs"]["prepare.js"] = "module.exports = Editor.getParams().item;"
+    good["tabs"]["sources.js"] = "// Editor.getParams().item\nmodule.exports = Editor.getParam('other');"
+    result = validate_drafts([first, good, selector])
+    assert result["ok"]
+    assert [w["path"] for w in result["items"][2]["warnings"] if w["code"] == "selector_consumer_read_missing"] == [
+        "drafts/2/bindings/consumers/1"]
+    for expr in ("Editor.getParam('item')", "Editor.getParams()?.['item']", "Editor.getParams()"):
+        good["tabs"]["sources.js"] = "module.exports = " + expr + ";"
+        warnings = validate_drafts([first, good, selector])["items"][2]["warnings"]
+        assert "selector_consumer_read_missing" not in {w["code"] for w in warnings}
+    dynamic = chart("second", "module.exports = makeParams();")
+    uncertain = validate_drafts([first, dynamic, selector])["items"][2]
+    assert "js_dynamic_params_unverified" in {w["code"] for w in uncertain["warnings"]}
+    assert "selector_consumer_parameter_unbound" not in {e["code"] for e in uncertain["errors"]}
 
 
 def test_validate_drafts_accepts_dataset_source_consumer_with_matching_parameter() -> None:
@@ -342,3 +375,68 @@ def test_mcp_and_python_facade_share_batch_validation_while_single_editor_valida
     tool = {item["name"]: item for item in server.list_tools()}["dl_editor_validate"]
     assert tool["inputSchema"]["oneOf"] == [{"required": ["draft"]}, {"required": ["drafts"]}]
     assert tool["annotations"]["readOnlyHint"] is True
+
+
+def test_wizard_rejected_shape_supplies_allowed_values_for_one_repair():
+    from copy import deepcopy
+
+    draft = deepcopy(VALID_WIZARD)
+    draft['wizard']['visualization'] = 'flatTable'
+    draft['wizard']['columns'] = ['synthetic-field']
+    response = server.call_tool('dl_editor_validate', {'drafts': [draft]})['structuredContent']
+    errors = {error['path']: error['message'] for error in response['items'][0]['errors']}
+    assert 'allowed:' in errors['wizard/visualization']
+    assert 'flat_table' in errors['wizard/visualization']
+    assert 'allowed:' in errors['wizard/columns']
+    assert 'roles' in errors['wizard/columns']
+    del draft['wizard']['columns']
+    draft['wizard']['visualization'] = 'flat_table'
+    repaired = server.call_tool('dl_editor_validate', {'drafts': [draft]})['structuredContent']
+    assert repaired['ok'] and repaired['provider_writes'] == 0
+
+
+
+def test_dashboard_wire_preparation_uses_actual_sdk_without_dispatch(tmp_path, monkeypatch):
+    import hashlib
+
+    import httpx
+
+    from datalens_dev_mcp.api import sdk_adapter
+    from datalens_dev_mcp.api.sdk_adapter import SdkAdapter
+    from datalens_dev_mcp.config import DataLensConfig
+
+    draft = {"client_ref": "rates", "object_type": "dashboard", "name": "Synthetic rates",
+             "dashboard": {"tabs": [{"tab_id": "rates", "title": "Rates", "items": [
+                 {"kind": "selector_group", "item_id": "rates", "at": [0, 0, 36, 4],
+                  "members": [{"item_id": "rate_" + key, "title": key, "param_name": "rate_" + key,
+                               "element": "input", "default_value": value, "required": True}
+                              for key, value in zip("abc", ["50", "10", "100"])]}]}]}}
+    requests = []
+    original = sdk_adapter._ConfiguredHTTPClient
+    def handle(request):
+        requests.append(request)
+        return httpx.Response(500, json={"code": "INTERNAL_ERROR"})
+    monkeypatch.setattr(sdk_adapter, "_ConfiguredHTTPClient",
+                        lambda *a, **kw: original(*a, **kw, transport=httpx.MockTransport(handle)))
+    result = server.dl_editor_validate(drafts=[draft], destination={"workbook_id": "synthetic"},
+                                       output_dir=str(tmp_path))
+    assert result["ok"] and result["proof_level"] == "static_validity_only"
+    assert requests == [] and result["provider_writes"] == 0
+    prepared = result["items"][0]["prepared_request"]
+    artifact = Path(prepared["artifact_path"])
+    wire = artifact.read_bytes()
+    assert_private(artifact)
+    assert hashlib.sha256(wire).hexdigest() == prepared["request_sha256"]
+    group = json.loads(wire)["entry"]["data"]["tabs"][0]["items"][0]["data"]["group"]
+    assert [m["source"]["defaultValue"] for m in group] == ["50", "10", "100"]
+    assert all("fieldType" not in m["source"] for m in group)
+    adapter = SdkAdapter(DataLensConfig(org_id="synthetic", iam_token="synthetic"))
+    try:
+        import pytest
+
+        from datalens_dev_mcp.api.errors import DataLensApiError
+        with pytest.raises(DataLensApiError):
+            adapter.create(draft, {"workbook_id": "synthetic"})
+    finally:
+        adapter.close()
+    assert len(requests) == 1 and requests[0].content == wire

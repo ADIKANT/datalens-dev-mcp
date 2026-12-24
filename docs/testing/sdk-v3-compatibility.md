@@ -1,4 +1,41 @@
-# SDK 3.0.0 compatibility
+# SDK 3.4.0 compatibility
+
+Use the pinned [official SDK 3.4.0](https://github.com/datalens-tech/datalens-sdk/releases/tag/v3.4.0). The v3 provider contracts are reviewed separately from this dependency and from the Enterprise product release. See [contract updates](../contract-updates.md) and [installation profiles](../configuration_en.md).
+
+## Qualification for 3.4.0
+
+The wheel and source archive on [PyPI](https://pypi.org/project/datalens-sdk/3.4.0/#files) match the published release assets. Their SHA256 digests are `b01521562e0b03a5dab478f74cf49b7beba66badb4961ef354ba532472d6e7ff` and `e148bb6cdb4b71275b78a5c312c9f44a5f786282289ffdb1cf6eaf90bbc71c76`, respectively.
+
+The December 21 review keeps the qualified provider inventories. The Cloud v3 variant exposes additional day comparisons and area fill when the active schema confirms them. The comparison guard also checks the period on edits. Existing color validation accepts either reviewed HEX pattern. The public API catalog remains closed to new skill writes, and the newer Enterprise SDK specification alone cannot qualify additional SQL routes for a deployment.
+
+Enterprise 26.10 can present local connection models, partial updates, a different set of sources and two forms of entry permissions. Match these contracts on the selected installation. The synthetic tests cover saved readback after a change, a parameterized Dataset, rejection before dispatch, and older workbook deployments without chart execution. A product version alone never enables a method.
+
+When the verified Enterprise v3 request guard excludes `DatasetContentInternal.rls`, a read can still contain `rls={}`. Project out only that empty object for validation and replacement. The registry still rejects an unprojected request. Compare the entire outgoing dataset, including populated `rls2`, parameter defaults and the inner revision. Recheck both revisions before publication and verify the rules on readback. The SDK create converter discards older policy fields, so both validated creation and snapshot import reject rules it cannot carry.
+
+The provider's `x-mcp-disabled` flag excludes a command from dispatch even if the schema matches the catalog. Exercise refusal on the shipped policy and use a separate synthetic provider with reviewed writes to test the positive adapter path. Successful adapter tests do not establish availability on any particular installation.
+
+Cloud v2 and v3 advertise a segmented control in recent Swagger documents. Verify its required default and preserve the existing options when editing a tab. An unreadable HTML page on v2 still permits only selection of an existing saved revision for publication.
+
+SDK support for Measure Names on regular areas is exercised through the converted Wizard request, including a zero-opacity fill and an explicit map of colors. The typed chart-data and revision-specific preview handlers retain their existing response limits, field checks, error handling and transport ownership. The SDK upgrade grants no additional rights.
+
+| Area | Current contract and verification |
+|---|---|
+| Transport | One credential provider, bounded reads, proxy prefix and corporate CA, no automatic write retry. Root arrays require an array response schema |
+| Enterprise | Static API token or service account, no YC. Where supported, the SDK or the typed adapter exchanges a signed JWT under the selected endpoint and TLS policy. With `x-mcp-disabled`, the reviewed exchange stays private to the credential provider. A mismatched exchange contract blocks sign-in and renewal |
+| Local validation | Edition-specific SDK clients without network, tests for 29 Cloud and 13 Enterprise connection types and 42 and 24 dataset sources respectively |
+| Dashboard | Native selector width, switch, grouped chart tabs, hints, chart actions, global items and addresses checked on the converted entry |
+| Wizard | SDK builder plus schema-validated native additions. Keep unknown fields in narrow edits. Legacy line settings remain readable |
+| Editor | Subtype-specific tabs including supported activities. AST-safe formatting, parameter detection with comments and preservation of unchanged bytes |
+| Dataset | Both revision guards and the narrow update adapter. A selected data revision uses the observed method fields. The default query retains its SDK route |
+| QL and HTML | Preserve the observed source contract and actual permissions. Source or contents require separate evidence |
+| Data | Multiple chart tables, rawData, state readback and private screenshots use the edition contract. No implicit S3 delivery |
+| Version 2 | Separate verified shapes, read adapters for legacy entries and per-route rejection of incompatible writes |
+
+Publication and delivery depend on fresh readback, revision identity, method-specific completion and the promised data or visual evidence. Local contract tests never establish provider or browser results. Record the old and new SDK and request digest separately if an earlier mutation outcome is unresolved.
+
+## Historical evidence for 3.2.0
+
+The rest of this page records previous migrations and their then-current constraints. Use the matrix above and the live capability response for today's installation.
 
 This change retains the typed public operations, mutation receipts, request digests,
 process claims, fresh saved-state merge, adapter preflight, and independent readback.
@@ -7,18 +44,34 @@ or generic write gateway is introduced.
 
 ## Pinned upstream and installation
 
-The dependency is `datalens-sdk==3.0.0`, from the official
-[datalens-tech/datalens-sdk](https://github.com/datalens-tech/datalens-sdk) project.
-The annotated `v3.0.0` tag resolves to commit
-`9114d148ed9ffa2524933988831384184d9db01b`; the tag object is
-`f2ee038d647cff969816246e3b0c7a53b5d42480`, not the source commit.
-The [changelog](https://github.com/datalens-tech/datalens-sdk/blob/9114d148ed9ffa2524933988831384184d9db01b/CHANGELOG.md),
-installed `agent_skill_paths()` documentation, installed generated DTOs, and both
-`spec/yacloud.json` and `spec/enterprise.json` were inspected. Upstream is
-[Apache-2.0](https://github.com/datalens-tech/datalens-sdk/blob/9114d148ed9ffa2524933988831384184d9db01b/LICENSE).
-The adapter imports its installed carriers; it does not vendor the upstream tree,
-skill, or OpenAPI files. The Editor carrier mapping is derived from
-`converter/editor_chart.py` at that commit.
+The dependency is `datalens-sdk==3.2.0`, from the official
+[datalens-tech/datalens-sdk release](https://github.com/datalens-tech/datalens-sdk/releases/tag/v3.2.0).
+The stable release was checked again on 2026-10-12 and resolves to commit
+`f173ae3eec6d62db924ab03afe7773896a238f15` (annotated tag object
+`730db4107785c1f7e9b9a8563d1da3a5bfbb792a`). PyPI and GitHub artifacts agree:
+wheel SHA256 `935bc0132a2211cba86ee28ca1d9b7f030df6fdc6c961b0d42ceb24bee27bba3`,
+sdist SHA256 `6163d429e13d8d164fe94fd984aaeb3c0914348a0c01df0f5979f22b5d88faa2`.
+The adapter uses installed official carriers; no upstream tree or specification
+is vendored. The SDK remains Apache-2.0.
+
+### Migration from 3.0 through 3.1 to 3.2
+
+| Used path | Verified target contract and decision |
+| --- | --- |
+| Dashboard create/manual controls | Converter unchanged between installed 3.0 and 3.2; exact HTTP bytes and manual input without `fieldType` remain tested; create has no save/publish mode |
+| Dashboard update/publish | 3.1 adds `.mode()`; existing explicit `execute(publish=False)` remains supported for save; publish retains `publish_revision` and exact revision readback |
+| Wizard | 3.1 raw replacement stops sending `revId` during save; remove the plugin's copied-handle workaround and retain the full-state/no-revision wire regression |
+| Editor | 3.1 separates read/create/update carriers and adds `publish_revision`; use it for exact saved-revision publication and require that same revision on readback/reconcile |
+| QL | Supported raw save/publish still sends full content; no exact-revision publication method is exposed; do not claim one |
+| Dataset | 3.2 raw replacement still drops `dataset.revision_id`; retain the narrow adapter and both independent revision guards, including explicit observed null |
+| Revision history | New resource-level pager is available; existing bounded public `getRevisions` preserves its selected response contract and unknown-create attribution limits |
+| Connections | 3.2 typed create DTO adds defaults including `ai_access_level=allow`; the plugin's raw snapshot create/replace preserves explicit values and absent fields without injecting those defaults, verified for both installations |
+| Errors/readback | SDK HTTP module is unchanged; retain bounded response/error handling, no write retries, lost-response receipts, identity checks and independent saved/published reads |
+
+Official comparisons: [3.0 to 3.1](https://github.com/datalens-tech/datalens-sdk/compare/v3.0.0...v3.1.0),
+[3.1 to 3.2](https://github.com/datalens-tech/datalens-sdk/compare/v3.1.0...v3.2.0).
+New cloud infrastructure APIs and connector types do not expand this plugin's
+closed public tool surface. Historical request hashes/receipts are not rewritten.
 
 | Configuration | SDK / authentication | HTTP contract |
 |---|---|---|
@@ -43,17 +96,17 @@ existing MCP identity/branch/full-state projection.
 | Public request | Adapter / SDK contract | Endpoint and preservation |
 |---|---|---|
 | Dataset create | Existing typed source/field builder | `createDataset`; installed installation-specific DTOs |
-| Dataset full or narrow update | Real SDK `get.dataset` plus the existing narrow full-state adapter | `updateDataset`, `datasetId` + `data.dataset`; outer saved revision and inner `dataset.revision_id` checked independently |
+| Dataset full or narrow update | Real SDK `get.dataset` plus the existing narrow full-state adapter | `updateDataset`, `datasetId` + `data.dataset` + explicit `data.mode`; outer saved revision and inner `dataset.revision_id` checked independently |
 | Wizard create/update | Typed GUID-based create builders; SDK raw replacement of document **V1** | `createWizardChart` / `updateWizardChart`; `sources.datasetsIds`, GUID+dataset handles, ordered visualization slots |
 | Editor create/update | Renderer builder / raw replacement, with changed-tab validation against generated update carriers | `createEditorChart` / `updateEditorChart`; preserve untouched tabs, `meta` aliases, links, unknown unchanged fields; SDK strips UI-managed secrets |
 | Dashboard create/update | Typed `DashboardTab` or guarded V2 snapshot / SDK raw replacement | `createDashboard` / `updateDashboard`; 36-column geometry, explicit tabs, IDs, order, hidden state, selectors and bindings remain intact |
 | Preview | `client.data.get_dataset_data`, real filter/parameter/sort DTOs | `getDatasetData`; requested GUIDs, rows and columns bounded; malformed/error responses never become empty success |
 | Navigation and relations | Existing bounded read adapter; SDK navigation filter contract independently exercised | `getWorkbooksList`, `getWorkbookEntries`, `getEntriesRelations`; unknown read scopes retained, continuation and partial state preserved |
-| Publish saved Dashboard/Wizard | SDK `publish_revision(rev_id=observed)` after fresh preflight | `updateDashboard` / `updateWizardChart`, publish mode plus exact revision; readback must match that revision |
+| Publish saved Dashboard/Wizard/Editor | SDK `publish_revision(rev_id=observed)` after fresh preflight | `updateDashboard` / `updateWizardChart` / `updateEditorChart`, publish mode plus exact revision; readback must match that revision |
 | Existing HTML Page metadata/publication | Narrow documented API adapter | `getHtmlPage`; `updateHtmlPage` with `entryId`, `mode=publish`, `revId`; fresh identity/branch/revision preflight and exact published readback |
-| Editor/QL publication | Existing full-content SDK save in publish mode | Publishes the freshly read saved content; those SDK DTOs do not expose a separate existing-revision publication method |
+| QL publication | Existing full-content SDK save in publish mode | Publishes the freshly read saved content; the SDK does not expose a separate existing-revision publication method |
 
-Dataset raw replacement in SDK 3.0.0 still invokes
+Dataset raw replacement in SDK 3.2.0 still invokes
 `converter/raw/dataset.py:dataset_content_from_snapshot`, which strips
 `revision_id` with create-time server fields. Removing the narrow adapter would
 regress the inner-revision contract. It therefore remains a single existing
@@ -63,19 +116,11 @@ arrays, and empty strings are preserved. Protocol revision locations and the doc
 `sources[].parameter_hash` are excluded from business readback matching: a nested business `revision` field
 remains significant. An explicit null `dataset.revision_id` is preserved when the fresh read also returns null and the independently checked outer revision is present. Missing or changed inner revisions still fail before dispatch; the outer revision is never copied into the inner field. Preflight is not an atomic provider-side CAS guarantee.
 
-The SDK raw Wizard replacement has a second verified gap:
-`domain/raw_resource.py:_init_raw_chart_replace` copies `target.raw.revId` into
-`RawReplaceSpec.target_revision_id`, and
-`converter/wizard/converter.py:from_raw_replace` sends that revision even in save
-mode. A revision selects existing state; it is not an ordinary-save CAS field.
-The adapter performs its unchanged identity/branch/revision preflight first, then
-passes a separate `dataclasses.replace` copy of the public `WizardChart` handle
-without the root protocol `raw.revId` to the official `client.raw.replace` path.
-The fetched target, desired snapshot, nested business revision fields, unknown
-state, aliases and GUID bindings remain unchanged. No SDK private builder state
-or transport is patched. Exact publication returns through `publish_revision`
-before this save-only adaptation. Dashboard raw ordinary-save requests were
-independently checked and already omit `entry.revId`.
+SDK 3.1 fixes the former Wizard raw-save revision selection. The adapter now
+passes the original target to `client.raw.replace.wizard_chart`, with no copy or
+protocol-field removal. A real SDK transport regression checks ordinary save
+omits `revId`, persists the requested full content and preserves unrelated state.
+Exact publication returns through `publish_revision` before raw replacement.
 
 ## Compatibility boundaries
 
@@ -89,26 +134,34 @@ independently checked and already omit `entry.revId`.
   reads are accepted under that contract. Existing V2 coordinates are never
   scaled. Raw and typed creation require a tab. This is structural evidence,
   not rendered evidence.
-- Activities is absent from the generated Editor writable carrier. The upstream
-  shared update facade/raw path can still accept it, so this adapter checks
-  introduced or changed tabs before dispatch. Legacy secrets are stripped by
+- Editor writable tabs depend on the subtype and installation. Activities is
+  supported for table/Gravity/selector and rejected for Markdown/Advanced;
+  the adapter checks introduced or changed tabs against the installed carriers. Legacy secrets are stripped by
   SDK reads/replacements; attempts to introduce UI-managed fields are rejected.
-- HTML Page method names exist in both upstream specifications, but
-  `GetHtmlPageResult` provides metadata and `meta.objectId`, not HTML content.
-  The adapter rejects Page creation/content updates before dispatch because it
-  cannot prove content readback. Keep a local UTF-8 HTML artifact instead.
-  Metadata and revision publication do not certify Page content or rendering.
-  No new content-fetch/upload endpoint is invented. Editor HTML remains a
-  separate renderer contract.
-- Dataset, connection and workbook have no separate supported publish branch.
-  Save-only never invokes publication. Editor/QL publish proves the saved content
+- HTML Page metadata selects identity and revision; official SDK `get.html_page_preview_url`
+  selects that exact revision. A separate credential-free HTTPS client consumes the
+  temporary URL with bounded time/bytes, no redirects, and UTF-8 HTML checks. Signed
+  URLs are not persisted. Content comparison permits injected CSP only when absent
+  from authored HTML; other content must match. An unavailable preview never proves
+  content correctness. Existing-revision publication is verified independently by
+  `publishedId`; rendering remains separate. Editor HTML has its own runtime.
+- Dataset saved/published/exact-revision reads use SDK branch pointers. Explicit
+  `dl_object_update(delivery_mode="publish")` writes content as a new revision;
+  Dataset cannot promote an existing revision through `dl_object_publish`.
+  Connections and workbooks remain unbranched. Save-only never invokes publication. QL publish proves the saved content
   sent and the published content read back; it does not claim publication of an
-  unchanged revision ID.
+  unchanged revision ID. Dashboard, Wizard and Editor require exact revision readback.
 - Preview zero rows means the bounded query returned zero rows, not that its
   source is empty. 403, source/server errors, malformed response, and transport
   failure remain errors. Preview is never rendering proof.
 
-## Acceptance evidence
+## Historical 3.0 migration evidence
+
+These recorded counts and failures describe the original 3.0 migration. The
+current 3.2 contract matrix above supersedes its workaround decisions. Existing
+regressions remain in their original files and run against the current pin.
+
+### Acceptance evidence
 
 Tests intercept HTTP only for the new public-handler cases; runtime injection
 selects synthetic configuration. Real SDK builders, DTOs, services, readback and
@@ -187,3 +240,11 @@ The final focused/affected contour passed **102 tests**, including **51 real-SDK
 transport cases**, the four recipe suites, L04/L05, typed Wizard and Editor
 alias/tab dispatch tests. The preview component fixture now includes its schema.
 No additional full suite, build or live provider operation was run by this worker.
+
+## Connector variants and validated dataset creation
+
+Use the active `ConnectionCreate` and `DataSourceStrict` discriminator mappings. Some Enterprise SDK unions also list Cloud-only alternatives. Their presence in the list alone cannot enable them. The [Enterprise change history](https://datalens.ru/on-premises/docs/ru/release-notes/api-changelog.html) identifies StarRocks, `STARROCKS_TABLE` and `STARROCKS_SUBSELECT`. Enable them only with a matching installation contract. The SDK `Source` model carries those two variants after the runtime checks the installation, type and connection.
+
+Choose the `updateConnection` branch from a fresh `getConnection` response. The pinned Enterprise SDK declares a required `name` on branches which also forbid it. The [method reference](https://datalens.ru/on-premises/docs/ru/api-ref/Connection/rpcupdateConnection-post.html) and SDK both omit it. Keep the original contract visible, expose the correction as `adapter_note` and apply it only to unchanged reviewed variants. Send only changed and required settings. Renaming is a distinct action. An empty update acknowledgment requires independent readback.
+
+For typed dataset creation, convert the requested SDK actions to one validation call. Check the requested connection, source bindings, field identities, roles and calculations before saving. Preserve validated content through `raw.create.dataset` and compare the saved readback. A blocked preflight, an acknowledged write and a verified result are distinct outcomes.

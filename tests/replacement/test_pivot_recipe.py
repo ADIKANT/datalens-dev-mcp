@@ -48,4 +48,6 @@ def test_pivot_recipe_compiles_dimension_subtotals_and_measure_role(tmp_path):
     assert visual["columns"]["items"] == [
         {"guid": "category", "datasetId": "synthetic", "subTotalsSettings": {"enabled": True}}
     ]
-    assert visual["measures"]["items"] == [{"guid": "amount", "datasetId": "synthetic"}]
+    assert visual["measures"]["items"] == [
+        {"guid": "amount", "datasetId": "synthetic", "formatting": {"showRankDelimiter": True}}
+    ]

@@ -1,28 +1,9 @@
-# Модель выбора операции DataLens
+# Определение способа создания чарта
 
-Основное руководство: [`docs/route-policy.md`](../route-policy.md). Правила хранятся в `config/route_selection_policy.json`.
+Технологию существующего объекта определяют по прочитанному объекту и сохраняют при редактировании. Для нового стандартного чарта используйте Wizard. Editor подходит для прямого запроса на JavaScript или подтвержденного ограничения нативных возможностей. Новый QL требует прямого запроса.
 
-Сначала сервер определяет вид операции, затем технологию чарта.
+Проверьте выбранную визуализацию в `dl_capabilities`, поля и настройки в `dl_method_schema`. Затем выберите нативное определение или поддерживаемый [рецепт](implemented_charts.md). Не создавайте второй объект другой технологии для обхода ошибки записи. При нехватке возможностей назовите конкретное ограничение и сохраните исходный объект.
 
-| Вид операции | Route | Объект |
-| --- | --- | --- |
-| Стандартный чарт | `wizard_native` | `wizard_chart` |
-| Явно запрошенный JavaScript | `editor_advanced` | `editor_chart` |
-| Специализированная JavaScript-таблица | `editor_table` | `editor_chart` |
-| Markdown | `editor_markdown` | `editor_chart` |
-| JavaScript-контрол | `editor_js_control` | `editor_chart` |
-| Прямой запрос QL | `ql_explicit` | `ql_chart` |
-| Датасет | `dataset_operation` | `dataset` |
-| Подключение | `connector_operation` | `connection` |
-| Вкладки, layout и связи | `dashboard_relation_operation` | `dashboard` |
+[Правила выбора](../route-policy.md) · [Предварительная проверка](dashboard_payload_preflight.md)
 
-Порядок выбора:
-
-1. Сохранить технологию и visualization ID существующего объекта из актуального readback.
-2. Учесть прямой запрос Wizard, JavaScript или QL.
-3. Направить connection/dataset/dashboard relation в соответствующий object route.
-4. Использовать Editor для документированной возможности, отсутствующей у подходящего Wizard-чарта.
-5. Для остальных стандартных чартов выбрать Wizard.
-6. При недостатке цели, метрики или структуры данных задать точный вопрос.
-
-QL выбирается только по прямому запросу и использует явный payload или актуальный saved seed. Вычисляемые поля находятся в dataset config. Обязательные поля чарта проверяются по схеме датасета, когда она доступна.
+[Предыдущая редакция для v1.7.2](https://github.com/ADIKANT/datalens-dev-mcp/blob/v1.7.2/docs/datalens/routing_model.md)

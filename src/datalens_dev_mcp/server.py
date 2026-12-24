@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import sys
 import time
 from collections.abc import Callable
@@ -11,17 +10,25 @@ from contextvars import copy_context
 from copy import deepcopy
 from threading import Event, Lock, Timer
 from typing import Any
+from uuid import uuid4
 
 from jsonschema import Draft202012Validator
 
 from datalens_dev_mcp import __version__
+from datalens_dev_mcp.api import evidence
 from datalens_dev_mcp.api.budget import operation_budget, read_budget, request_cancellation
-from datalens_dev_mcp.api.errors import DataLensApiError, error_response, safe_error_text
+from datalens_dev_mcp.api.catalog import current_capabilities, describe, dl_capabilities
+from datalens_dev_mcp.api.errors import (
+    CHART_READ_DEADLINE,
+    DataLensApiError,
+    InputContractError,
+    error_response,
+    safe_error_text,
+)
 from datalens_dev_mcp.api.runtime import get_runtime
-from datalens_dev_mcp.api.schemas import OperationRegistry
 from datalens_dev_mcp.authoring.artifacts import (
-    default_recipe_artifact_dir,
-    prune_recipe_artifacts,
+    artifact_reference,
+    default_recipe_artifact_root,
     resolve_artifact,
 )
 from datalens_dev_mcp.authoring.profiles import get_authoring_defaults
@@ -31,13 +38,52 @@ from datalens_dev_mcp.config import DataLensConfig
 from datalens_dev_mcp.dataset.contracts import extract_dataset_fields, validate_dataset_fields
 from datalens_dev_mcp.dataset.preview import DatasetPreviewService
 from datalens_dev_mcp.editor.validation import validate_editor_draft
-from datalens_dev_mcp.maintenance import admin_capabilities
+from datalens_dev_mcp.objects import (
+    access,
+    audit,
+    bucket_transfer,
+    catalogs,
+    cluster_inventory,
+    clusters,
+    containers,
+    data_transfers,
+    embedding,
+    environments,
+    licensing,
+    locks,
+    navigation,
+    platform_operations,
+    shared,
+    spark,
+    spark_inventory,
+    sql_execution,
+    sql_queries,
+    storage,
+    subscriptions,
+    transfer,
+    transfer_inventory,
+)
 from datalens_dev_mcp.objects.backup import BackupService
 from datalens_dev_mcp.objects.cleanup import CleanupService
 from datalens_dev_mcp.objects.read import ObjectReadService
 from datalens_dev_mcp.objects.write import default_mutation_service
 from datalens_dev_mcp.operation_store import OperationStore, compact_operation, normalize_operation
 from datalens_dev_mcp.runtime_identity import runtime_identity
+from datalens_dev_mcp.schemas.access import ACCESS_TOOLS
+from datalens_dev_mcp.schemas.audit import AUDIT_TOOLS
+from datalens_dev_mcp.schemas.catalogs import CATALOG_TOOLS
+from datalens_dev_mcp.schemas.clusters import CLUSTERS_TOOLS
+from datalens_dev_mcp.schemas.data_transfers import DATA_TRANSFERS_TOOLS
+from datalens_dev_mcp.schemas.domain import BOOL, EDITION, EVIDENCE_TOOLS, REVISION, STR, VERSION
+from datalens_dev_mcp.schemas.embedding import EMBEDDING_TOOLS
+from datalens_dev_mcp.schemas.licensing import LICENSING_TOOLS
+from datalens_dev_mcp.schemas.navigation import BOOK_FILTERS, ENTRY_FILTERS, NAVIGATION_TOOLS
+from datalens_dev_mcp.schemas.platform import PLATFORM_TOOLS
+from datalens_dev_mcp.schemas.platform_read import PLATFORM_READ_TOOLS
+from datalens_dev_mcp.schemas.spark import SPARK_TOOLS
+from datalens_dev_mcp.schemas.sql import SQL_TOOLS
+from datalens_dev_mcp.schemas.storage import STORAGE_TOOLS
+from datalens_dev_mcp.schemas.subscriptions import SUBSCRIPTIONS_TOOLS
 from datalens_dev_mcp.schemas.tool_inputs import (
     CHANGE,
     DASHBOARD_PATCH,
@@ -46,26 +92,113 @@ from datalens_dev_mcp.schemas.tool_inputs import (
     FIELD,
     FILTER,
     PARAM,
+    PUBLISH_TARGET,
     READ_FIELDS,
     READ_VIEW,
+    REPORT_PATCH,
     SORT,
+    STRING,
     TARGET,
 )
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
 ToolHandler = Callable[..., dict[str, Any]]
-BOUNDED_READ_TOOLS = {"dl_object_get", "dl_object_relations", "dl_object_revisions", "dl_workbooks_list",
-                      "dl_workbook_entries", "dl_dashboard_snapshot", "dl_dataset_preview"}
+BOUNDED_MUTATIONS = {
+    "dl_access_apply",
+    "dl_admin_assign_licenses",
+    "dl_admin_set_license_limit",
+    "dl_catalog_apply",
+    "dl_cluster_apply",
+    "dl_container_apply",
+    "dl_data_transfer_apply",
+    "dl_embed_apply",
+    "dl_entry_lock",
+    "dl_entry_state_create",
+    "dl_environment_apply",
+    "dl_object_create",
+    "dl_object_publish",
+    "dl_object_update",
+    "dl_shared_apply",
+    "dl_spark_apply",
+    "dl_sql_cancel",
+    "dl_sql_query_apply",
+    "dl_sql_run",
+    "dl_storage_link",
+    "dl_storage_transfer",
+    "dl_subscription_apply",
+    "dl_workbook_export",
+    "dl_workbook_import",
+}
+BOUNDED_READ_TOOLS = {
+    "dl_access",
+    "dl_access_preview",
+    "dl_admin_inventory",
+    "dl_admin_license_preview",
+    "dl_audit",
+    "dl_catalog",
+    "dl_catalog_preview",
+    "dl_chart_data",
+    "dl_cluster",
+    "dl_cluster_preview",
+    "dl_collections",
+    "dl_container_preview",
+    "dl_dashboard_snapshot",
+    "dl_data_transfer",
+    "dl_data_transfer_preview",
+    "dl_dataset_preview",
+    "dl_embed",
+    "dl_embed_preview",
+    "dl_embed_url",
+    "dl_entry_state_get",
+    "dl_environment",
+    "dl_environment_preview",
+    "dl_html_page_preview",
+    "dl_navigation",
+    "dl_object_get",
+    "dl_object_relations",
+    "dl_object_revisions",
+    "dl_operation_reconcile",
+    "dl_platform_operation",
+    "dl_screenshot",
+    "dl_shared",
+    "dl_shared_preview",
+    "dl_spark",
+    "dl_spark_preview",
+    "dl_sql_preview",
+    "dl_sql_query",
+    "dl_sql_query_preview",
+    "dl_sql_result",
+    "dl_sql_status",
+    "dl_storage",
+    "dl_storage_preview",
+    "dl_subscription",
+    "dl_subscription_preview",
+    "dl_tenant_details",
+    "dl_workbook_entries",
+    "dl_workbook_transfer_preview",
+    "dl_workbook_transfer_status",
+    "dl_workbooks_list",
+}
+
+
+def _delivery_budget(name: str, args: Any) -> tuple[bool, bool]:
+    """A private screenshot is a read. S3 delivery is a single authorized upload."""
+    upload = name == "dl_screenshot" and isinstance(args, dict) and args.get("s3") is True
+    return name in BOUNDED_READ_TOOLS and not upload, name in BOUNDED_MUTATIONS or upload
 
 
 def dl_server_info() -> dict[str, Any]:
+    identity = runtime_identity()
     return {
+        **current_capabilities().info(),
+        "sdk_version": identity["runtime"]["sdk_version"],
+        "build_id": identity["build"]["package_content_sha256"],
         "ok": True,
         "name": "datalens-dev-mcp",
         "version": __version__,
         "architecture": "domain-plugin",
         "execution_path": "typed-domain-services",
-        **runtime_identity(),
+        **identity,
     }
 
 
@@ -73,7 +206,7 @@ def dl_auth_check() -> dict[str, Any]:
     runtime = get_runtime()
     report = runtime.config.credential_report()
     if (runtime.config.installation == "yacloud" and not runtime.config.org_id) or (
-        not runtime.config.iam_token and not runtime.config.refresh_available
+        not runtime.config.iam_token and not runtime.config.refresh_available and not runtime.config.service_account_key_file
     ):
         return {"ok": False, "status": "not_configured", "credentials": report}
     try:
@@ -98,7 +231,8 @@ def dl_auth_refresh(allow_browser: bool = True) -> dict[str, Any]:
     }
 
 
-def dl_method_schema(method: str) -> dict[str, Any]:
+def dl_method_schema(method: str, detail: bool = False, installation: str | None = None,
+                     api_version: str | None = None, section: str = "both") -> dict[str, Any]:
     tool = next((item for item in TOOL_SCHEMAS if item["name"] == method), None)
     if tool is not None:
         return {"ok": False, "status": "wrong_contract_level", "method": method,
@@ -107,14 +241,35 @@ def dl_method_schema(method: str) -> dict[str, Any]:
                 "tool_contract": {"name": method, "schema_path": "tools/list.inputSchema",
                                   "required": tool["inputSchema"].get("required", []),
                                   "fields": list(tool["inputSchema"]["properties"])}}
-    registry = OperationRegistry.load()
+    return describe(method, detail=detail, installation=installation, api_version=api_version, section=section)
+
+
+def dl_html_page_preview(entry_id: str, branch: str | None = None, revision_id: str | None = None,
+                         lang: str | None = None, theme: str | None = None) -> dict:
+    """Temporary URL for an explicit preview request. Never enters the operation store."""
+    url = get_runtime().sdk.html_preview(entry_id, branch=branch, revision_id=revision_id, lang=lang, theme=theme)
+    return {"ok": True, "url": url, "temporary": True, "entry_id": entry_id}
+
+
+def dl_chart_data(**arguments: Any) -> dict:
     try:
-        operation = registry.get(method)
-        return {"ok": True, "operation": operation,
-                "schema_kind": operation["contract_kind"], "full_payload_schema": False}
-    except KeyError:
-        return {"ok": False, "status": "not_found", "method": method,
-                "available_methods": [item["method"] for item in registry.list()]}
+        return evidence.chart_data(get_runtime(), **arguments)
+    except Exception as exc:
+        if arguments.get("timing_only") is not True:
+            raise
+        return evidence.chart_timing_failure(exc)
+
+
+def dl_screenshot(**arguments: Any) -> dict:
+    return evidence.screenshot(get_runtime(), **arguments)
+
+
+def dl_entry_state_get(**arguments: Any) -> dict:
+    return evidence.entry_state_get(get_runtime(), **arguments)
+
+
+def dl_entry_state_create(**arguments: Any) -> dict:
+    return evidence.entry_state_create(get_runtime(), **arguments)
 
 
 def _read_service() -> ObjectReadService:
@@ -122,12 +277,239 @@ def _read_service() -> ObjectReadService:
     return ObjectReadService(api=runtime.api, sdk=runtime.sdk)
 
 
-def dl_workbooks_list(page_size: int = 100, max_pages: int = 100) -> dict[str, Any]:
-    return _read_service().workbooks_list(page_size=page_size, max_pages=max_pages)
+def dl_access(**arguments: Any) -> dict:
+    return access.access(get_runtime(), **arguments)
 
 
-def dl_workbook_entries(workbook_id: str, page_size: int = 100, max_pages: int = 100) -> dict[str, Any]:
-    return _read_service().workbook_entries(workbook_id, page_size=page_size, max_pages=max_pages)
+def dl_access_preview(**arguments: Any) -> dict:
+    return access.preview(get_runtime(), **arguments)
+
+
+def dl_access_apply(**arguments: Any) -> dict:
+    return access.apply(get_runtime(), **arguments)
+
+
+def dl_shared(**arguments: Any) -> dict:
+    return shared.read(get_runtime(), **arguments)
+
+
+def dl_shared_preview(**arguments: Any) -> dict:
+    return shared.preview(get_runtime(), **arguments)
+
+
+def dl_shared_apply(**arguments: Any) -> dict:
+    return shared.apply(get_runtime(), **arguments)
+
+
+def dl_audit(**arguments: Any) -> dict:
+    return audit.read(get_runtime(), **arguments)
+
+
+def dl_admin_inventory(**arguments: Any) -> dict:
+    return licensing.inventory(get_runtime(), **arguments)
+
+
+def dl_admin_assign_licenses(**arguments: Any) -> dict:
+    return licensing.assign(get_runtime(), **arguments)
+
+
+def dl_admin_license_preview(**arguments: Any) -> dict:
+    return licensing.preview(get_runtime(), **arguments)
+
+
+def dl_admin_set_license_limit(**arguments: Any) -> dict:
+    return licensing.set_limit(get_runtime(), **arguments)
+
+
+def dl_embed(**arguments: Any) -> dict:
+    return embedding.read(get_runtime(), **arguments)
+
+
+def dl_embed_preview(**arguments: Any) -> dict:
+    return embedding.preview(get_runtime(), **arguments)
+
+
+def dl_embed_apply(**arguments: Any) -> dict:
+    return embedding.apply(get_runtime(), **arguments)
+
+
+def dl_embed_url(**arguments: Any) -> dict:
+    return embedding.url(get_runtime(), **arguments)
+
+
+def dl_subscription(**arguments: Any) -> dict:
+    return subscriptions.read(get_runtime(), **arguments)
+
+
+def dl_subscription_preview(**arguments: Any) -> dict:
+    return subscriptions.preview(get_runtime(), **arguments)
+
+
+def dl_subscription_apply(**arguments: Any) -> dict:
+    return subscriptions.apply(get_runtime(), **arguments)
+
+
+def dl_sql_query(**arguments: Any) -> dict:
+    return sql_queries.read(get_runtime(), **arguments)
+
+
+def dl_sql_query_preview(**arguments: Any) -> dict:
+    return sql_queries.preview(get_runtime(), **arguments)
+
+
+def dl_sql_query_apply(**arguments: Any) -> dict:
+    return sql_queries.apply(get_runtime(), **arguments)
+
+
+def dl_sql_preview(**arguments: Any) -> dict:
+    return sql_execution.preview(get_runtime(), **arguments)
+
+
+def dl_sql_run(**arguments: Any) -> dict:
+    return sql_execution.run(get_runtime(), **arguments)
+
+
+def dl_sql_status(**arguments: Any) -> dict:
+    return sql_execution.status(get_runtime(), **arguments)
+
+
+def dl_sql_result(**arguments: Any) -> dict:
+    return sql_execution.result(get_runtime(), **arguments)
+
+
+def dl_sql_cancel(**arguments: Any) -> dict:
+    return sql_execution.cancel(get_runtime(), **arguments)
+
+
+def dl_environment(**arguments: Any) -> dict:
+    return environments.read(get_runtime(), **arguments)
+
+
+def dl_environment_preview(**arguments: Any) -> dict:
+    return environments.preview(get_runtime(), **arguments)
+
+
+def dl_environment_apply(**arguments: Any) -> dict:
+    return environments.apply(get_runtime(), **arguments)
+
+
+def dl_platform_operation(**arguments: Any) -> dict:
+    return platform_operations.status(get_runtime(), **arguments)
+
+
+def dl_catalog(**arguments: Any) -> dict:
+    return catalogs.read(get_runtime(), **arguments)
+
+
+def dl_catalog_preview(**arguments: Any) -> dict:
+    return catalogs.preview(get_runtime(), **arguments)
+
+
+def dl_catalog_apply(**arguments: Any) -> dict:
+    return catalogs.apply(get_runtime(), **arguments)
+
+
+def dl_cluster(**arguments: Any) -> dict:
+    return cluster_inventory.read(get_runtime(), **arguments)
+
+
+def dl_spark(**arguments: Any) -> dict:
+    return spark_inventory.read(get_runtime(), **arguments)
+
+
+def dl_data_transfer(**arguments: Any) -> dict:
+    return transfer_inventory.read(get_runtime(), **arguments)
+
+
+def dl_storage(**arguments: Any) -> dict:
+    return storage.read(get_runtime(), **arguments)
+
+
+def dl_storage_preview(**arguments: Any) -> dict:
+    return bucket_transfer.preview(get_runtime(), **arguments)
+
+
+def dl_storage_link(**arguments: Any) -> dict:
+    return bucket_transfer.issue(get_runtime(), **arguments)
+
+
+def dl_storage_transfer(**arguments: Any) -> dict:
+    return bucket_transfer.transfer(get_runtime(), **arguments)
+
+
+def dl_data_transfer_preview(**arguments: Any) -> dict:
+    return data_transfers.preview(get_runtime(), **arguments)
+
+
+def dl_data_transfer_apply(**arguments: Any) -> dict:
+    return data_transfers.apply(get_runtime(), **arguments)
+
+
+def dl_cluster_preview(**arguments: Any) -> dict:
+    return clusters.preview(get_runtime(), **arguments)
+
+
+def dl_cluster_apply(**arguments: Any) -> dict:
+    return clusters.apply(get_runtime(), **arguments)
+
+
+def dl_spark_preview(**arguments: Any) -> dict:
+    return spark.preview(get_runtime(), **arguments)
+
+
+def dl_spark_apply(**arguments: Any) -> dict:
+    return spark.apply(get_runtime(), **arguments)
+
+
+def dl_tenant_details() -> dict:
+    return navigation.tenant_details(get_runtime())
+
+
+def dl_workbook_transfer_preview(**arguments: Any) -> dict:
+    return transfer.preview(get_runtime(), **arguments)
+
+
+def dl_workbook_transfer_status(**arguments: Any) -> dict:
+    return transfer.status(get_runtime(), **arguments)
+
+
+def dl_workbook_export(**arguments: Any) -> dict:
+    return transfer.export_workbook(get_runtime(), **arguments)
+
+
+def dl_workbook_import(**arguments: Any) -> dict:
+    return transfer.import_workbook(get_runtime(), **arguments)
+
+
+def dl_container_preview(**arguments: Any) -> dict:
+    return containers.preview(get_runtime(), **arguments)
+
+
+def dl_container_apply(**arguments: Any) -> dict:
+    return containers.apply(get_runtime(), **arguments)
+
+
+def dl_entry_lock(**arguments: Any) -> dict:
+    return locks.entry_lock(get_runtime(), **arguments)
+
+
+def dl_navigation(**arguments: Any) -> dict:
+    return navigation.navigation(get_runtime(), **arguments)
+
+
+def dl_collections(**arguments: Any) -> dict:
+    return navigation.collections(get_runtime(), **arguments)
+
+
+def dl_workbooks_list(page_size: int = 100, max_pages: int = 100, continuation: str | None = None,
+                      **options) -> dict[str, Any]:
+    return _read_service().workbooks_list(page_size=page_size, max_pages=max_pages, continuation=continuation, **options)
+
+
+def dl_workbook_entries(workbook_id: str, page_size: int = 100, max_pages: int = 100,
+                        continuation: str | None = None, **options) -> dict[str, Any]:
+    return _read_service().workbook_entries(workbook_id, page_size=page_size, max_pages=max_pages,
+                                           continuation=continuation, **options)
 
 
 def dl_object_get(
@@ -145,9 +527,14 @@ def dl_object_get(
 def dl_object_relations(
     object_id: str, page_size: int = 100, max_pages: int = 100, page_token: str | None = None,
     direction: str = "to",
+    publish_targets: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    return _read_service().object_relations(object_id, direction=direction, page_size=page_size,
-                                            max_pages=max_pages, page_token=page_token)
+    reader = _read_service()
+    result = reader.object_relations(object_id, direction=direction, page_size=page_size,
+                                     max_pages=max_pages, page_token=page_token)
+    if publish_targets is not None:
+        result["publication_manifest"] = reader.publication_manifest(result, publish_targets)
+    return result
 
 
 def dl_object_revisions(
@@ -192,13 +579,16 @@ def dl_dataset_validate(
 ) -> dict[str, Any]:
     if provider:
         from datalens_dev_mcp.api.errors import InputContractError
-        from datalens_dev_mcp.dataset.contracts import validate_provider_dataset
+        from datalens_dev_mcp.dataset.contracts import validate_provider_dataset, validation_failure
 
         if not dataset_id or fields is not None:
             raise InputContractError("Provider validation requires dataset_id and reads its current fields")
-        readback = _read_service().object_get("dataset", dataset_id)
-        return validate_provider_dataset(get_runtime().api, readback, refresh_source_ids=refresh_source_ids,
-                                         include_state=include_provider_state)
+        try:
+            readback = _read_service().object_get("dataset", dataset_id)
+            return validate_provider_dataset(get_runtime().api, readback, refresh_source_ids=refresh_source_ids,
+                                             include_state=include_provider_state)
+        except DataLensApiError as exc:
+            return validation_failure(exc)
     if refresh_source_ids is not None or include_provider_state:
         from datalens_dev_mcp.api.errors import InputContractError
 
@@ -225,13 +615,45 @@ def dl_dataset_preview(
     offset: int = 0,
     max_pages: int = 1,
     tie_breaker_guids: list[str] | None = None,
+    branch: str | None = None,
+    revision_id: str | None = None,
+    workbook_id: str | None = None,
 ) -> dict[str, Any]:
     runtime = get_runtime()
-    resolved = _dataset_fields(dataset_id, fields)
-    return DatasetPreviewService(runtime.api, dataset_query=runtime.sdk.get_dataset_data,
-                                 saved_fields=lambda target: resolved if fields is None else _dataset_fields(target, None)).preview(
+    registry = evidence.contracts_for(runtime, "getDatasetData")
+    selection = evidence.revision_fields(registry, "getDatasetData", branch, revision_id, workbook_id)
+    metadata = None
+    if selection or fields is None or any(field.get("formula") or field.get("calc_mode") == "formula"
+                                          for field in fields):
+        current = _read_service().object_get("dataset", dataset_id, branch=branch or ("saved" if revision_id else "published"),
+                                             revision_id=revision_id)
+        metadata = current.get("identity", {}).get("revision_id")
+        if revision_id and metadata != revision_id:
+            raise InputContractError("Metadata does not identify the requested dataset revision")
+        resolved = extract_dataset_fields(current["object"])
+        if workbook_id and any(current["object"].get(key) not in (None, workbook_id)
+                               for key in ("workbook_id", "workbookId")):
+            raise InputContractError("Dataset is outside the requested workbook")
+    else:
+        resolved = fields
+
+    def query(payload: dict) -> dict:
+        if not selection:
+            return runtime.sdk.get_dataset_data(payload)
+        body = {**payload, **selection}
+        registry.validate("getDatasetData", body)
+        return runtime.api.read("getDatasetData", body)
+
+    if resolved is not fields and fields is not None:
+        actual = {field.get("guid") for field in resolved}
+        missing = [i for i, field in enumerate(fields) if field.get("guid") not in actual]
+        if missing:
+            return {"ok": False, "query_calls": 0, "issues": [
+                {"code": "unknown_dataset_guid", "path": f"fields/{i}/guid",
+                 "message": "Field is absent in the selected revision."} for i in missing]}
+    result = DatasetPreviewService(runtime.api, dataset_query=query, saved_fields=lambda _: resolved).preview(
         dataset_id=dataset_id,
-        fields=resolved,
+        fields=fields if fields is not None else resolved,
         columns=columns,
         filters=filters,
         sort=sort,
@@ -241,6 +663,18 @@ def dl_dataset_preview(
         max_pages=max_pages,
         tie_breaker_guids=tie_breaker_guids,
     )
+    direct = branch == "saved" or revision_id is not None
+    result.update(branch=branch, revision_id=revision_id, metadata_revision=metadata,
+                  revision_selection=evidence.revision_selection(branch, revision_id),
+                  source_mode="direct" if direct else "extract_possible", extract_freshness_verified=False)
+    if not direct:
+        result.setdefault("warnings", []).append({"code": "extract_freshness_unverified", "path": "branch",
+            "message": "Схема и данные экстракта могут отставать от опубликованной ревизии."})
+    if result.get("rows") and len(evidence.json_bytes(result["rows"])) > 262144:
+        result.update(artifact=evidence.scoped_result(runtime, result["rows"]), row_count=len(result["rows"]),
+                      rows=result["rows"][:10] if len(evidence.json_bytes(result["rows"][:10])) <= 8192 else [],
+                      truncated=True, complete=False)
+    return result
 
 
 def dl_authoring_defaults(
@@ -260,23 +694,13 @@ def dl_compile_recipe(
     project_root: str | None = None,
     reference: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    generated_dir = default_recipe_artifact_dir(recipe_id) if output_dir is None else None
-    materialize_dir = str(generated_dir) if generated_dir is not None else output_dir
-    try:
-        result = compile_recipe(
-            recipe_id,
-            bindings,
-            presentation,
-            materialize_dir,
-            project_root=project_root,
-            reference=reference,
-        )
-    except Exception:
-        if generated_dir is not None:
-            shutil.rmtree(generated_dir, ignore_errors=True)
-        raise
-    if generated_dir is not None:
-        prune_recipe_artifacts(generated_dir)
+    result = compile_recipe(
+        recipe_id, bindings, presentation,
+        default_recipe_artifact_root() if output_dir is None else output_dir,
+        project_root=project_root, reference=reference,
+    )
+    # Issued drafts are resumable work products. A later compile cannot evict
+    # them; users explicitly remove their own outputs when no longer needed.
     # The local consumer reads the same artifact. Do not make the model
     # receive and echo its renderer/large provider payload to create it.
     summary = result["summary"]
@@ -285,32 +709,51 @@ def dl_compile_recipe(
         "recipe_id": result["recipe_id"],
         "summary": {
             key: summary[key]
-            for key in ("technology", "object_type", "renderer_reused", "source_plan", "network_calls", "datalens_writes")
+            for key in ("technology", "object_type", "template", "renderer_reused", "source_plan", "network_calls", "datalens_writes")
+            if key in summary
         },
+        "warnings": result.get("warnings", []),
         "profile": {key: result["defaults"][key] for key in ("profile_version", "applied_sources", "conflicts")},
         "placement": result["draft"]["placement"],
-        "draft_reference": {"artifact_path": result["files"]["draft.json"]},
+        "draft_reference": artifact_reference(result["files"]["draft.json"]),
     }
 
 
 def dl_editor_validate(
     draft: dict[str, Any] | None = None,
     drafts: list[dict[str, Any]] | None = None,
+    destination: dict[str, Any] | None = None,
+    output_dir: str | None = None,
 ) -> dict[str, Any]:
     if (draft is None) == (drafts is None):
         raise ValueError("provide exactly one of draft or drafts")
     if drafts is not None:
-        config = DataLensConfig.from_env()
-        return validate_drafts(drafts, installation=config.installation, base_url=config.base_url)
-    return validate_editor_draft(resolve_artifact(draft))
+        caps = current_capabilities()
+        config = caps.config
+        if config.openapi_file:
+            caps.refresh()
+        return validate_drafts(drafts, installation=config.installation, base_url=config.base_url,
+                               destination=destination, output_dir=output_dir, registry=caps.registry)
+    if destination is not None or output_dir is not None:
+        raise ValueError("wire preparation requires drafts, destination and output_dir")
+    caps = current_capabilities()
+    if caps.config.openapi_file:
+        caps.refresh()
+    return validate_editor_draft(resolve_artifact(draft), registry=caps.registry)
 
 
 def dl_object_diff(
     object_type: str, object_id: str, patch: dict[str, Any] | None = None, include_proposed: bool = False,
-    dashboard_patch: dict[str, Any] | None = None,
+    restore: dict[str, Any] | None = None,
+    dashboard_patch: dict[str, Any] | None = None, report_patch: dict[str, Any] | None = None,
+    artifact_path: str | None = None, artifact_sha256: str | None = None, expected_revision: str | None = None,
 ) -> dict[str, Any]:
     return default_mutation_service().diff(
-        object_type, object_id, patch, dashboard_patch=dashboard_patch, include_proposed=include_proposed
+        object_type, object_id, patch, dashboard_patch=dashboard_patch, include_proposed=include_proposed,
+        **({"restore": restore} if restore is not None else {}),
+        **({"report_patch": report_patch} if report_patch is not None else {}),
+        **({"artifact_path": artifact_path, "artifact_sha256": artifact_sha256, "expected_revision": expected_revision}
+           if any(value is not None for value in (artifact_path, artifact_sha256, expected_revision)) else {}),
     )
 
 
@@ -339,19 +782,41 @@ def dl_object_publish(targets: list[dict[str, Any]], operation_id: str | None = 
     return compact_operation(default_mutation_service().publish_objects(targets, operation_id=operation_id))
 
 
+def _scope_mismatch(record: dict[str, Any] | None, operation_id: str) -> dict[str, Any] | None:
+    if record and record.get("provider_scope") and record["provider_scope"] != get_runtime().config.scope_id():
+        return {"ok": False, "status": "scope_mismatch", "code": "scope_mismatch", "operation_id": operation_id,
+                "message": "Use the original DataLens installation and account for this operation."}
+    return None
+
+
 def dl_operation_get(operation_id: str, include_detail: bool = False) -> dict[str, Any]:
     record = OperationStore().get(operation_id)
+    if mismatch := _scope_mismatch(record, operation_id):
+        return mismatch
     result = (normalize_operation(record) if record is not None else
               {"ok": False, "status": "not_found", "operation_id": operation_id})
     return result if include_detail else compact_operation(result)
 
 
-def dl_operation_reconcile(operation_id: str) -> dict[str, Any]:
+def dl_operation_reconcile(operation_id: str, investigate_create: bool = False) -> dict[str, Any]:
     record = OperationStore().get(operation_id)
+    if mismatch := _scope_mismatch(record, operation_id):
+        return mismatch
+    if record is not None and record.get("semantic_contract") == "domain_v1":
+        if record.get("effect") == "state_create":
+            return evidence.reconcile_state(get_runtime(), operation_id)
+        if record.get("effect") in platform_operations.EFFECTS and record.get("progress", {}).get("lakehouse_operation_id"):
+            return platform_operations.status(get_runtime(), operation_id=operation_id)
+        if (record.get("effect") in {"sql_run","sql_cancel"} and
+                record.get("progress",{}).get("mode")=="async" and record["progress"].get("executed_query_id")):
+            return sql_execution.reconcile(get_runtime(),record)
+        return OperationStore.domain_result(record, reused=True)
     if record is not None and record.get("effect") == "cleanup":
         with operation_budget():
             return compact_operation(_cleanup_service().reconcile(operation_id))
-    return compact_operation(default_mutation_service().reconcile(operation_id))
+    service = default_mutation_service()
+    return compact_operation(service.reconcile(operation_id, investigate_create=True) if investigate_create
+                             else service.reconcile(operation_id))
 
 
 def dl_backup_export(targets: list[dict[str, Any]], output_dir: str) -> dict[str, Any]:
@@ -360,8 +825,8 @@ def dl_backup_export(targets: list[dict[str, Any]], output_dir: str) -> dict[str
 
 def _cleanup_service() -> CleanupService:
     runtime = get_runtime()
-    scope = hashlib.sha256(json.dumps(runtime.config.runtime_identity()[:4]).encode()).hexdigest()
-    provider_scope = hashlib.sha256(json.dumps(runtime.config.runtime_identity()[:3]).encode()).hexdigest()
+    scope = hashlib.sha256(json.dumps(runtime.config.runtime_identity()).encode()).hexdigest()
+    provider_scope = runtime.config.scope_id()
     return CleanupService(reader=_read_service(), deleter=runtime.sdk, scope=scope, provider_scope=provider_scope,
                           runtime=runtime_identity()["runtime"])
 
@@ -380,25 +845,73 @@ def dl_cleanup_apply(preview: dict[str, Any], confirmed_delete: list[dict[str, A
                                         repeat_of=repeat_of)
 
 
-def dl_admin_inventory() -> dict[str, Any]:
-    api = get_runtime().api
-    return {
-        **admin_capabilities(),
-        "licenses": api.read("getLicenses", {}),
-        "limits": api.read("getLicensesLimit", {}),
-    }
-
-
-def dl_admin_assign_licenses(assignments: list[dict[str, Any]]) -> dict[str, Any]:
-    result = get_runtime().api.write("assignLicenses", {"assignments": assignments})
-    return {"ok": True, "operation": "assign", "revoke_supported": False, "result": result}
-
-
 TOOLS: dict[str, ToolHandler] = {
+    "dl_capabilities": dl_capabilities,
+    "dl_chart_data": dl_chart_data,
+    "dl_screenshot": dl_screenshot,
+    "dl_html_page_preview": dl_html_page_preview,
+    "dl_entry_state_get": dl_entry_state_get,
+    "dl_entry_state_create": dl_entry_state_create,
     "dl_server_info": dl_server_info,
     "dl_auth_check": dl_auth_check,
     "dl_auth_refresh": dl_auth_refresh,
     "dl_method_schema": dl_method_schema,
+    "dl_access": dl_access,
+    "dl_access_preview": dl_access_preview,
+    "dl_access_apply": dl_access_apply,
+    "dl_shared": dl_shared,
+    "dl_shared_preview": dl_shared_preview,
+    "dl_shared_apply": dl_shared_apply,
+    "dl_audit": dl_audit,
+    "dl_admin_inventory": dl_admin_inventory,
+    "dl_admin_assign_licenses": dl_admin_assign_licenses,
+    "dl_admin_license_preview": dl_admin_license_preview,
+    "dl_admin_set_license_limit": dl_admin_set_license_limit,
+    "dl_embed": dl_embed,
+    "dl_embed_preview": dl_embed_preview,
+    "dl_embed_apply": dl_embed_apply,
+    "dl_embed_url": dl_embed_url,
+    "dl_subscription": dl_subscription,
+    "dl_subscription_preview": dl_subscription_preview,
+    "dl_subscription_apply": dl_subscription_apply,
+    "dl_sql_query": dl_sql_query,
+    "dl_sql_query_preview": dl_sql_query_preview,
+    "dl_sql_query_apply": dl_sql_query_apply,
+    "dl_sql_preview": dl_sql_preview,
+    "dl_sql_run": dl_sql_run,
+    "dl_sql_status": dl_sql_status,
+    "dl_sql_result": dl_sql_result,
+    "dl_sql_cancel": dl_sql_cancel,
+    "dl_environment": dl_environment,
+    "dl_environment_preview": dl_environment_preview,
+    "dl_environment_apply": dl_environment_apply,
+    "dl_platform_operation": dl_platform_operation,
+    "dl_catalog": dl_catalog,
+    "dl_catalog_preview": dl_catalog_preview,
+    "dl_catalog_apply": dl_catalog_apply,
+    "dl_cluster": dl_cluster,
+    "dl_spark": dl_spark,
+    "dl_data_transfer": dl_data_transfer,
+    "dl_storage": dl_storage,
+    "dl_storage_preview": dl_storage_preview,
+    "dl_storage_link": dl_storage_link,
+    "dl_storage_transfer": dl_storage_transfer,
+    "dl_data_transfer_preview": dl_data_transfer_preview,
+    "dl_data_transfer_apply": dl_data_transfer_apply,
+    "dl_cluster_preview": dl_cluster_preview,
+    "dl_cluster_apply": dl_cluster_apply,
+    "dl_spark_preview": dl_spark_preview,
+    "dl_spark_apply": dl_spark_apply,
+    "dl_tenant_details": dl_tenant_details,
+    "dl_workbook_transfer_status": dl_workbook_transfer_status,
+    "dl_workbook_transfer_preview": dl_workbook_transfer_preview,
+    "dl_workbook_export": dl_workbook_export,
+    "dl_workbook_import": dl_workbook_import,
+    "dl_container_preview": dl_container_preview,
+    "dl_container_apply": dl_container_apply,
+    "dl_entry_lock": dl_entry_lock,
+    "dl_navigation": dl_navigation,
+    "dl_collections": dl_collections,
     "dl_workbooks_list": dl_workbooks_list,
     "dl_workbook_entries": dl_workbook_entries,
     "dl_object_get": dl_object_get,
@@ -419,11 +932,24 @@ TOOLS: dict[str, ToolHandler] = {
     "dl_backup_export": dl_backup_export,
     "dl_cleanup_preview": dl_cleanup_preview,
     "dl_cleanup_apply": dl_cleanup_apply,
-    "dl_admin_inventory": dl_admin_inventory,
-    "dl_admin_assign_licenses": dl_admin_assign_licenses,
 }
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
+    *EVIDENCE_TOOLS,
+    *ACCESS_TOOLS,
+    *AUDIT_TOOLS,
+    *LICENSING_TOOLS,
+    *EMBEDDING_TOOLS,
+    *SUBSCRIPTIONS_TOOLS,
+    *SQL_TOOLS,
+    *PLATFORM_TOOLS,
+    *CATALOG_TOOLS,
+    *PLATFORM_READ_TOOLS,
+    *STORAGE_TOOLS,
+    *DATA_TRANSFERS_TOOLS,
+    *CLUSTERS_TOOLS,
+    *SPARK_TOOLS,
+    *NAVIGATION_TOOLS,
     {
         "name": "dl_server_info",
         "description": "Return active process/package identity, capability revision and installed version comparison without accessing DataLens or the project.",
@@ -443,7 +969,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_auth_refresh",
-        "description": "Refresh IAM once using the existing yc account/profile. By default yc may open the system external browser for its configured SSO sign-in (up to 120 seconds); cached sign-in can finish automatically. Update API/SDK credentials and verify API access without returning tokens or login URLs. Set allow_browser=false only when browser sign-in is disallowed (15-second noninteractive attempt).",
+        "description": "Renew the configured Enterprise service account or Cloud IAM credentials and verify API access without returning tokens or login URLs. Enterprise static tokens need manual replacement. Only Cloud uses yc. It may open the system browser for SSO (up to 120 seconds). Set allow_browser=false for a 15-second noninteractive attempt.",
         "inputSchema": {
             "type": "object",
             "properties": {"allow_browser": {"type": "boolean", "default": True}},
@@ -458,10 +984,11 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_method_schema",
-        "description": "Return the versioned backend and effect contract for one supported DataLens operation.",
+        "description": "Inspect a provider method and method_check. Use tools/list for MCP arguments. An inactive catalog or a blocked method cannot establish a usable route or grant access.",
         "inputSchema": {
             "type": "object",
-            "properties": {"method": {"type": "string", "minLength": 1}},
+            "properties": {"method": STR, "detail": BOOL, "installation": EDITION, "api_version": VERSION,
+                           "section": {"enum": ["request", "response", "both"]}},
             "required": ["method"],
             "additionalProperties": False,
         },
@@ -473,8 +1000,10 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
+                **BOOK_FILTERS,
                 "page_size": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100},
                 "max_pages": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100},
+                "continuation": {"type": ["string", "null"], "description": "Resume the returned scope-bound inventory cursor."},
             },
             "additionalProperties": False,
         },
@@ -486,9 +1015,11 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
+                **ENTRY_FILTERS,
                 "workbook_id": {"type": "string", "minLength": 1},
                 "page_size": {"type": "integer", "minimum": 1, "maximum": 200, "default": 100},
                 "max_pages": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100},
+                "continuation": {"type": ["string", "null"], "description": "Resume the returned scope-bound inventory cursor."},
             },
             "required": ["workbook_id"],
             "additionalProperties": False,
@@ -501,7 +1032,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "object_type": {"type": "string", "enum": ["chart", "widget", "editor_chart", "wizard_chart", "ql_chart", "dashboard", "dash", "dataset", "connection", "workbook", "html_page", "advanced_chart", "advanced-chart_node", "table_node", "d3_node", "markdown_node", "control_node"]},
+                "object_type": {"type": "string", "enum": ["chart", "widget", "editor_chart", "wizard_chart", "ql_chart", "dashboard", "dash", "dataset", "connection", "workbook", "html_page", "report", "datalens_skill", "advanced_chart", "advanced-chart_node", "table_node", "d3_node", "markdown_node", "control_node"]},
                 "object_id": {"type": "string", "minLength": 1},
                 "branch": {"type": "string", "enum": ["saved", "published"], "default": "saved"},
                 "revision_id": {"type": ["string", "null"]},
@@ -532,11 +1063,16 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_object_relations",
-        "description": "Read direct API-visible relations: direction=from for dependencies, to (legacy default) for consumers. Completeness covers the selected pagination, not a transitive or revision-bound graph.",
+        "description": "Read direct API-visible relations: direction=from for dependencies, to (legacy default) for consumers. Completeness covers the selected pagination, not a transitive or revision-bound graph. Optional publish_targets with intended saved revisions produces a read-only selected-dependency manifest; no automatic publication.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "object_id": {"type": "string", "minLength": 1},
+                "publish_targets": {"type": "array", "minItems": 1, "maxItems": 50, "items": {
+                    "type": "object", "properties": {"object_id": {"type": "string", "minLength": 1},
+                    "object_type": {"type": "string", "enum": ["dashboard", "editor_chart", "wizard_chart", "ql_chart"]},
+                    "expected_saved_revision": {"type": "string", "minLength": 1}},
+                    "required": ["object_id", "object_type", "expected_saved_revision"], "additionalProperties": False}},
                 "direction": {"type": "string", "enum": ["from", "to"], "default": "to"},
                 "page_token": {"type": ["string", "null"]},
                 "page_size": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100},
@@ -570,7 +1106,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_dataset_validate",
-        "description": "Validate Dataset fields locally, or set provider=true to validate a saved Dataset through the provider without saving. Optional exact refresh_source_ids refresh source schemas without forcing field replacement. include_provider_state returns the full validation candidate for an explicit revision-guarded save; this is not a saved result or chart execution.",
+        "description": "Check fields locally or set provider=true to validate the saved Dataset without saving. Read validation.status, counts and recognized codes. Review SQL warnings separately from execution. A rejection leaves validation unverified. Optional refresh_source_ids refresh exact sources without forcing field replacement. Use include_provider_state=true only for a full candidate before a separate revision-guarded save.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -588,12 +1124,13 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_dataset_preview",
-        "description": "Run a bounded Dataset query by exact field GUIDs; this is data evidence, not chart branch proof.",
+        "description": "Run a bounded Dataset query by exact field GUIDs. Check dl_capabilities(method='getDatasetData') for revision_selectors. Without one the provider selects the revision. metadata_revision identifies the field schema only. Check chart revisions separately.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "dataset_id": {"type": "string", "minLength": 1},
                 "columns": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+                **REVISION, "workbook_id": STR,
                 "fields": {"type": ["array", "null"], "minItems": 1, "items": FIELD},
                 "filters": {"type": ["array", "null"], "items": FILTER},
                 "sort": {"type": ["array", "null"], "items": SORT},
@@ -604,13 +1141,14 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "tie_breaker_guids": {"type": ["array", "null"], "items": {"type": "string"}},
             },
             "required": ["dataset_id", "columns"],
+            "not": {"required": ["branch", "revision_id"]},
             "additionalProperties": False,
         },
         "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True},
     },
     {
         "name": "dl_authoring_defaults",
-        "description": "Resolve effective presentation for one family. For a registered recipe, recipe_contract exposes the compiler's bindings_schema, supported source routes, technology and distinct create/static/compiled-update inputs.",
+        "description": "Omit family for editor_templates. For an Editor family read structuredContent.recipe_contract.templates for bindings.template and data roles. The text lists names only. Use explicit.color_plan for a shared brand, style, measures, dimensions and signals. Pin values.color_plan across related charts. For a registered recipe, recipe_contract exposes the compiler's bindings_schema, supported source routes, technology and distinct create/static/compiled-update inputs.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -625,14 +1163,15 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_compile_recipe",
-        "description": "Compile a typed recipe to a compact local artifact reference; never access or write DataLens. First read dl_authoring_defaults(family=recipe_id).recipe_contract for bindings_schema, source routes and distinct create/static/compiled-update inputs.",
+        "description": "For new Editor charts use the packaged template and change data bindings only, unless the user requests a visual change. Compile to a compact local artifact reference; never access or write DataLens. First read dl_authoring_defaults(family=recipe_id).recipe_contract for bindings_schema, source routes and distinct create/static/compiled-update inputs.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "recipe_id": {"type": "string", "minLength": 1},
-                "bindings": {"type": "object", "description": "Selected recipe_contract.bindings_schema from dl_authoring_defaults(family=recipe_id); source uses meta, sources_js, prepare_js and optional params."},
+                "bindings": {"type": "object", "description": "Set template from recipe_contract.templates. Supply saved Dataset fields with role mappings in row_fields or one explicit data route. source uses meta, sources_js, optional params and data-only prepare_js."},
                 "presentation": {"type": ["object", "null"]},
-                "output_dir": {"type": ["string", "null"]},
+                "output_dir": {"type": ["string", "null"],
+                               "description": "Parent for private per-call folders. Reuse the entire draft_reference including artifact_sha256."},
                 "project_root": {"type": ["string", "null"]},
                 "reference": {"type": ["object", "null"]},
             },
@@ -648,12 +1187,15 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_editor_validate",
-        "description": "Validate one Editor draft or a mixed typed draft batch, including artifact references, without execution. An Editor draft uses the observed variant and filename-keyed tabs (meta.json, params.js, etc.), not raw provider data keys. Required tabs depend on subtype; a static draft does not replace the full saved snapshot.",
+        "description": "Validate one Editor draft or a mixed typed draft batch, including artifact references, without execution. With destination and output_dir, prepare a typed Dashboard or v3 Wizard request in a private local artifact. Provide top-level dataset_fields for Wizard previews (static_validity_only, zero provider calls). An Editor draft uses the observed variant and filename-keyed tabs (meta.json, params.js, etc.), not raw provider data keys. Required tabs depend on subtype. Check warnings for query compatibility and row limits. Keep the full saved snapshot for edits.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "draft": {"type": ["object", "null"]},
                 "drafts": {"type": ["array", "null"], "items": {"type": "object"}},
+                "destination": {"type": "object", "properties": {"workbook_id": {"type": "string", "minLength": 1}},
+                                "required": ["workbook_id"], "additionalProperties": False},
+                "output_dir": {"type": "string", "minLength": 1},
             },
             "oneOf": [{"required": ["draft"]}, {"required": ["drafts"]}],
             "additionalProperties": False,
@@ -662,18 +1204,26 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_object_diff",
-        "description": "Read one saved object and return a compact diff without mutation. Supply patch or, for native dashboard tabs, dashboard_patch with addressed items/layout/connections. Set include_proposed=true only when the full merged snapshot is needed.",
+        "description": "Preview one saved object by object_type and object_id. For inline patch or dashboard_patch omit expected_revision. For a custom Editor artifact supply artifact_path, artifact_sha256 and expected_revision. Set include_proposed=true for the full snapshot and precise paths within stable dashboard views.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "object_type": {"type": "string", "minLength": 1},
                 "object_id": {"type": "string", "minLength": 1},
                 "patch": {"type": "object"},
-                "dashboard_patch": DASHBOARD_PATCH,
+                "dashboard_patch": DASHBOARD_PATCH, "report_patch": REPORT_PATCH,
+                "restore": CHANGE["properties"]["restore"],
                 "include_proposed": {"type": "boolean", "default": False},
+                "artifact_path": STRING,
+                "artifact_sha256": CHANGE["properties"]["artifact_sha256"],
+                "expected_revision": STRING,
             },
             "required": ["object_type", "object_id"],
-            "oneOf": [{"required": ["patch"]}, {"required": ["dashboard_patch"],
+            "dependentRequired": {"expected_revision": ["artifact_path"], "artifact_sha256": ["artifact_path"]},
+            "oneOf": [{"required": ["patch"]}, {"required": ["artifact_path"]},
+                      {"required": ["restore"]},
+                      {"required": ["report_patch"], "properties": {"object_type": {"const": "report"}}},
+                      {"required": ["dashboard_patch"],
                        "properties": {"object_type": {"const": "dashboard"}}}],
             "additionalProperties": False,
         },
@@ -681,7 +1231,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_object_create",
-        "description": "Create typed DataLens drafts or local JSON artifact references ({artifact_path: absolute path}) in dependency order, save, and read back. A typed Dataset uses top-level object_type/name/client_ref and nested dataset.connection_id/source/fields. References may override client_ref/depends_on only.",
+        "description": "Create typed DataLens drafts or local JSON artifact references ({artifact_path: absolute path}) in dependency order, save, and read back. A typed Dataset uses top-level object_type/name/client_ref and nested dataset.connection_id/source/fields. For source parameters enable template_enabled on dataset and each opted-in dataset.parameters entry. Use a native date with a YYYY-MM-DD default and no constraint, or a string with an anchored ASCII code list in value_constraint and a listed default. Preserve native snapshots for existing localized lists. References may override client_ref/depends_on only.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -707,7 +1257,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "changes": {"type": "array", "minItems": 1, "items": CHANGE},
-                "delivery_mode": {"type": "string", "enum": ["save"], "default": "save"},
+                "delivery_mode": {"type": "string", "enum": ["save", "publish"], "default": "save", "description": "publish is Dataset-only content publication and creates a new revision."},
                 "operation_id": {"type": ["string", "null"]},
             },
             "required": ["changes"],
@@ -722,11 +1272,11 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_object_publish",
-        "description": "Publish chart or dashboard objects only from a fresh verified saved revision, then read the published branch.",
+        "description": "Publish a chart or dashboard from a fresh verified saved revision. Use targets[].expected_saved_revision. Read the published branch afterward.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "targets": {"type": "array", "minItems": 1, "items": TARGET},
+                "targets": {"type": "array", "minItems": 1, "items": PUBLISH_TARGET},
                 "operation_id": {"type": ["string", "null"]},
             },
             "required": ["targets"],
@@ -755,10 +1305,11 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_operation_reconcile",
-        "description": "Reconcile an uncertain modifying result by exact target readback without replaying the write.",
+        "description": "Reconcile by exact target readback without replay. Check top-level status=completed separately from results[i].code=reconciled_applied and write_verified=true on the rechecked item. Acknowledged writes with unverified content require fresh CAS for new changes. An Enterprise Dataset create with a retained source access denial can be rechecked against its original result revision. Unknown effects and connection provisioning remain held. New workbook dashboard creates recover by a persisted metadata marker and full readback, without replay. investigate_create=true also checks legacy unmarked creates by name. A name or absence cannot establish effect.",
         "inputSchema": {
             "type": "object",
-            "properties": {"operation_id": {"type": "string", "minLength": 1}},
+            "properties": {"operation_id": {"type": "string", "minLength": 1},
+                           "investigate_create": {"type": "boolean", "default": False}},
             "required": ["operation_id"],
             "additionalProperties": False,
         },
@@ -766,7 +1317,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_backup_export",
-        "description": "Export exact object snapshots and a completeness manifest to local files; this is not a full-restore claim.",
+        "description": "Export scoped local snapshots. Use verified SHA-256 and selected scalar paths in dl_object_diff restore, then dl_object_update with expected_revision.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -822,28 +1373,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         },
         "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": True},
     },
-    {
-        "name": "dl_admin_inventory",
-        "description": "Read documented license inventory and limits; report that license revoke is unsupported.",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True},
-    },
-    {
-        "name": "dl_admin_assign_licenses",
-        "description": "Apply explicit documented license assignments; this operation does not support revoke.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {"assignments": {"type": "array", "minItems": 1, "items": {"type": "object"}}},
-            "required": ["assignments"],
-            "additionalProperties": False,
-        },
-        "annotations": {
-            "readOnlyHint": False,
-            "destructiveHint": False,
-            "idempotentHint": False,
-            "openWorldHint": True,
-        },
-    },
+
 ]
 
 
@@ -872,10 +1402,30 @@ def _argument_error(invalid: Any) -> dict[str, Any]:
 
 def _text_result(name: str, result: dict[str, Any]) -> dict[str, Any]:
     """Keep structured data intact; do not echo full snapshots in the text channel."""
+    if name in {"dl_entry_state_create", "dl_entry_state_get", "dl_html_page_preview"} and (
+        "data" in result or "url" in result
+    ):
+        return {k: v for k, v in result.items() if k not in {"data", "url"}} | {"payload_location": "structuredContent"}
+    if name == "dl_authoring_defaults" and result.get("ok") and result.get("recipe_contract", {}).get("templates"):
+        # Clients receive the full JSON schema and examples through structuredContent.
+        family = result["family"]
+        contract = result["recipe_contract"]
+        return {
+            "ok": True, "family": family, "profile_version": result["profile_version"],
+            "applied_sources": result["applied_sources"], "conflicts": result["conflicts"],
+            "warnings": result.get("warnings", []),
+            "editor_templates": {family: list(contract["templates"])},
+            "payload_location": "structuredContent",
+        }
     if name == "dl_operation_get" and "results" in result:
         return compact_operation(result)
     if not result.get("ok", True):
         return result
+    if name in {"dl_screenshot", "dl_chart_data"} or (
+        name in {"dl_dataset_preview", "dl_method_schema"} and len(evidence.json_bytes(result)) > 8192
+    ):
+        return {key: value for key, value in result.items()
+                if key not in {"base64", "temporary_url", "results", "rows", "operation"}} | {"payload_location": "structuredContent"}
     if name not in {"dl_object_get", "dl_dashboard_snapshot", "dl_object_diff"}:
         return result
     summary = {key: result[key] for key in (
@@ -900,21 +1450,34 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
     if invalid is not None:
         # Do not echo the offending payload: it may contain source or credentials.
         result = _argument_error(invalid)
-        if name == "dl_object_diff" and "expected_revision" in supplied:
+        if name == "dl_object_diff" and "artifact_path" not in supplied and (
+                "expected_revision" in supplied or "artifact_sha256" in supplied):
             result["message"] = (
-                "dl_object_diff is a read-only preview and does not accept expected_revision. "
-                "Remove it for preview; dl_object_update takes changes[].expected_revision for a saved write. "
-                "Use the respective MCP tools/list inputSchema; no mutation was dispatched.")
+                "In dl_object_diff, expected_revision and artifact_sha256 require artifact_path. "
+                "Omit both for inline previews. Use changes[].expected_revision in dl_object_update.")
+        if name == "dl_object_publish" and isinstance(supplied.get("targets"), list) and any(
+                isinstance(t, dict) and ("revision_id" in t or t.get("branch", "saved") != "saved")
+                for t in supplied["targets"]):
+            result["message"] = ("Use targets[].expected_saved_revision from the verified saved read. "
+                                 "Omit revision_id and the published branch. No write was sent.")
     else:
         try:
-            if name in BOUNDED_READ_TOOLS:
+            ordinary_read, mutation = _delivery_budget(name, supplied)
+            if ordinary_read:
                 with read_budget(DataLensConfig.from_env().read_budget_sec):
+                    result = handler(**supplied)
+            elif mutation:
+                config = DataLensConfig.from_env()
+                synchronous_sql = name == "dl_sql_run" and supplied["change"]["mode"] == "sync"
+                seconds = config.sql_timeout_sec if synchronous_sql else config.operation_budget_sec
+                with operation_budget(seconds, synchronous_sql=synchronous_sql):
                     result = handler(**supplied)
             else:
                 result = handler(**supplied)
         except Exception as exc:  # noqa: BLE001 - failures belong to CallToolResult, not JSON-RPC parsing.
             effect_possible = name in {"dl_object_create", "dl_object_update", "dl_object_publish",
-                                       "dl_cleanup_apply", "dl_admin_assign_licenses"}
+                                       "dl_cleanup_apply", "dl_entry_state_create"} or (
+                                           name == "dl_screenshot" and supplied.get("s3") is True)
             result = error_response(exc, effect_possible=effect_possible)
         if not result.get("ok", True) and "issues" in result and "status" not in result:
             if name == "dl_cleanup_preview":
@@ -978,28 +1541,40 @@ def handle_request(request: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _run_domain_request(request: dict[str, Any], cancellation: Event,
-                        emit: Callable[[dict[str, Any] | None], None]) -> None:
-    """Bound read/cleanup responses while the single SDK worker unwinds in place."""
+                        emit: Callable[[dict[str, Any] | None], None],
+                        availability: dict[str, Any] | None = None) -> None:
+    """Bound responses while the single SDK worker retains ownership until unwind."""
     token = request_cancellation.set(cancellation)
+    responded = False
     try:
         params = request.get("params") or {}
         name = params.get("name") if isinstance(params, dict) else None
         args = params.get("arguments", {}) if isinstance(params, dict) else {}
         schema = next((item["inputSchema"] for item in TOOL_SCHEMAS if item["name"] == name), None)
-        ordinary_read = name in BOUNDED_READ_TOOLS
-        if (name not in {"dl_cleanup_preview", "dl_cleanup_apply"} | BOUNDED_READ_TOOLS or schema is None
+        ordinary_read, mutation = _delivery_budget(name, args)
+        if (not mutation and name not in {"dl_cleanup_preview", "dl_cleanup_apply"} | BOUNDED_READ_TOOLS or schema is None
                 or not Draft202012Validator(schema).is_valid(args)):
             emit(handle_request(request))
             return
-        seconds = DataLensConfig.from_env().read_budget_sec if ordinary_read else args.get("budget_sec", 120)
+        fresh_operation_id = mutation and not args.get("operation_id")
+        if fresh_operation_id:
+            args = {**args, "operation_id": str(uuid4())}
+            request = {**request, "params": {**params, "arguments": args}}
+        config = DataLensConfig.from_env()
+        synchronous_sql = name == "dl_sql_run" and args["change"]["mode"] == "sync"
+        seconds = (config.sql_timeout_sec if synchronous_sql else
+                   config.read_budget_sec if ordinary_read else config.operation_budget_sec if mutation
+                   else args.get("budget_sec", 120))
         # Leave time to encode/flush the response. This is within, not added to,
         # the caller's budget; OS scheduling/host delivery cannot be guaranteed.
         reserve = min(0.25, seconds * 0.1)
         context = (read_budget(seconds, response_reserve_sec=reserve) if ordinary_read else
-                   operation_budget(seconds, args.get("max_provider_calls", 200), response_reserve_sec=reserve))
+                   operation_budget(seconds, args.get("max_provider_calls", 200), response_reserve_sec=reserve,
+                                    synchronous_sql=synchronous_sql))
         with context as budget:
+            if availability is not None:
+                availability["budget"] = budget
             response_lock = Lock()
-            responded = False
 
             def respond(response: dict[str, Any] | None) -> None:
                 nonlocal responded
@@ -1024,6 +1599,26 @@ def _run_domain_request(request: dict[str, Any], cancellation: Event,
                     if ordinary_read:
                         result["next_action"] = ("No further provider dispatch is admitted. The single domain worker "
                                                  "remains occupied until the read unwinds; retry only when available.")
+                    if name == "dl_chart_data" and code == "read_budget_exhausted":
+                        result.update(method="getChartData", next_action=CHART_READ_DEADLINE)
+                    if mutation:
+                        result["operation_id"] = args["operation_id"]
+                        result["effect_outcome"] = ("not_applied" if fresh_operation_id and not progress["provider_effects"]
+                                                    else "unknown")
+                        try:
+                            receipt = dl_operation_get(args["operation_id"])
+                            if receipt.get("status") != "not_found":
+                                result["receipt"] = receipt
+                                items = receipt.get("results", [])
+                                if receipt.get("effect_outcome") == "applied" or (
+                                    items and all(item.get("effect_outcome") == "applied" for item in items)
+                                ):
+                                    result["effect_outcome"] = "applied"
+                        except (OSError, ValueError, TypeError):
+                            result["receipt_unavailable"] = True
+                        result["new_provider_effects_admitted"] = bool(progress["provider_effects"])
+                        result["next_action"] = ("Read this operation receipt with dl_operation_get. Wait for the worker "
+                                                 "to unwind, then reconcile read-only; never replay completed or unknown items.")
                     if name == "dl_cleanup_apply":
                         operation_id = args.get("operation_id") or args["preview"].get("operation_id")
                         if isinstance(operation_id, str) and operation_id:
@@ -1045,9 +1640,18 @@ def _run_domain_request(request: dict[str, Any], cancellation: Event,
             timer.daemon = True
             timer.start()
             try:
-                respond(handle_request(request))
+                response = handle_request(request)
+                if ordinary_read and time.monotonic() >= budget.deadline:
+                    expire()
+                else:
+                    respond(response)
             finally:
                 timer.cancel()
+    except DataLensApiError as exc:
+        # read_budget checks the deadline again when its context exits. A late
+        # return must release the worker without a second reply or traceback.
+        if not responded or exc.remote_code not in {"read_budget_exhausted", "operation_cancelled"}:
+            raise
     finally:
         request_cancellation.reset(token)
 
@@ -1057,6 +1661,17 @@ def serve_stdio() -> None:
     # No domain queue: a slow provider cannot consume unbounded pending work.
     output_lock, active_lock = Lock(), Lock()
     active: dict[Any, Event] = {}
+    availability: dict[str, Any] = {}
+
+    def worker_status() -> dict[str, Any]:
+        with active_lock:
+            if not active:
+                return {"worker_active": False, "available": True}
+            budget = availability.get("budget")
+            progress = budget.progress() if budget else {"phase": "admission",
+                "elapsed_sec": round(time.monotonic() - availability["started"], 3)}
+            return {"worker_active": True, "available": False, "active_request_id": next(iter(active)),
+                    **progress, "deadline_remaining_sec": max(0, budget.deadline - time.monotonic()) if budget else None}
 
     def emit(response: dict[str, Any] | None) -> None:
         if response is not None:
@@ -1066,7 +1681,7 @@ def serve_stdio() -> None:
 
     def run(request: dict[str, Any], cancellation: Event) -> None:
         try:
-            _run_domain_request(request, cancellation, emit)
+            _run_domain_request(request, cancellation, emit, availability)
         finally:
             with active_lock:
                 active.pop(request.get("id"), None)
@@ -1100,16 +1715,29 @@ def serve_stdio() -> None:
                     isinstance(params, dict) and params.get("name") in {"dl_server_info", "dl_operation_get"}
                 )
                 if control:
-                    emit(handle_request(request))
+                    response = handle_request(request)
+                    if (isinstance(params, dict) and params.get("name") == "dl_server_info"
+                            and response and "result" in response):
+                        payload = response["result"]["structuredContent"]
+                        payload["domain"] = worker_status()
+                        response["result"]["content"] = [{"type": "text", "text": json.dumps(
+                            _text_result("dl_server_info", payload), ensure_ascii=False)}]
+                    emit(response)
                     continue
                 with active_lock:
                     busy = bool(active)
                     if not busy:
                         cancellation = Event()
                         active[message_id] = cancellation
+                        availability.clear()
+                        availability["started"] = time.monotonic()
                 if busy:
-                    emit(_error(message_id, -32000, "Domain operation active; control-plane calls remain available. "
-                                "No provider dispatch was made for this request."))
+                    response = _error(message_id, -32000, "Domain operation active; control-plane calls remain available. "
+                                      "No provider dispatch was made for this request.")
+                    response["error"]["data"] = {"code": "domain_busy", "request_sent": False,
+                                                  "next_action": "Wait for availability; do not repeat reads while busy.",
+                                                  **worker_status()}
+                    emit(response)
                 else:
                     worker.submit(copy_context().run, run, request, cancellation)
             except (TypeError, ValueError, json.JSONDecodeError) as exc:

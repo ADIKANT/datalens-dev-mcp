@@ -1,5 +1,7 @@
 # Stable releases
 
+Follow the [behavior checks](behavior-checks.md) for focused, affected and offline acceptance. Document the evidence and any remaining gaps before a release.
+
 `pyproject.toml` owns the package version. Choose a free `MAJOR.MINOR.PATCH`
 above all prior releases (including local versions under Python version ordering).
 A release preparation command copies that version to the static runtime and plugin
@@ -43,3 +45,35 @@ Complete feature-branch commit/push, PR checks and required review before mergin
 Refresh the selected existing runtime and plugin from that source; do not add a second MCP registration. Verify site-packages import outside the checkout with no `PYTHONPATH=src`, installed stdio/closed schemas and authorized read probes. After completing all local setup, request one full host restart if required, retain a private RESUME and wait for the user's return before native acceptance.
 
 Use the [R1–R3 acceptance card](live_test_plan.md) for relevant release changes. Existing CI/offline checks remain required; neither their pass counts nor installed smoke substitute for native/provider/rendered evidence.
+
+
+## Historical SDK qualification for 1.2.30
+
+Release 1.2.30 used `datalens-sdk==3.2.0`, the latest non-prerelease official release checked on
+2026-10-08. GitHub and PyPI wheel/sdist SHA256 match. This supersedes the 1.2.29
+pin decision; that release's diagnostics and historical receipts remain valid.
+See [the contract matrix](sdk-v3-compatibility.md) for exact migration boundaries.
+
+The historical dashboard payload is retained with its original SDK version and
+hash. Prepare an equivalent payload on the new SDK without dispatch and report
+its own version/hash. Neither compatibility nor a dependency upgrade establishes
+the cause or outcome of an earlier unknown provider response. Do not replay it.
+
+Static, fixture, installed-stdio and native/live/UI evidence remain separate.
+
+## Contract acceptance from SDK 3.3.1
+
+For each release follow the [offline comparison and qualification instructions](../contract-updates.md) before freezing. Check both current specifications, active optional legacy inputs, documentation inventories, API histories and the published SDK. Record normalized diffs, rights and side effects. Update domain adapters, models, generators, validators, skills and regressions. Track installation-dependent candidates separately. An unhandled difference or stale evidence for a changed route needs review before publication.
+
+After targeted checks run the full suite and archive gates once on the frozen source.
+
+```bash
+python -m pytest tests/replacement -q --verify-domain-coverage
+python -m ruff check src/datalens_dev_mcp tests/replacement
+python -m build
+python -m twine check dist/*
+python scripts/check_public_release.py dist/*.whl dist/*.tar.gz
+git diff --check
+```
+
+Use an isolated wheel environment and `scripts/installed_smoke.py` outside the source import path. Compare the plugin stamp and actual selected skill files. Do not infer deployment rights from a public schema, synthetic provider checks or a read-only Cloud probe. Qualify Enterprise with documented and synthetic contracts when a target installation is unavailable. Always mark missing native or live evidence.

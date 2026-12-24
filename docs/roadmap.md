@@ -1,13 +1,7 @@
-# Roadmap
+# Maintaining compatibility
 
-The current release already includes guarded object workflows, saved/published
-readback, role-based title and hint validation, responsive Editor contracts, and
-artifact-bound browser evidence. Remaining roadmap items are deliberately
-optional extensions rather than missing safety gates:
+Check upstream changes before each release. Use [contract comparison](contract-updates.md), update the affected domain owners and rerun [offline acceptance](testing.md). Keep a newly detected route unavailable for execution until the request, response, permissions, effects, completion rules and domain tests are reviewed.
 
-- Broader disposable-workbook browser coverage for every supported renderer
-  family and viewport probe.
-- Dataset profiling, field cataloging, and metadata enrichment.
-- MCP Apps/UI for reviewing guarded plans and their artifact evidence.
-- Additional source adapters only when the public API exposes a stable,
-  testable contract.
+The current [coverage report](datalens/api_contract_coverage.md) distinguishes published methods, implemented adapters and installation availability. Deployment-specific work includes qualifying new Enterprise Swagger variants, checking disabled features and verifying authoring behavior in the actual version. Retain existing compatible methods when an unrelated contract changes.
+
+For visual work extend the [synthetic gallery](testing/golden_runtime_gallery.md) with targeted regressions. Use a separately authorized [controlled workspace](public-autonomy-canary.md) for end-to-end verification with cleanup. Record publication, data freshness and browser checks independently.

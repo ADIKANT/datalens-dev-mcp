@@ -8,14 +8,17 @@ from typing import Any
 from uuid import uuid4
 
 from datalens_dev_mcp.api.budget import operation_budget
+from datalens_dev_mcp.api.discovery import verified_enterprise_v3
 from datalens_dev_mcp.api.errors import (
     DataLensApiError,
+    DataLensSafetyError,
     InputContractError,
     WritePreconditionError,
     error_response,
     safe_error_text,
 )
 from datalens_dev_mcp.api.sdk_adapter import _canonical_object_type
+from datalens_dev_mcp.objects.inventory import permission
 from datalens_dev_mcp.operation_store import OperationStore
 
 
@@ -94,6 +97,7 @@ class CleanupService:
         graph: dict[str, list[str]] = {}
         consumers: dict[str, list[str]] = {}
         issues: list[dict[str, Any]] = []
+        rate_limit: dict[str, Any] | None = None
         completed_reads: list[dict[str, str]] = []
         required_reads = {(kind, item["object_id"]) for item in normalized for kind in ("object", "from", "to")}
         required_reads.update((kind, item["object_id"]) for item in roots for kind in ("object", "from"))
@@ -122,12 +126,17 @@ class CleanupService:
             return read_cache[key]
 
         def issue(identity: str, exc: Exception) -> None:
+            nonlocal rate_limit
             if isinstance(exc, DataLensApiError):
                 detail = error_response(exc)
             else:
                 detail = {"code": "incomplete_relations", "error": safe_error_text(exc),
                           "next_action": "Resolve incomplete provider evidence before deletion."}
             issues.append({"object_id": identity, "phase": budget.phase, **detail})
+            if detail.get("code") == "rate_limited":
+                # A quota response applies to the scan, even across method changes.
+                # Keep unread IDs in progress and leave any later attempt to the caller.
+                rate_limit = detail
         snapshots: dict[str, Any] = {}
 
         def related(identity: str, direction: str) -> list[str]:
@@ -153,12 +162,14 @@ class CleanupService:
             return result
 
         for root in roots:
+            if rate_limit:
+                break
             try:
                 snapshots[root["object_id"]] = get(root)
             except (DataLensApiError, ValueError, TypeError) as exc:
                 issue(root["object_id"], exc)
         queue = deque(item["object_id"] for item in roots)
-        while queue:
+        while queue and not rate_limit:
             identity = queue.popleft()
             if identity in preserve:
                 continue
@@ -178,11 +189,20 @@ class CleanupService:
         # Explicit outbound and inbound reads: inventory order is never dependency order.
         # Public API linkDirection=from gives dependencies; to gives consumers.
         for item in normalized:
+            if rate_limit:
+                break
             identity = item["object_id"]
             try:
                 snapshots[identity] = get(item)
+                if identity not in preserve:
+                    self._check_membership(item, snapshots[identity])
+                    if item["object_type"] == "datalens_skill":
+                        rights = snapshots[identity]["object"].get("fullPermissions") or {}
+                        if rights.get("delete") is not True:
+                            raise InputContractError("The selected DataLens skill lacks confirmed deletion access")
             except (DataLensApiError, ValueError, TypeError) as exc:
-                if isinstance(exc, DataLensApiError) and _absent(exc) and identity not in preserve:
+                if (isinstance(exc, DataLensApiError) and _absent(exc) and identity not in preserve
+                        and self._absence_confirmed(item)):
                     snapshots[identity] = {"absent": True}
                     graph[identity], consumers[identity] = [], []
                     read_cache[("object", identity)] = snapshots[identity]
@@ -240,7 +260,7 @@ class CleanupService:
             "candidates": normalized,
             "preserve_roots": roots,
             "preserve": [item for item in normalized if item["object_id"] in preserve],
-            "delete": [by_id[identity] for identity in order],
+            "delete": [] if issues else [by_id[identity] for identity in order],
             "dependency_fingerprint": _digest({
                 "graph": graph, "consumers": consumers,
                 "snapshots": {key: _cleanup_snapshot(value) for key, value in snapshots.items()},
@@ -248,7 +268,8 @@ class CleanupService:
             "issues": issues,
             "scope": "exact candidates and API-visible relations; no tenant-wide inventory claim",
         }
-        code = issues[0]["code"] if issues else "complete"
+        primary = rate_limit or (issues[0] if issues else {})
+        code = primary.get("code", "complete")
         observed = {identity: {"identity": snapshot.get("identity"),
                                "snapshot_digest": _digest(_cleanup_snapshot(snapshot)),
                                "workbook_id": (snapshot.get("object") or {}).get("workbookId")
@@ -263,7 +284,8 @@ class CleanupService:
                 "progress": {**budget.progress(), "completed_reads": completed_reads, "remaining_reads": pending_reads,
                              "completed_read_count": len(completed_reads), "remaining_read_count": len(pending_reads),
                              "remaining_count_kind": "known; undiscovered dependencies may add reads"},
-                **({"next_action": issues[0].get("next_action", "Resolve the reported dependency conflict.")}
+                **({"retry_after_sec": primary["retry_after_sec"]} if "retry_after_sec" in primary else {}),
+                **({"next_action": primary.get("next_action", "Resolve the reported dependency conflict.")}
                    if issues else {})}
 
     def apply(self, preview: dict[str, Any], *, confirmed_delete: list[dict[str, Any]],
@@ -318,6 +340,11 @@ class CleanupService:
                 record.update(status="preview_changed", preview=fresh, new_delete_dispatched=False,
                               progress=budget.progress(), next_action="No new delete was dispatched in this operation. "
                               "This says nothing about an older operation's unknown effect; reconcile its own receipt.")
+                if fresh["code"] == "rate_limited":
+                    record["code"] = fresh["code"]
+                    record["next_action"] += " " + fresh["next_action"]
+                    if "retry_after_sec" in fresh:
+                        record["retry_after_sec"] = fresh["retry_after_sec"]
                 return self.store.put(record)
             record["observed_objects"] = fresh["observed_objects"]
             self.store.put(record)
@@ -341,6 +368,7 @@ class CleanupService:
                         observed = fresh["observed_objects"][target["object_id"]]
                         if _digest(_cleanup_snapshot(current)) != observed["snapshot_digest"]:
                             raise WritePreconditionError("cleanup target or preserve root changed before delete")
+                    self._check_membership(item, target_snapshot)
                     budget.phase = "consumer_preflight"
                     live = self.reader.object_relations(item["object_id"], direction="to")
                     if live.get("complete") is not True:
@@ -424,7 +452,7 @@ class CleanupService:
                     budget.check()
                     if self._already_absent(item):
                         item.update(status="already_absent", absence_verified=True, effect_outcome="applied",
-                                    evidence="exact saved-object readback returned confirmed HTTP 404")
+                                    evidence="exact saved-object lookup and independent absence verification")
                     else:
                         # A still-readable object does not prove an admitted request cannot apply later.
                         item.update(evidence="object remains readable; prior dispatch outcome is still unknown")
@@ -434,14 +462,39 @@ class CleanupService:
             record["write_replayed"] = False
             return self._save(record, budget)
 
+    def _check_membership(self, item: dict, snapshot: dict) -> None:
+        if item["object_type"] != "workbook":
+            return
+        api = getattr(self.reader, "api", None)
+        if verified_enterprise_v3(getattr(api, "capabilities", None)):
+            try:
+                permission(snapshot["object"], "delete", api=api)
+            except DataLensSafetyError as exc:
+                raise InputContractError(str(exc)) from exc
+        # Entry relations alone cannot prove that deleting a workbook will not cascade.
+        scan = getattr(self.reader, "workbook_entries", None)
+        inventory = scan(item["object_id"], page_size=1, max_pages=1) if scan else {}
+        if inventory.get("complete") is not True or inventory.get("object_count") != 0:
+            raise InputContractError("Use dl_container_preview to review all workbook descendants before deletion")
+
+    def _absence_confirmed(self, item: dict[str, Any]) -> bool:
+        verify = getattr(self.reader, "confirm_absence", None)
+        return bool(verify and verify(item["object_type"], item["object_id"],
+                                      acknowledged=item.get("write_returned") is True))
+
     def _already_absent(self, item: dict[str, Any]) -> bool:
-        return self._read_if_present(item) is None
+        try:
+            return self._read_if_present(item) is None
+        except DataLensApiError as exc:
+            if item.get("write_returned") and _absent(exc):
+                return False
+            raise
 
     def _read_if_present(self, item: dict[str, Any]) -> dict[str, Any] | None:
         try:
             return self.reader.object_get(item["object_type"], item["object_id"], branch="saved")
         except DataLensApiError as exc:
-            if _absent(exc):
+            if _absent(exc) and self._absence_confirmed(item):
                 return None
             raise
 

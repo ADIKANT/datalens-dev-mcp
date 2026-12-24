@@ -1,5 +1,7 @@
 # Ordinary operation efficiency
 
+Historical measurements for earlier packages. Use [current SDK compatibility](sdk-v3-compatibility.md) and the active process's `tools/list` for the installed contract.
+
 ## Recovery guidance and cloud entry names
 
 Receipt presentation derives its next action from item outcomes. Confirmed

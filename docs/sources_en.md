@@ -1,12 +1,10 @@
-# Official sources
+# Official sources and coverage
 
-[Русский](sources.md) · **English** · [Project home](../README_en.md)
+[Русский](sources.md) · [Tools](tools_en.md) · [Installation](installation.md)
 
-[Quick start](../README_en.md#quick-start) · [DataLens access](access_en.md) · [Connect](codex_setup_en.md) · [Tools](tools_en.md) · [Workflows](usage-flow_en.md) · **Sources** · [Safety](local-only-safety-model_en.md) · [Русский](sources.md)
+Use the [Cloud OpenAPI](https://api.datalens.tech/json/) for Cloud and the selected instance's versioned Swagger or its private export for Enterprise. [On-Premises API access](https://datalens.ru/on-premises/docs/ru/operations/api-start.html), the [Enterprise changelog](https://datalens.ru/on-premises/docs/ru/changelog.html) and [official SDK](https://github.com/datalens-tech/datalens-sdk) help identify version differences.
 
-The server is based on official DataLens documentation, the public OpenAPI contract, and safe execution rules implemented in this repository.
-
-## Source map
+## Documentation
 
 | Area | Official page | Project use |
 | --- | --- | --- |
@@ -25,49 +23,10 @@ The server is based on official DataLens documentation, the public OpenAPI contr
 | Access | [DataLens roles](https://yandex.cloud/ru/docs/datalens/security/roles) | Permissions for reading, editing, and publishing |
 | Documentation license | [CC BY 4.0 in yandex-cloud/docs](https://github.com/yandex-cloud/docs/blob/master/LICENSE) | Attribution for adapted reference data |
 
-## Three functional layers
+## Verification
 
-| Layer | Scope | Reference |
-| --- | --- | --- |
-| DataLens capabilities | Objects, UI, Editor, and Public API methods | Official pages above |
-| MCP implementation | The 38 available tools, inputs, and results | [Tool guide](tools_en.md), [technical catalog](mcp/tools.md), [API coverage](datalens/api_contract_coverage.md) |
-| Execution rules | Chart technology, revision checks, save, publish, and deletion | [Route policy](route-policy_en.md), [Safe Apply](safe-apply_en.md), [safety model](local-only-safety-model_en.md) |
+Check the [catalog](datalens/api_contract_coverage.md), [technical sources](source_provenance.md) and [update procedure](contract-updates.md). A method page and OpenAPI can change independently. Include schema-only operations and compare nested references. Keep exported installation files private.
 
-Before execution, the server checks the operation against its current method catalog and execution rules. Use `dl_list_api_methods` and `dl_get_api_method_schema` to inspect a particular method.
+Use `dl_server_info` and `dl_capabilities` to inspect compatibility and `dl_method_schema` for one provider method. Confirm account permissions and run only the authorized domain operation. Verify its outcome separately. See [chart technology](route-policy_en.md) and [saving and recovery](safe-apply_en.md).
 
-## Public API contracts
-
-The public OpenAPI schema at [`https://api.datalens.tech/json/`](https://api.datalens.tech/json/) is a compiler input. It produces compact validation contracts and the method catalog:
-
-- [`config/datalens_api_methods.json`](../config/datalens_api_methods.json);
-- [`config/datalens_api_operation_policy.json`](../config/datalens_api_operation_policy.json);
-- [`schemas/datalens-api/source-trace.json`](../schemas/datalens-api/source-trace.json);
-- [`docs/datalens/api_contract_coverage.md`](datalens/api_contract_coverage.md).
-
-The package contains compiled contracts. `source-trace.json` stores machine-readable data used to verify provenance and reproducible generation.
-
-## Documentation-derived reference data
-
-The official `llms.txt` index was used to discover documentation pages. Yandex Cloud documentation is distributed under CC BY 4.0. Links: [llms.txt](https://yandex.cloud/llms.txt), [yandex-cloud/docs license](https://github.com/yandex-cloud/docs/blob/master/LICENSE).
-
-Pages were parsed, normalized, distilled into applicable rules, and linked to their originals. The package contains compact indexes and schemas.
-
-Machine-readable generation data is stored in:
-
-- [`datalens-knowledge/PROVENANCE.json`](../src/datalens_dev_mcp/assets/schemas/datalens-knowledge/PROVENANCE.json);
-- [`datalens-api/source-trace.json`](../schemas/datalens-api/source-trace.json).
-
-`dl_reference` uses these local records. Normal runtime does not download the documentation corpus.
-
-The public `datalens-tech/datalens-skills` repository is used only as a compact
-standalone-HTML authoring contract. Its raw skill, template, and eval corpus are
-not packaged. The reviewed source commit and hash are retained in the recipe
-and runtime result.
-
-## Licenses and attribution
-
-Project code, schemas, templates, tests, and original documentation are licensed under the [Apache License 2.0](../LICENSE). Content adapted from Yandex Cloud documentation includes [CC BY 4.0](../LICENSES/CC-BY-4.0.txt) attribution and a modification notice.
-
-See [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) for complete notices and [`source_provenance.md`](source_provenance.md) for the technical provenance description.
-
-Yandex Cloud, Yandex DataLens, and related trademarks belong to their respective owners.
+[Archived edition for v1.7.2](https://github.com/ADIKANT/datalens-dev-mcp/blob/v1.7.2/docs/sources_en.md)

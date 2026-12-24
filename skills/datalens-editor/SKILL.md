@@ -5,13 +5,33 @@ description: Use when authoring or diagnosing DataLens JavaScript Editor table, 
 
 # DataLens Editor
 
+Use [technology and source selection](../datalens-inspect/SKILL.md#technology-and-source-selection) first. For an existing chart, go directly to [targeted edits](#targeted-edits) unless the user requests a redesign.
+
+For a version-sensitive edit, check the [active contract](../datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract) for the actual Editor method and `editor_variant`. Use only supported tabs. If validation returns `editor_contract_unavailable`, check `dl_capabilities(method="createEditorChart", editor_variant=...)` and the selected schema before editing any tab. A control can work without raw chart output. Keep its behavior and follow the [chart query checks](../datalens-inspect/references/direct-reads.md#installation-and-data-evidence).
+
+## New charts and redesigns
+
+Start with the installed [template catalog](references/templates.md). Read `dl_authoring_defaults().editor_templates` once, then read `structuredContent.recipe_contract` from `dl_authoring_defaults(family=recipe_id)` once per selected family. Use the exact `bindings.template` name in `dl_compile_recipe`. Keep the packaged layout, legend, labels, hover, export, theme and empty states. Change the data, field roles, metric semantics, parameter values and business copy. Prefer a saved Dataset and `row_fields` when supported. If JavaScript is needed, confine it to the verified source and the data transform.
+
+Reuse the same selection for equivalent widgets. A layout change needs an explicit user request. When a required behavior has no matching template, identify the exact gap and preserve the closest supported structure. Never silently replace a chart with handwritten rendering code. These rules apply after choosing the technology and leave small updates to existing objects on the narrow edit path.
+
+Use the dashboard's [shared color plan](../datalens-dashboard/references/decision-quality.md#shared-color-plan) in generated and custom charts. For categorical `period_series`, set `color_plan.series_dimension`. For custom code key color lookup by stable identity before filtering. Keep pastel fills legible with contrast, place the key beside the controls and check narrow layouts. Follow [compact figures](../datalens-dashboard/references/decision-quality.md#reading-order-and-compact-figures).
+
+Apply [widget copy and calendars](../datalens-dashboard/references/decision-quality.md#widget-copy-and-calendars) to visible text and time windows. Test both direct calendar input and a link carrying the same date interval. For dense matrices keep row labels visible while moving through columns. Check narrow layouts after switching series and clearing a selection.
+
+## Targeted edits
+
 For a known Editor, start with that target's current identity, parent and subtype/renderer; no workbook-wide inventory is needed. Use inventory when selecting an unknown target or discovering a suitable existing example. If that evidence is insufficient, inspect the business workspace's root navigation and only relevant project `AGENTS.md`/`CONTEXT.md` files; confirm a candidate's live ID and type. A Wizard-only project does not establish that Editor is unavailable. For authorized creation, use a supported recipe or example in the requested workbook, remapping aliases and dependencies to authorized objects or read-only sources. Dependencies do not expand mutation scope.
 
 Work from the exact dashboard project/subproject. For a single-tab edit, read that target in full, patch only the requested tab, and verify the changed behavior; do not recompile the entire chart or traverse its workbook. Read [Editor authoring](references/editor-authoring.md) for the actual runtime variant (`table_node`, `d3_node`, `advanced-chart_node`, `markdown_node` or `control_node`). Preserve that technology, untouched tabs, Meta aliases and source bindings. Diagnose missing aliases, upstream errors and valid empty results separately.
 
-Use `dl_compile_recipe` for new registered visual families or a requested redesign, adjusting bindings and permitted presentation values. Its compact `draft_reference` addresses the complete private draft: pass it to validation/create; for update combine its `artifact_path` with exact target identity and fresh revision. A small existing-tab edit uses the observed tabs, not recipe compilation. Reuse packaged renderers rather than reproducing their JavaScript. New KPI/period/table recipes inherit widget title/hint ownership; pass a concrete `bindings.hint` and carry the resulting presentation into placement. Standalone pending placement does not create an internal replacement hint. Business labels, units and source IDs belong in bindings/project overrides.
+## Compilation and verification
 
-`dl_editor_validate` checks static tabs, aliases and constrained-runtime rules. Verify changed runtime/visual behavior in Browser separately. HTML generated inside an Editor/table cell follows that Editor contract; standalone Page CSP and host messaging do not apply.
+Each `dl_compile_recipe` call creates a separate private directory under the selected output root. Give each chart a unique `client_ref`. Pass the returned `draft_reference` unchanged to validation and creation. For an update combine both `artifact_path` and `artifact_sha256` with the exact target identity and fresh saved revision. On a digest mismatch inspect the change and rebuild from the reviewed inputs.
+
+For a small edit to one existing tab, use its observed contents. Reuse the packaged renderers. New KPI, period and table recipes use the widget's title and hint. Supply the calculation in `bindings.hint` and carry it into the placement. Keep business labels, units and source IDs in bindings or project overrides.
+
+`dl_editor_validate` checks static tabs, aliases and runtime restrictions. Review warnings for [row coverage](references/metric-examples.md#row-coverage) and [join keys](../datalens-sql/references/results.md#join-keys-and-query-cost). For a shared step, [validate the selector and all its consumers together](references/templates.md#one-selector-for-two-charts). Verify [observable behavior](../datalens-dashboard/references/decision-quality.md#checks-by-change) with the actual data and a read-only Browser. HTML generated inside an Editor/table cell follows that Editor contract; standalone Page CSP and host messaging do not apply.
 
 For period-series recipes, comparison must apply to the series: `comparison.enabled=false` disables it; an explicit `true` retains an unavailable state when previous data are missing. `legend.mode=hidden` hides the legend. Scope optional `tooltip.hide_null`, `tooltip.hide_zero_multi` and `legend.hide_empty_series` to the requested presentation; they do not change Dataset rows or share denominators. Follow the project's accepted profile and [visualization decisions](../datalens-dashboard/references/decision-quality.md); existing-tab changes still use a narrow patch.
 
@@ -20,3 +40,10 @@ Follow [authorized scope and delivery](../datalens-dashboard/references/authoriz
 For source changes, use the effective presentation to identify active consumers. Period KPI comparison/sparkline flags determine previous-total/trend queries; value-only needs only the current aggregate. Other explicit per-alias Dataset projections use `dataset_source` in the same recipe compiler. Inspect `summary.source_plan`, actual DataSetData/SQL and results at the same grain. Projection does not prove reduced inner SQL cost. Follow [query needs and portable presentation](references/editor-authoring.md#explicit-dataset-query-needs); preserve custom source code and metadata-only edit paths.
 
 For unknown effects follow [repeat-effect recovery](../datalens-dashboard/references/authorized-scope.md#unknown-outcomes-and-repeat-effects): only proven non-application or separate informed repeat authorization permits another attempt. Failed reconciliation, absent inventory and a new operation_id do not make a retry safe.
+
+For a recipe argument failure, repair the single example from its field path and
+allowed keys before compiling the batch. Do not fan out the same unsupported
+`presentation/colors` field. Keep custom Sources/Prepare on narrow tab or metadata
+edits; compiler success does not establish source data or rendered correctness.
+
+For new or changed code read [JavaScript and SQL conventions](references/javascript.md). Keep nontrivial comments in Russian. Retain unchanged tabs byte for byte. For tables, matrices, heatmaps, scatter or timelines use the corresponding [specialized checks](references/javascript.md#specialized-views). Check the active variant before using `activities` or raw data export.

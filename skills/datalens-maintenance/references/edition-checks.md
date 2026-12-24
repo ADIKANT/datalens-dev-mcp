@@ -1,0 +1,29 @@
+# Edition-specific checks
+
+Use this reference for an installation upgrade, an unavailable feature or a connector that behaves differently across editions. First inspect `dl_server_info` and `dl_capabilities` on the selected profile. Compare the exact request and response via `dl_method_schema`. Keep the product release, Public API version and SDK version distinct. A feature in the interface or a release note may have no corresponding API method. Do not call unpublished web routes.
+
+## Enterprise 26.10
+
+The [On-Premises release history](https://datalens.ru/on-premises/docs/ru/changelog.html) identifies the following checks. For later releases confirm the active version and any changes. Use the instance's Swagger or a matching private export before relying on an API route.
+
+- **Connections.** When troubleshooting Microsoft SQL Server, account for the FreeTDS 1.5 compatibility fix. Check the configured driver and release with the administrator. Check the connection's SQL level and the user's source privileges independently. Visibility of a QL action does not grant database execution rights.
+- **Datasets.** Open a dataset with an unavailable or deleted source to inspect its bindings. Preserve existing GUIDs, source relationships, calculated fields and unknown settings. Repair only the authorized source and validate it before saving. Never infer that the original source was empty.
+- **Formula context.** Check support for `_sys.user_language`, `_sys.user_timezone` and `_sys.today` in the actual formula or SQL template. Test the date boundary and the viewer's time zone. For window totals confirm the requested `AMONG` grouping at each hierarchy level and compare with an independent aggregate. Preserve separately calculated non-additive totals.
+- **Visuals.** Check combo sorting and gradient lines against the measure values. Confirm legend placement separately for Wizard and QL. In Gravity UI Charts use the installed editor's configuration hints and completion to check options. Preserve `activities` where supported. In reports test chart selection, clearing and excluded targets on each affected slide.
+- **Interface.** Use the tree or flat search, recent entries and favorites to locate objects. Confirm their actual identity. Use the dashboard editing panel for an authorized UI adjustment and verify layout after any drag or touch change. For expanded Cyrillic names respect the selected installation's naming rules. Check the workbook trash for a recoverable entry before proposing recreation. Restore only within an authorized recovery task. For large XLSX exports inspect all sheets, compare row keys and totals and confirm preserved numeric types.
+- **AI and licensing.** The product can offer conversation history, widget analysis, editing assistance and AI widgets in reports or dashboards. Treat edits as separate effects. Check service availability, the allocated seat, account permissions and license state independently. Database, secret and service migrations belong to the installation administrator.
+- **Public API.** Confirm the ACL, shared binding, chart data and screenshot methods individually. Separate an absent route, a disabled feature, a schema mismatch and missing authority. A successful render or downloaded screenshot does not prove interactive behavior.
+
+## Cloud sources and administration
+
+- [1C Extractor](https://yandex.cloud/ru/docs/datalens/operations/connection/create-extractor1c) uses the current access token issued in the extractor's licensing section. Use a secure connector input or the native credential field. Do not collect the value in a prompt or send a masked value back on update.
+- For [AppMetrica](https://yandex.cloud/ru/docs/datalens/operations/connection/create-appmetrica) check the OAuth owner, counter visibility and selected metric group. Avoid mixing counters from different accounts. Confirm sharing limitations before promising public publication. If new objects are requested, check the workbook and resulting dependencies.
+- For [QL](https://yandex.cloud/ru/docs/datalens/concepts/chart/ql-charts) distinguish SQL, Prometheus and Monium. Check the source's own permissions and dialect. Use the supported Monium QL route without introducing a dataset. New QL requires a direct request.
+- [Usage Analytics](https://yandex.cloud/ru/docs/datalens/concepts/datalens-usage-analytics) offers Light aggregate statistics and Detailed activity with a longer history. Verify the selected connection and available date range. Separate usage analysis from privileged `dl_audit` calls and stay within the requested user and object scope.
+- In [organization restrictions](https://yandex.cloud/ru/docs/datalens/settings/restrictions) check whether the AI assistant may use only internal models. Do not enable external processing, send data outside the selected boundary or change that restriction without an explicit task and appropriate access. Check connection-level AI access separately.
+
+## Platform and limits
+
+Use the [workspace interface](https://yandex.cloud/ru/docs/datalens/datalens-platform/concepts/workspaces/) for browser development when enabled. Confirm environment, roles, compute and storage first. Check where project files live before stopping a workspace. An ephemeral volume can be lost on stop. Keep persistent files and the environment's object storage distinct. Workspace provisioning has no generic fallback RPC.
+
+Use [resource checks](../../datalens-platform/references/resources.md) for REST catalogs, scheduled copies, CDC, workloads and cluster presets. Inspect [Cloud limits](https://yandex.cloud/ru/docs/datalens/concepts/limits) for the actual service and operation. For Enterprise use the installed settings and any proxy limits. Respect `Retry-After`, the remaining read budget and incomplete evidence. Check [recovery](boundaries.md) before another action.

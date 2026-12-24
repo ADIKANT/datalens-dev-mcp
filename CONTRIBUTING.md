@@ -26,10 +26,10 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -e '.[dev,test]'
 ```
 
-Run the offline acceptance gate before submitting changes:
+Use Node.js for the JavaScript cases. Start with the [behavior checks](docs/testing/behavior-checks.md). Reproduce the failure and run the smallest relevant test before broadening the scope. For chart changes run the [browser gallery](docs/testing/golden_runtime_gallery.md). Once the change is ready, run offline acceptance.
 
 ```bash
-.venv/bin/python -m pytest tests/replacement -q
+.venv/bin/python -m pytest tests/replacement -q --verify-domain-coverage --durations=10
 ```
 
 For a release build, validate both distribution archives:

@@ -9,7 +9,7 @@ import httpx
 import pytest
 from test_dataset_update_wire import snapshot
 
-from datalens_dev_mcp.api.errors import InputContractError
+from datalens_dev_mcp.api.errors import DataLensSafetyError, InputContractError
 from datalens_dev_mcp.api.sdk_adapter import SdkAdapter
 from datalens_dev_mcp.config import DataLensConfig
 from datalens_dev_mcp.objects.read import ObjectReadService
@@ -49,6 +49,7 @@ def test_full_dataset_public_update_advancing_revisions(tmp_path, mode):
     def handle(request):
         if writes and mode == "readback_unavailable":
             raise httpx.ReadTimeout("readback unavailable", request=request)
+        state["savedId"] = state["revId"]
         return httpx.Response(200, json=state)
 
     def direct(request, **kwargs):
@@ -61,6 +62,7 @@ def test_full_dataset_public_update_advancing_revisions(tmp_path, mode):
         state["dataset"] = payload["data"]["dataset"]
         state["dataset"]["revision_id"] = "inner-r8"
         state["revId"] = "outer-r2"
+        state["savedId"] = state["revId"]
         if mode == "partial_after":
             state["complete"] = False
         returned = copy.deepcopy(state)
@@ -135,7 +137,30 @@ def create_draft():
     ]
 
 
-def process_create(root, oid, effects, entered, release, results, pause_claim=False):
+def test_reconcile_admission_crash_requires_released_sender_then_resumes(tmp_path, monkeypatch):
+    from test_l06_object_lifecycle import FakeBackend, FakeReader, rb, service
+
+    backend = FakeBackend([{"object_id": "new"}])
+    reader = FakeReader({("editor_chart", "new", "saved"): [rb("editor_chart", "new", "r1", {"name": "Synthetic"})]})
+    writer = service(tmp_path, reader, backend)
+    drafts = [{"object_type": "editor_chart", "name": "Synthetic", "client_ref": "new", "depends_on": []}]
+    request = {"drafts": drafts, "destination": {"workbook_id": "synthetic"}}
+    with writer.store.mutation_lease("crashed"):
+        writer._record("create", request, "crashed")
+        assert writer.reconcile("crashed")["owner_active"] is True
+        assert backend.calls == []
+    reconciled = writer.reconcile("crashed")
+    assert reconciled["status"] == "failed"
+    assert reconciled["effect_outcome"] == "not_applied"
+    assert backend.calls == []
+    assert writer.create_objects(drafts, request["destination"], operation_id="crashed")["ok"]
+    assert len(backend.calls) == 1
+    assert writer.create_objects(drafts, request["destination"], operation_id="crashed")["ok"]
+    assert len(backend.calls) == 1
+
+
+def process_create(root, oid, effects, entered, release, results, pause_claim=False, intent_suffix="",
+                   workbook="synthetic-workbook", expect_conflict=False):
     def handle(request):
         with effects.get_lock():
             effects.value += 1
@@ -159,27 +184,39 @@ def process_create(root, oid, effects, entered, release, results, pause_claim=Fa
 
     writer._record = record
     with patch("datalens_dev_mcp.server.default_mutation_service", return_value=writer):
-        results.put(dl_object_create(create_draft(), {"workbook_id": "synthetic-workbook"}, operation_id=oid))
+        drafts = create_draft()
+        drafts[0]["name"] += intent_suffix
+        if expect_conflict:
+            drafts[0]["client_ref"] = "renamed"
+            with pytest.raises(DataLensSafetyError, match="op-a"):
+                dl_object_create(drafts, {"workbook_id": workbook}, operation_id=oid)
+        else:
+            results.put(dl_object_create(drafts, {"workbook_id": workbook}, operation_id=oid))
 
 
-@pytest.mark.parametrize("same_id", [True, False])
-def test_public_multiprocess_admission(tmp_path, same_id):
+@pytest.mark.parametrize("case", ["same_id", "distinct_name", "distinct_workbook", "same_entry"])
+def test_public_multiprocess_admission(tmp_path, case):
+    same_id = case == "same_id"
+    conflicting = case in {"same_id", "same_entry"}
     ctx = multiprocessing.get_context("spawn")
     effects, entered, release, results = ctx.Value("i", 0), ctx.Event(), ctx.Event(), ctx.Queue()
     first = ctx.Process(
-        target=process_create, args=(str(tmp_path), "op-a", effects, entered, release, results, same_id)
+        target=process_create, args=(str(tmp_path), "op-a", effects, entered, release, results, conflicting)
     )
     second = ctx.Process(
-        target=process_create, args=(str(tmp_path), "op-a" if same_id else "op-b", effects, entered, release, results)
+        target=process_create, args=(str(tmp_path), "op-a" if same_id else "op-b", effects, entered, release, results,
+                                     False, " independent" if case == "distinct_name" else "",
+                                     "another-workbook" if case == "distinct_workbook" else "synthetic-workbook",
+                                     case == "same_entry")
     )
     first.start()
     assert entered.wait(10)
     entered.clear()
     second.start()
     try:
-        if same_id:
-            second.join(3)
-            assert not second.is_alive(), "same-ID caller must return in-flight without waiting for network"
+        if conflicting:
+            second.join(5)
+            assert not second.is_alive(), "an overlapping caller must return without waiting for the network"
             assert effects.value == 0
         else:
             assert entered.wait(3), "independent ID was blocked on another network call"
@@ -189,7 +226,7 @@ def test_public_multiprocess_admission(tmp_path, same_id):
         first.join(10)
         second.join(10)
     assert first.exitcode == second.exitcode == 0
-    assert effects.value == (1 if same_id else 2)
+    assert effects.value == (1 if conflicting else 2)
 
 
 @pytest.mark.parametrize("failure", [ValueError("bad response"), TypeError("bad response")])
@@ -658,3 +695,42 @@ def test_compact_dashboard_diff_and_no_change_do_not_write(tmp_path):
         result = call_tool("dl_object_update", {"changes": [change]})["structuredContent"]
     assert result["results"][0]["code"] == "no_change"
     assert backend.calls == []
+
+
+def test_hint_and_group_child_rebase_preserve_full_manual_dashboard(tmp_path):
+    from test_l06_object_lifecycle import FakeBackend, FakeReader, rb, service
+
+    before = {"entry": {"future": {"keep": [None, 0, False]}, "data": {"tabs": [
+        {"id": "orders", "items": [
+            {"id": "chart", "type": "widget", "data": {"chartId": "editor", "hint": "old"}},
+            {"id": "local", "type": "group_control", "data": {"group": [
+                {"id": "period", "defaults": {"period": ["old"]}},
+                {"id": "category", "defaults": {"category": ["A"]}, "future": True}]}},
+        ], "globalItems": [{"id": "global", "defaults": {"scope": ["all"]}}],
+         "layout": [{"i": "chart", "x": 1, "y": 2, "w": 17, "h": 4}]},
+        {"id": "returns", "items": [{"id": "native", "type": "widget",
+                                      "data": {"chartId": "wizard", "columns": ["id", "amount", "status"]}}]},
+    ], "settings": {"globalParams": {"scope": ["all"]}}}}}
+    manual = copy.deepcopy(before)
+    manual["entry"]["data"]["tabs"][0]["layout"][0].update(w=21, h=2)
+    wanted = copy.deepcopy(manual)
+    wanted["entry"]["data"]["tabs"][0]["items"][0]["data"]["hint"] = "Order count by billing order ID"
+    wanted["entry"]["data"]["tabs"][0]["items"][1]["data"]["group"][0]["defaults"]["period"] = []
+    delta = {"tabs": [{"id": "orders", "items": {"update": [
+        {"id": "chart", "patch": {"data": {"hint": "Order count by billing order ID"}}},
+        {"id": "local", "group": {"update": [{"id": "period", "patch": {"defaults": {"period": []}}}]}}
+    ]}}]}
+    reader = FakeReader({("dashboard", "synthetic", "saved"): [
+        rb("dashboard", "synthetic", "manual-r2", manual),
+        rb("dashboard", "synthetic", "manual-r2", manual),
+        rb("dashboard", "synthetic", "r3", wanted)]})
+    backend = FakeBackend([{"object_id": "synthetic", "object": {"revId": "r3"}}])
+    writer = service(tmp_path, reader, backend)
+    change = {"object_type": "dashboard", "object_id": "synthetic", "expected_revision": "r1", "dashboard_patch": delta}
+    assert writer.update_objects([change], operation_id="stale")["status"] == "blocked"
+    assert backend.calls == []
+    # Proven pre-dispatch revision conflict permits rebasing just the requested delta.
+    change["expected_revision"] = "manual-r2"
+    assert writer.update_objects([change], operation_id="rebased")["status"] == "completed"
+    assert backend.calls == [("update", {"object_type": "dashboard", "object_id": "synthetic", "snapshot": wanted})]
+    assert all(branch == "saved" for _, _, branch in reader.calls)

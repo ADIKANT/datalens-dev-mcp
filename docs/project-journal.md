@@ -1,9 +1,9 @@
-# Project Journal
+# Операции и материалы проекта
 
-Each autonomous task has a project-local journal under `.datalens-mcp/tasks/<task-id>/`. It contains the immutable contract, target/server identity, append-only hash-chained events, materialized state, compact checkpoint, receipts, evidence, snapshots, and a process lease.
+Проект описывает источники, назначения и согласованные расчеты. Храните такое описание в принятом в подпроекте формате. Для работы плагина не нужно создавать дополнительный журнал.
 
-Resume is allowed only when contract hash, project root, target identity, server build, branch, and source tree still match. Successful transition idempotency keys prevent a completed save from running again after restart. A transport failure during a write moves the workflow to reconciliation instead of repeating the write.
+При изменении сохраняйте идентификатор операции до проверки результата. `dl_operation_get` возвращает доступные сведения в области текущего подключения. `dl_operation_reconcile` помогает проверить принятые изменения без нового запроса на запись. Процессы SQL, экспорта и вычислительных ресурсов проверяйте через соответствующие [доменные инструменты](tools.md).
 
-`checkpoint.md` is bounded operator context. `compact-context.json` separates stable policy/contract/binding/checkpoint identity from the last state change, active blocker or hypothesis, and next transition. Identical polls and timestamp-only changes do not churn the stable context hash.
+Квитанции, необработанные ответы, секреты, временные ссылки и реальные строки данных остаются в закрытой области. В публичных примерах используйте синтетические значения.
 
-The journal is local runtime state and must not be committed. Exact receipts expose resource URIs and SHA-256 identities without returning full object payloads to the model.
+[Предыдущая редакция для v1.7.2](https://github.com/ADIKANT/datalens-dev-mcp/blob/v1.7.2/docs/project-journal.md)

@@ -4,10 +4,16 @@ Describe the problem and the smallest change that solves it.
 
 ## Validation
 
-List the exact commands and results.
+Follow the [behavior checks](../docs/testing/behavior-checks.md). Use synthetic inputs only.
+
+- What failed before the change? What independent result did you expect and what did you observe?
+- Which boundary, failure or preservation case did you exercise?
+- Which commands ran? Include relevant interaction or performance evidence and any unverified scope.
+
+Run final offline acceptance when the change is ready.
 
 ```text
-python -m pytest tests/replacement -q
+python -m pytest tests/replacement -q --verify-domain-coverage --durations=10
 ```
 
 ## Safety and provenance checklist

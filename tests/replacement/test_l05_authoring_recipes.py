@@ -23,6 +23,13 @@ REQUIRED_RECIPES = {
     "native_detail_table",
     "selector",
     "heatmap",
+    "category_chart",
+    "part_to_whole",
+    "distribution",
+    "sankey",
+    "source_status",
+    "editor_table",
+    "selector_group",
 }
 
 
@@ -160,8 +167,8 @@ def test_recipe_bindings_change_config_not_canonical_renderer() -> None:
         },
     )
     assert (
-        first["draft"]["tabs"]["prepare.js"].split("\nmodule.exports = module.exports(")[0]
-        == second["draft"]["tabs"]["prepare.js"].split("\nmodule.exports = module.exports(")[0]
+        first["draft"]["tabs"]["prepare.js"].split("\nconst chartData = ")[0]
+        == second["draft"]["tabs"]["prepare.js"].split("\nconst chartData = ")[0]
     )
     assert first["draft"]["config"] != second["draft"]["config"]
     assert first["summary"]["visual_contract"]["legend"]["mode"] == "fixed_semantic"
@@ -238,9 +245,22 @@ def test_editor_validation_rejects_node_sql_lib_and_duplicate_aliases() -> None:
     assert {"unsupported_sql_library", "source_alias_duplicate"}.issubset(codes)
 
 
+def test_editor_comments_literals_and_constant_callback_do_not_block():
+    from datalens_dev_mcp.editor.validation import validate_editor_source
+
+    assert validate_editor_source({"prepare.js": "// Example: wrapFn(() => 1)\nmodule.exports = 1;"}) == []
+    assert validate_editor_source({"prepare.js": "// require('libs/sql/v1')\nconst x = 'libs/sql/v1';"}) == []
+    assert validate_editor_source({"prepare.js": "Editor.wrapFn(() => 1)"}) == []
+
+
 def test_public_python_and_mcp_use_same_authoring_function() -> None:
     assert public_compile_recipe is compile_recipe
     schemas = {tool["name"]: tool for tool in list_tools()}
     assert schemas["dl_authoring_defaults"]["annotations"]["readOnlyHint"] is True
     assert schemas["dl_compile_recipe"]["inputSchema"]["required"] == ["recipe_id", "bindings"]
     assert schemas["dl_editor_validate"]["annotations"]["readOnlyHint"] is True
+
+
+def test_presentation_error_exposes_one_schema_guided_repair():
+    with pytest.raises(ValueError, match=r"presentation/colors:.*allowed keys:"):
+        compile_recipe("kpi_sparkline", {"metric": {}, "date": {}, "comparison": {}}, presentation={"colors": []})

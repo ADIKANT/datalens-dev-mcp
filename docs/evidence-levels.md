@@ -1,18 +1,18 @@
-# Evidence levels
+# What a verification result establishes
 
-Evidence claims are typed and ordered:
+Use the evidence that matches the claim. A read-only task can verify data without saving anything. A successful write can leave rendering and source behavior unverified.
 
-1. `source_static` — source, schema, policy, or deterministic static validation.
-2. `installed_static` — static evidence from the installed server build.
-3. `live_read_only_api` — fresh evidence from a read-only provider call.
-4. `contract_runtime` — controlled non-browser runtime contract execution.
-5. `save_readback` — fresh readback of the saved revision.
-6. `publish_readback` — fresh readback of the published revision.
-7. `browser_rendered` — revision-bound browser evidence when required.
-8. `controlled_live_write` — authorized controlled-environment lifecycle proof.
+| Evidence | Scope |
+|---|---|
+| Source and synthetic contract tests | Local behavior with modeled requests and responses |
+| Installed smoke | Observed build identity, package import, startup and public tool schemas |
+| Installation discovery | Methods and schemas in the selected Swagger or reviewed export |
+| Provider read | Specific object or result observed with current credentials |
+| Save readback | Observed saved revision and fields in the authorized scope |
+| Published readback | Observed published revision, checked independently of the saved revision |
+| Data verification | Specific period, filters, revision, access and extract freshness |
+| Screenshot | A single rendered state at the observed viewport |
+| Browser review | Screens, interactions, scrolling, links and themes actually inspected |
+| Controlled lifecycle | Authorized disposable target, all recorded effects, cleanup and preservation checks |
 
-A lower level cannot create a higher-level claim. Browser evidence is called only when the task policy requires it. Heavy evidence is stored once and returned as a resource URI, SHA-256, size, and synopsis. Reference retrieval returns at most three inline fragments with source identity, hash, authority, and stale advisory.
-
-Task completion must state any missing level as a limitation. `live_verified` remains false unless the controlled canary actually completes.
-
-`schema_static_fallback`, `saved_readback`, and `published_readback` are not proof levels. A dataset endpoint fallback is represented as `source_static` plus an explicit `fallback_kind`.
+Record missing checks and inconclusive results explicitly. Keep synthetic, provider and host evidence distinct. See [data verification](data-validation.md), [visual acceptance](editor-authoring.md#composition-and-verification) and [controlled tests](public-autonomy-canary.md).

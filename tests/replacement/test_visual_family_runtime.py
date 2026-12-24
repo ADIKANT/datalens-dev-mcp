@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import json
 import subprocess
-from importlib.resources import files
 
+from datalens_dev_mcp.assets.recipes import renderer_source
 from datalens_dev_mcp.authoring.recipes import compile_recipe, list_recipes
 
 
 def _run_renderer(asset: str, data: dict, contract: dict, *, target_id: str = "") -> dict[str, str]:
-    source = files("datalens_dev_mcp.assets.recipes").joinpath(asset).read_text(encoding="utf-8")
+    source = renderer_source(asset)
     script = "const vm = require('node:vm'); const Editor = {generateHtml: x => x, wrapFn: x => x};\n" + source
     script += "\nconst exported = module.exports(" + json.dumps(data) + "," + json.dumps(contract) + ");"
     script += "const render = vm.runInNewContext('(' + exported.render.fn.toString() + ')', {Editor});"
@@ -89,8 +89,8 @@ def test_kpi_runtime_applies_hint_spacing_auto_theme_and_semantic_tooltip(tmp_pa
     assert 'data-id="kpi-hint"' in rendered["html"]
     assert "background:transparent" in rendered["html"]
     assert 'title="' not in rendered["html"]
-    assert "Current" in rendered["tooltip"]
-    assert "Previous" in rendered["tooltip"]
+    assert "Текущий" in rendered["tooltip"]
+    assert "Предыдущий" in rendered["tooltip"]
     assert "2026-09-02" in rendered["tooltip"]
     assert "orders" in rendered["tooltip"]
 
@@ -186,7 +186,7 @@ def test_weekly_totals_runtime_has_iso_columns_sticky_edges_totals_and_configura
     assert "flex:0 0 110px" in rendered["html"]
     assert "position:sticky;left:0" in rendered["html"]
     assert "position:sticky;right:0" in rendered["html"]
-    assert "TOTAL" in rendered["html"]
+    assert "ИТОГО" in rendered["html"]
     assert "2026-08-31" in rendered["tooltip"]
     assert result["draft"]["visual_contract"]["geometry"]["preserve_manual"] is True
 

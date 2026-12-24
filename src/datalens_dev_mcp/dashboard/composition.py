@@ -27,11 +27,6 @@ RESERVED_PARAMETERS = frozenset(
 )
 
 
-def compose_dashboard_patch(current: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
-    """Apply only the requested mapping paths; arrays and geometry remain untouched unless supplied."""
-    return semantic_merge(current, patch)
-
-
 def apply_dashboard_patch(current: dict[str, Any], patch: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """Edit addressed native tab records without resending or replacing their neighbors."""
     from jsonschema import Draft202012Validator
@@ -66,6 +61,12 @@ def apply_dashboard_patch(current: dict[str, Any], patch: dict[str, Any]) -> tup
     # Keep the complete intended array privately for normal saved readback and
     # reconciliation. Only the compact identity-addressed delta enters the tool call.
     desired: dict[str, Any] = {"data": {"tabs": deepcopy(tabs)}}
+    if "description" in patch:
+        annotation = entry.get("annotation")
+        if annotation is not None and not isinstance(annotation, dict):
+            raise InputContractError("dashboard_patch requires an object or null at annotation")
+        entry["annotation"] = {**(annotation or {}), "description": patch["description"]}
+        desired["annotation"] = {"description": patch["description"]}
     if "entry" in proposed:
         desired = {"entry": desired}
     return proposed, desired
@@ -104,7 +105,7 @@ def _edit_dashboard_collection(
                         TypeAdapter(carrier).validate_python(row)
                     except ValidationError as exc:
                         raise InputContractError(
-                            f"dashboard_patch {name}.add is not supported by the SDK 3.0.0 native control carrier; "
+                            f"dashboard_patch {name}.add is not supported by the SDK 3.4.0 native control carrier; "
                             "supply a complete supported control/group_control before dispatch") from exc
                 result.append(deepcopy(row))
             else:
@@ -121,6 +122,20 @@ def _edit_dashboard_collection(
                             raise InputContractError(f"dashboard_patch {name}.group requires a native group_control")
                         updated["data"]["group"] = _edit_dashboard_collection(
                             updated["data"].get("group", []), row["group"], ("id",), f"{name}.group")
+                    if "charts" in row:
+                        if "tabs" in row.get("patch", {}).get("data", {}) or "group" in row:
+                            raise InputContractError("Use exactly one collection for the widget tab edit")
+                        if updated.get("type") != "widget" or not isinstance(updated.get("data"), dict):
+                            raise InputContractError(f"dashboard_patch {name}.charts requires a widget")
+                        charts = _edit_dashboard_collection(
+                            updated["data"].get("tabs", []), row["charts"], ("id",), f"{name}.charts")
+                        if not charts or sum(tab.get("isDefault") is True for tab in charts) != 1:
+                            raise InputContractError("dashboard_patch charts require exactly one default tab")
+                        for chart in charts:
+                            if (not chart.get("chartId") or not chart.get("title")
+                                    or not isinstance(chart.get("params"), dict)):
+                                raise InputContractError("A chart tab requires chartId, title, and params")
+                        updated["data"]["tabs"] = charts
                     result[matches[0]] = updated
     return result
 
@@ -259,16 +274,16 @@ def _validate_typed_dashboard_tabs(contract: dict[str, Any]) -> list[dict[str, s
                 )
                 continue
             kind = item.get("kind")
-            if kind not in {"chart", "external_selector", "selector_group", "title", "text"}:
+            if kind not in {"chart", "chart_group", "external_selector", "selector_group", "title", "text", "image", "neuro_widget"}:
                 issues.append(
                     {
                         "code": "dashboard_item_kind_invalid",
                         "path": f"{item_path}/kind",
-                        "message": "dashboard item kind must be chart, external_selector, selector_group, title or text",
+                        "message": "dashboard item kind must be chart, chart_group, external_selector, selector_group, title, text, image or neuro_widget",
                     }
                 )
             at = item.get("at")
-            if not isinstance(at, (list, tuple)) or len(at) != 4 or any(type(value) is not int for value in at):
+            if not isinstance(at, (list, tuple)) or len(at) not in ({3, 4} if kind == "selector_group" else {4}) or any(type(value) is not int for value in at):
                 issues.append(
                     {
                         "code": "dashboard_item_at_invalid",
@@ -276,6 +291,22 @@ def _validate_typed_dashboard_tabs(contract: dict[str, Any]) -> list[dict[str, s
                         "message": "dashboard item at must contain four integers",
                     }
                 )
+            if kind == "chart_group":
+                charts = item.get("charts")
+                if not isinstance(charts, list) or not charts or any(not isinstance(chart, dict) for chart in charts):
+                    issues.append({"code": "chart_group_invalid", "path": f"{item_path}/charts",
+                                   "message": "chart_group requires nonempty chart objects"})
+                else:
+                    if sum(bool(c.get("main", c.get("default"))) for c in charts) > 1:
+                        issues.append({"code": "chart_group_multiple_defaults", "path": f"{item_path}/charts",
+                                       "message": "Only one chart can be the default"})
+                    for k, chart in enumerate(charts):
+                        value = chart.get("chart_id")
+                        if isinstance(value, dict) and set(value) == {"$object_ref"}:
+                            value = value["$object_ref"]
+                        if not isinstance(value, str) or not value or not chart.get("title"):
+                            issues.append({"code": "chart_group_identity_missing", "path": f"{item_path}/charts/{k}",
+                                           "message": "Each view requires a chart_id or reference and a title"})
             if kind in {"chart", "external_selector"}:
                 chart_id = item.get("chart_id")
                 reference = isinstance(chart_id, dict) and set(chart_id) == {"$object_ref"} and isinstance(chart_id["$object_ref"], str) and bool(chart_id["$object_ref"])
@@ -385,3 +416,22 @@ def bind_object_references(value: Any, ids: dict[str, str]) -> Any:
     if isinstance(value, list):
         return [bind_object_references(item, ids) for item in value]
     return value
+
+
+def manual_input_field_types(snapshot: dict[str, Any]):
+    """Exact V2 control paths; never recursively discard similarly named fields."""
+    entry = snapshot.get("entry", snapshot)
+    prefix = "/entry" if "entry" in snapshot else ""
+    for ti, tab in enumerate((entry.get("data") or {}).get("tabs", [])):
+        for collection in ("items", "globalItems"):
+            for ii, item in enumerate(tab.get(collection, [])):
+                data = item.get("data") or {}
+                path = f"{prefix}/data/tabs/{ti}/{collection}/{ii}/data"
+                controls = [(data, path)] if item.get("type") == "control" else []
+                if item.get("type") == "group_control":
+                    controls = [(member, f"{path}/group/{gi}") for gi, member in enumerate(data.get("group", []))]
+                for control, cp in controls:
+                    source = control.get("source") or {}
+                    if (control.get("sourceType") == "manual" and source.get("elementType") == "input"
+                            and "fieldType" in source):
+                        yield source, cp + "/source/fieldType"

@@ -66,3 +66,70 @@ Existing offline checks cover response-before-unwind, late-response suppression,
 cancellation and dispatch barriers, and unchanged input rejection. A direct
 source/provider read is a separate evidence level; native host acceptance still
 requires loading this build and repeating the affected scoped scenario.
+
+## Mutation evidence transitions
+
+The same per-item evidence applies to create, update and publish; delete also
+requires exact absence readback through the cleanup owner.
+
+| Observation | Effect evidence | Next action |
+| --- | --- | --- |
+| Never dispatched / explicit single-request rejection | not_applied | Correct the cause; resume only eligible items |
+| Dispatched, response lost | unknown | Read-only reconcile; no new-ID replay |
+| ACK received, readback pending/failed | applied, verification incomplete | Retain ID/ACK; reconcile the exact branch |
+| Readback differs | ACK stays applied if received; otherwise unknown | Preserve uncertainty; do not replay |
+| Exact readback verified | applied, completed | Preserve completed item |
+| Receipt storage failed after ACK | in-memory applied evidence, older durable record | Retain returned receipt; no replay |
+
+New IDs are rejected for unresolved matching intents or overlapping targets in
+the same provider scope. Known applied is distinct from Dataset validation or
+rendered correctness. Invalid Dataset findings keep the save outcome but return
+`ok=false` and `task_complete=false`. Fresh verified reconciliation clears stale
+transport diagnostics. Cleanup retains its separate exact-absence semantics.
+
+
+## Historical acknowledged writes (1.2.28)
+
+The existing public reconcile operation now separates historical effect from
+verification. It can resolve an acknowledged ordinary update/publish after a
+complete exact current target read, without claiming historical content success.
+The additive `resolved` status retains `ok=false`, `task_complete=false` and
+`verification_status=historical_content_unverified`; only `completed` means
+verified content. A new independent change requires fresh explicit CAS.
+Receipts without provider scope use their retained tenant/workbook/entry identity
+as a fixed scope anchor. Missing or conflicting evidence keeps the hold; later
+reads cannot replace the anchor. Legacy `write_returned=true` recovers ACK evidence
+without replay, and prior states/errors stay in history. Store-version CAS and
+short process locks prevent concurrent reconciliation from overwriting a newer
+receipt. Reconciliation is idempotent after resolution. Unknown effects and async
+connection operations remain blocked, including attempts with a new ID.
+
+Manual input `source.fieldType` is rejected before dispatch with its exact path
+and applicable example. Only the observed legacy manual-input string field is
+normalized during comparison; required fields, parameter values, list order,
+Dataset and date control field types remain significant. Diagnostic values are
+bounded and redacted. SDK nested entry revisions are extracted; a returned
+precondition revision is retained separately and never labeled post-write.
+
+Existing lifecycle, interruption, SDK, compact receipt, dashboard, runtime and
+cleanup checks cover the changed paths. Offline checks do not establish native
+activation, live provider normalization or Browser rendering; those require
+separate run-owned acceptance and cleanup.
+
+## Lost dashboard create acknowledgements
+
+Workbook dashboard creation freezes the SDK payload and persists a random metadata
+correlation marker before dispatch. A missing ID triggers bounded read-only lookup
+across dashboard candidates, independent of their current names. Exactly one marker
+match with complete inventory and candidate reads recovers the target; full saved
+content verification is still required. No second create is sent. Metadata from a
+raw import is preserved except that the reserved create marker is replaced.
+
+Existing SDK transport cases cover cloud/enterprise, typed/raw creation, HTTP 500
+after application, lost response, missing/duplicate markers, incomplete inventory,
+failed reads, wrong workbook, content drift and later reconciliation. An unmarked
+legacy request cannot be resolved from a name match or empty listing. Audit entry
+updates describe current last-update state and are not a request-status endpoint.
+
+Wire validation reports the exact template bytes before the runtime marker, not
+the final dispatched byte hash. Provider error diagnostics retain the latter.

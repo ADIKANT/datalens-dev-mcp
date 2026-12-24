@@ -1,24 +1,12 @@
-# Wizard Charts
+# Native Wizard authoring
 
-`wizard_native` is the primary route for new standard DataLens charts. It uses
-the official Wizard read/create/update lifecycle and one of the 16 canonical
-visualization IDs documented in `docs/datalens/wizard_chart_templates.md`.
-`wizard_map_native` remains accepted as an alias for `geolayer`.
+Preserve existing Wizard objects. Start new standard charts in Wizard. For a saved object read the full target through `dl_object_get`, including the selected revision, datasets, layers and native settings.
 
-Route selection happens before transport. Standard semantics select Wizard;
-JavaScript is selected only by explicit request or registered capability gap.
-Existing objects retain the technology and visualization ID from fresh saved
-readback unless the user explicitly asks for migration.
+1. Resolve the actual dataset field GUIDs, dimensions, measures, aggregations and formats. Check aliases, sorting, filters and the source's available functions.
+2. Inspect native features by visualization and installation through `dl_capabilities`. Select the [native options](wizard_chart_templates.md) supported by that type and layer. For a recipe use the [registered bindings](template_family_implementation_matrix.md).
+3. Check the proposed object through `dl_object_diff`. Preserve missing or unknown settings that are outside the requested edit. Report any effect that cannot be represented in this installation.
+4. Save with the latest revision guard, check the actual configuration and verify [data](../data-validation.md). When release is requested, publish the verified saved revision, then check published state and the rendered result.
 
-Configuration and payload-plan schemas are
-`schemas/wizard-chart-config.schema.json` and
-`schemas/wizard-payload-plan.schema.json`. The compiler lives in
-`src/datalens_dev_mcp/pipeline/wizard_templates.py`, prefers a fresh same-ID
-saved seed, sanitizes create identities, rebinds dataset/field GUIDs, and falls
-back to the committed canonical template. It never claims live verification
-for an offline template.
+Use [chart selection](../route-policy_en.md) and [field rules](datasets_connectors_fields.md) when evaluating a new design.
 
-Maps additionally require geo evidence; bubble additionally requires a size
-role. Stale, published-branch, mismatched, or identity-bearing create seeds are
-blocked or sanitized according to the validation report. Unknown IDs cannot be
-created and can only be preserved on update from fresh saved readback.
+[Archived edition for v1.7.2](https://github.com/ADIKANT/datalens-dev-mcp/blob/v1.7.2/docs/datalens/wizard_charts.md)
