@@ -71,6 +71,12 @@ def _dataset_query(
             raise ValueError(f"unsupported Dataset filter operation: {operation}")
         window = selector.get("window")
         date_input = selector.get("date_input")
+        # The range picker emits UTC boundaries, including 23:59:59.999Z.
+        # Only infer calendar semantics from a confirmed date column. An
+        # explicit timestamp/zone contract remains authoritative.
+        if (date_input is None and selector.get("time_zone") is None and operation in {"GTE", "LTE", "BETWEEN"}
+                and by_guid[guid].get("data_type") == "date"):
+            date_input = "utc_calendar_date"
         if date_input is not None and date_input not in {"utc_calendar_date", "iso_datetime", "project_calendar_date"}:
             raise ValueError("date_input must be utc_calendar_date, project_calendar_date or iso_datetime")
         zone = selector.get("time_zone")
@@ -329,10 +335,17 @@ const summary = key => {
 """
     source["prepare_js"] += "const value = summary('current');\nmodule.exports = {value, "
     if comparison:
-        source["prepare_js"] += "previous: summary('previous'), previous_period: rows.length ? rows[rows.length - 1].label : '', "
+        # A separate measure on the same row can be a target, not a prior observation.
+        label = ((presentation or {}).get("comparison", {}).get("label")
+                 or bindings["comparison"].get("label") or titles[2])
+        source["prepare_js"] += "previous: summary('previous'), previous_period: " + json.dumps(label, ensure_ascii=False) + ", "
     if sparkline:
         source["prepare_js"] += "points: rows.map(row => ({date: row.label, value: row.current})), "
-    source["prepare_js"] += "current_period: rows.length ? rows[rows.length - 1].label : '', state: value === null ? 'no_data' : 'ready'};\n}\n"
+    source["prepare_js"] += """current_period: !rows.length ? '' : mode === 'sum' && rows.length > 1 ?
+  rows[0].label + ' – ' + rows[rows.length - 1].label : rows[rows.length - 1].label,
+state: value === null ? 'no_data' : 'ready'};
+}
+"""
     return source
 
 

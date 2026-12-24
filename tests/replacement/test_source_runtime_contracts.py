@@ -514,3 +514,28 @@ def test_nonadditive_entity_keys_and_weights_reach_renderer_unchanged(tmp_path):
             assert [r['total'] for r in actual['rows']] == [2, 3]
         if key == 'weighted':
             assert [r['total'] for r in actual['rows']] == [0.5, 1.0]
+
+
+def test_calendar_picker_filters_two_weeks_without_an_extra_monday_and_resets():
+    from datetime import date, timedelta
+
+    binding = _dataset_bindings()
+    binding["fields"].append({"guid": "dt", "title": "Day", "type": "DIMENSION", "data_type": "date"})
+    for name, operation in (("start", "GTE"), ("end", "LTE")):
+        binding["selectors"].append({"param_name": name, "field_guid": "dt", "operation": operation,
+                                     "empty_selection": "all"})
+    source = matrix_dataset_source(binding)
+    selected = {"start": ["2026-11-02T00:00:00.000Z"], "end": ["2026-11-15T23:59:59.999Z"]}
+    first, last = _run_sources(source, selected)["where"]
+    days = [date(2026, 11, 1) + timedelta(days=n) for n in range(16)]
+    actual = [d for d in days if first["values"][0] <= d.isoformat() <= last["values"][0]]
+    assert first["operation"] == "GTE" and last["operation"] == "LTE"
+    assert actual == days[1:-1] and len({d.isocalendar().week for d in actual}) == 2
+    one = _run_sources(source, {**selected, "start": "2026-11-15"})["where"]
+    assert [i["values"] for i in one] == [["2026-11-15"], ["2026-11-15"]]
+    cleared = _run_sources(source, {"start": [], "end": [""], "region_filter": "west"})["where"]
+    assert [i["values"] for i in cleared] == [["west"]]
+    binding["selectors"][-1].update(date_input="project_calendar_date", time_zone="Europe/Moscow")
+    assert _run_sources(matrix_dataset_source(binding), selected)["where"][-1]["values"] == ["2026-11-16"]
+    binding["fields"][-1]["data_type"] = "genericdatetime"
+    assert _run_sources(matrix_dataset_source(binding), selected)["where"][0]["values"] == selected["start"]

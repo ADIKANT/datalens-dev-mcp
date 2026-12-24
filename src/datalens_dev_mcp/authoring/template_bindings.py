@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from copy import deepcopy
+from datetime import date as calendar_date
 from functools import lru_cache
 from importlib.resources import files
 from typing import Any
@@ -109,12 +110,26 @@ def select_template(family: str, supplied: Mapping, locale: str) -> tuple[dict, 
         parameter.setdefault("name", "time_step")
         parameter.setdefault("label", "Time step" if en else "Шаг")
         parameter.setdefault("default", "auto")
-        titles = ("Auto", "Day", "Week", "Month") if en else ("Авто", "День", "Неделя", "Месяц")
-        steps = _STEPS[:4]
-        bindings.setdefault("options", [{"title": t, "value": v} for t, v in zip(titles, steps, strict=True)])
+        titles = (("Auto", "Day", "Week", "Month", "Quarter", "Year") if en else
+                  ("Авто", "День", "Неделя", "Месяц", "Квартал", "Год"))
+        captions = dict(zip(_STEPS, titles, strict=True))
+        bindings.setdefault("options", list(_STEPS[:4]))
         choices = step_options(bindings["options"])
         if not choices or choices != tuple(step for step in _STEPS if step in choices):
             raise InputContractError("/bindings/options: choose ordered steps from auto, day, week, month, quarter, year")
+        bindings["options"] = [option if isinstance(option, Mapping) else {"title": captions[option], "value": option}
+                               for option in bindings["options"]]
+    elif bindings.get("template") == "static-selector" and locale == "ru" and isinstance(bindings.get("options"), list):
+        # A title/value pair is a deliberate caption. Keep the parameter itself unchanged.
+        for index, option in enumerate(bindings["options"]):
+            if not isinstance(option, str) or len(option) != 10:
+                continue
+            try:
+                day = calendar_date.fromisoformat(option)
+            except ValueError:
+                continue
+            if day.isoformat() == option:
+                bindings["options"][index] = {"title": day.strftime("%d.%m.%Y"), "value": option}
     return bindings, layout
 
 
@@ -214,6 +229,26 @@ def _supports_sum(bindings: Mapping, contract: Mapping) -> bool:
         item.get("unit") == "%" or item.get("format") in ("fraction", "percent")) for item in series)
 
 
+def category_order(bindings: Mapping, contract: Mapping) -> str:
+    view = bindings["view"]
+    requested = bindings.get("category_order")
+    if view not in ("horizontal_bar", "bullet", "grouped_bar", "stacked_100"):
+        if requested is not None:
+            raise InputContractError("/bindings/category_order: choose horizontal, bullet or grouped bars")
+        return "source"
+    if bindings.get("sort") and requested not in (None, "source"):
+        raise InputContractError("/bindings/category_order conflicts with Dataset sort")
+    if requested in ("source", "label"):
+        return requested
+    if not requested and ("row_fields" not in bindings or bindings.get("sort")):
+        return "source"
+    if view in ("grouped_bar", "stacked_100") and not _supports_sum(bindings, contract):
+        if requested:
+            raise InputContractError("/bindings/category_order: group totals need additive amounts and metric.additive=true")
+        return "label"
+    return "value_desc"
+
+
 def check_template_inputs(recipe: Mapping, bindings: Mapping, layout: Mapping, contract: Mapping) -> None:
     family = recipe["id"]
     extra = _RENDER_KEYS.intersection(bindings)
@@ -223,6 +258,8 @@ def check_template_inputs(recipe: Mapping, bindings: Mapping, layout: Mapping, c
     if extra:
         raise InputContractError(f"/bindings/{min(extra)}: packaged renderer is fixed. Bind data in source or row_fields")
     routes = {"source", "prepared_data", "direct_source", "dataset_source", "row_fields"}.intersection(bindings)
+    if bindings.get("sort") and routes and "row_fields" not in routes:
+        raise InputContractError("/bindings/sort: use row_fields or set the order in the source")
     if len(routes) > 1:
         raise InputContractError("/bindings: choose one source route, got " + ", ".join(sorted(routes)))
     for route in ("source", "direct_source", "dataset_source"):

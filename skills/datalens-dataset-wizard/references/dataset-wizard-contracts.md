@@ -248,6 +248,8 @@ Choose a [view for the comparison](../../datalens-dashboard/references/decision-
 - For `geolayer`, roles may be empty. Each layer needs one geometry field. Use `geopoint` for points, clusters and heatmaps, `polygon` for `geopolygon` and `polyline` for lines. Supply lists of GUIDs for `tooltips` and `labels`, for example `{"type":"geopoint","geopoint":"location","tooltips":["branch"]}`. Resolve the real geometry type and check a known location. A place name alone does not supply coordinates.
 - Validate structure even while waiting for the Dataset. Once bound, verify field membership, type and layer order in the prepared request, then in saved and published readback as applicable. A successful local projection leaves the native UI, query execution and provider limits unverified.
 
+On v3 a layer can refer to a chart-local `DIMENSION` with `data_type="geopoint"` and a formula such as `GEOPOINT(55.7, 37.6)`. Bind the local GUID in the layer. Check latitude and longitude order against a known location and verify the point count and total after filtering. A coordinate pair belongs to a dimension.
+
 ## Chart-local fields and styling
 
 For a [window measure with parameter dates](window-date-parameters.md), check the condition and the window together. `window_date_parameter_unverified` is an advisory. Keep the formula intact and compare both branches and reset.
@@ -327,6 +329,16 @@ For `bar` and `bar_100p`, count measures on `x`. For `column`, `column_100p`, `l
 Replace the example GUIDs with verified fields from the dataset. Check the units and grain of actual and target before comparing them. Keep a key for multiple measures, a category in `colors` or `shapes`, or a gradient scale. For a category split, bind its dimension to `roles.colors` and use `dimension_colors` for fixed category colors. Keep `measure_colors` for series keyed by measure. A single measure with plain labels usually needs no legend. `legend_redundant` is advisory. Preserve explicit settings, including a separate shared legend.
 
 In the prepared v3 request and saved chart check `chartSettings.legendMode`, the fields on each axis, displayed titles and color assignments. In the published view check all series, filter to one category and reset. Verify that colors stay attached to the same measures. For an expressly requested QL chart inspect its own `extraSettings.legendMode` and the measure placeholder. Check the active contract before any write.
+
+### Compare measures and stages in Wizard v3
+
+For one category and several measures on a single bar or column axis, the builder places the measures side by side. Check the category followed by `Measure Names` in the prepared axis. Use `bar_mode="stacked"` for additive parts of a whole. Grouping excludes a separate color split, overlap and stack totals. A normalized stack needs a verified denominator. Check the displayed labels against a hand-calculated share. With a category split the builder leaves implicit labels off unless a profile enables them. Set `presentation.labels.visible=false` on the chart when the amounts obscure the shares or lines cross.
+
+When a chart compares several measures, `chartSettings.tooltipSum` defaults to `"off"` where supported. Enable `tooltip_sum="on"` only for an interpretable sum. A useful hover on actual and plan gives both numbers. Check a crossing, a missing observation and the last period.
+
+For a funnel with one measure per stage, supply `roles.measures` in process order, for example `["ordered","shipped","accepted"]`. Omit the dimension and map `measure_colors` by GUID. In the prepared and published chart verify `Measure Names` in dimensions, the displayed stage titles in the color map and `Measure Values` for shared labels. For a long-format dataset keep its real stage dimension and a single measure. Check stage names, order, values and units in the widget even when the data response is correct.
+
+For shared `Measure Values` labels in a funnel or series chart, `point_label_precision=0` rounds just the label. Keep measure precision in `formats` or `presentation.labels.precision`. Large indicator colors need contrast on both light and dark backgrounds. For `indicator_contrast_low` check the rendered number on each theme and retain explicit user colors unless a change was requested.
 
 ## Native visualization settings
 

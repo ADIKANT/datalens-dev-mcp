@@ -18,16 +18,33 @@ def bindings():
     }
 
 
-def test_kpi_latest_is_chronological_and_preserves_missing_values():
-    source = kpi_dataset_source({**bindings(), "value_mode": "last"})
-    rows = [{"date": "2026-02-02", "current": None, "previous": 3}, {"date": "2026-02-01", "current": 2, "previous": 1}]
+def _kpi_rows(source, rows):
     script = "const Editor={getLoadedData:()=>({source:[{event:'metadata'}]})};\n"
     script += "const require=()=>({getDatasetRows:()=>" + json.dumps(rows) + "});\n"
     script += source["prepare_js"] + "\nconsole.log(JSON.stringify(module.exports));"
-    result = json.loads(subprocess.check_output(["node", "-e", script], text=True))
+    return json.loads(subprocess.check_output(["node", "-e", script], text=True))
+
+
+def test_kpi_latest_is_chronological_and_preserves_missing_values():
+    source = kpi_dataset_source({**bindings(), "value_mode": "last"})
+    rows = [{"date": "2026-02-02", "current": None, "previous": 3}, {"date": "2026-02-01", "current": 2, "previous": 1}]
+    result = _kpi_rows(source, rows)
+    assert result["current_period"] == "2026-02-02" and result["previous_period"] == "previous"
     assert result["value"] is None
     assert result["previous"] == 3
     assert result["points"][0] == {"date": "2026-02-01", "value": 2}
+
+
+def test_kpi_sum_names_the_reference_and_keeps_the_observed_span():
+    data = bindings()
+    data["metric"]["additive"] = True
+    data["comparison"]["label"] = "Target"
+    source = kpi_dataset_source({**data, "value_mode": "sum"})
+    result = _kpi_rows(source, [{"date": "2026-02-02", "current": 5, "previous": 3},
+                                {"date": "2026-02-01", "current": 2, "previous": 1}])
+    assert (result["value"], result["previous"]) == (7, 4)
+    assert result["current_period"] == "2026-02-01 – 2026-02-02" and result["previous_period"] == "Target"
+    assert _kpi_rows(source, [])["state"] == "no_data"
 
 
 def test_kpi_never_infers_sum_for_nonadditive_metric():

@@ -752,3 +752,165 @@ def test_installed_shared_control_example_through_public_tools(tmp_path):
     assert call_tool("dl_editor_validate", {"drafts": original})["structuredContent"]["ok"]
     assert any(issue["code"] == "selector_default_mismatch" and issue["path"].endswith("consumers/1")
                for issue in failed["items"][0]["errors"])
+
+
+def test_picker_display_labels_leave_values_and_custom_captions_alone():
+    steps = ["auto", "day", "week", "month", "quarter", "year"]
+    picker = compile_recipe("selector", {"template": "time-step-selector", "options": steps,
+                                         "consumers": ["sales", "volume"]})["draft"]
+    control = runtime(picker)["native"]["controls"][0]
+    assert [o["title"] for o in control["content"]] == ["Авто", "День", "Неделя", "Месяц", "Квартал", "Год"]
+    assert [o["value"] for o in control["content"]] == steps
+    assert picker["placement"]["consumers"] == ["sales", "volume"]
+    days = {"template": "static-selector", "parameter": {"name": "day", "label": "Day", "default": "2024-02-29"},
+            "options": ["2024-02-29", {"title": "Closing", "value": "2024-03-01"}], "consumers": ["sales"]}
+    selector = compile_recipe("selector", days)["draft"]
+    assert runtime(selector)["native"]["controls"][0]["content"] == [
+        {"title": "29.02.2024", "value": "2024-02-29"}, {"title": "Closing", "value": "2024-03-01"}]
+    english = compile_recipe("selector", days, presentation={"locale": "en"})["draft"]
+    assert runtime(english)["native"]["controls"][0]["content"][0]["title"] == "2024-02-29"
+
+
+def _bound(template, roles, **kwargs):
+    types = {"date": "date", "value": "float", "target": "float"}
+    return {"template": template, "dataset_id": "example", "metric": {"label": "Sales", "additive": True},
+            "row_fields": {role: "id-" + role for role in roles},
+            "fields": [{"title": role, "guid": "id-" + role,
+                        "data_type": types.get(role, "string")} for role in roles], **kwargs}
+
+
+def test_combo_preserves_measure_identity_when_the_heading_describes_the_question():
+    spec = _bound("combo-time-series", ["date", "value", "target"])
+    rows = [{"date": f"2025-{month:02}-01", "value": 1_000_000_000 + 10 * month, "target": 1_200_000_000 + month}
+            for month in reversed(range(1, 13))]
+    style = {"visible_title": {"text": "Where does the plan fall short?"},
+             "color_plan": {"measures": {"id-value": "#228877", "id-target": "#883355"}}}
+    draft = compile_recipe("period_series", spec, presentation=style)["draft"]
+    result = runtime(draft, records=rows, width=560, height=322, focus="combo-bucket-11")
+    actual, target = result["model"]["series"]
+    assert (actual["name"], actual["color"], actual["role"]) == ("Sales", "#228877", "actual")
+    assert (target["name"], target["color"], target["role"]) == ("План", "#883355", "target")
+    assert actual["values"] == [r["value"] for r in reversed(rows)]
+    assert target["values"] == [r["target"] for r in reversed(rows)]
+    assert "1 000 000 120" in result["tip"] and "1 200 000 012" in result["tip"]
+    assert int(re.search(r'<svg viewBox="0 0 (\d+)', result["html"])[1]) <= 560
+    assert len(set(re.findall(r'data-id="combo-bucket-\d+"', result["html"]))) == 12
+
+    def bar_labels(view):
+        return re.findall(r'<text[^>]*font-weight="600"[^>]*>([^<]+)</text>', view["html"])
+
+    assert not bar_labels(result)
+    assert "1 000 000 120" in bar_labels(runtime(draft, records=rows, width=1680, height=322))
+    assert len(result["raw"]) > 12
+    one = compile_recipe("period_series", {**spec, "date": {"series_label": "Net", "target_label": "Budget"}},
+                         presentation={"labels": {"visible": False}})["draft"]
+    assert [v["name"] for v in runtime(one, records=rows[:1])["model"]["series"]] == ["Net", "Budget"]
+    assert not runtime(one, records=[])["model"]["series"]
+
+
+def test_picker_warns_about_incompatible_calendar_interpretation_and_default():
+    picker = compile_recipe("selector_group", {"template": "date-range-selector", "object_name": "Interval",
+        "controls": [{"name": "start", "type": "range-datepicker", "param_to": "end", "label": "Period",
+                      "default": ["2025-01-01"], "default_to": "2025-01-15"}],
+        "consumers": ["period_series"], "prepared_data": {"rows": []}})["draft"]
+    filters = [{"param_name": p, "operation": op, "field_guid": "id-date", "empty_selection": "all",
+                "date_input": "project_calendar_date", "time_zone": "Europe/Moscow"}
+               for p, op in (("start", "GTE"), ("end", "LTE"))]
+
+    def codes():
+        consumer = compile_recipe("period_series", _bound("line-chart", ["date", "value"], selectors=filters))["draft"]
+        batch = validate_drafts([picker, consumer])
+        assert batch["ok"], batch
+        return {w["code"] for w in batch["items"][0]["warnings"]}
+
+    expected = {"selector_range_default_mismatch", "selector_calendar_boundary_review"}
+    assert expected <= codes()
+    for field, value in zip(filters, ["2025-01-01", "2025-01-15"], strict=True):
+        field.pop("time_zone")
+        field.update(date_input="utc_calendar_date", default=[value])
+    assert expected.isdisjoint(codes())
+
+
+def test_ranked_dataset_rows_are_stable_across_filters_and_keep_the_source_override():
+    grouped = _bound("grouped-bar", ["label", "value", "series"])
+    rows = [{"label": label, "series": part, "value": amount} for label, part, amount in
+            [("C", "y", 4), ("B", "y", 7), ("A", "x", 4), ("B", "x", 5), ("C", "x", 0)]]
+
+    def model(spec, data=rows):
+        draft = compile_recipe("category_chart", spec)["draft"]
+        return runtime(draft, records=data)["model"]
+
+    for template in ("grouped-bar", "stacked-100"):
+        data = model({**grouped, "template": template})
+        assert [(r["label"], r["series"]) for r in data["rows"]] == [
+            ("B", "x"), ("B", "y"), ("A", "x"), ("C", "x"), ("C", "y")]
+        assert [s["label"] for s in data["legend"]] == ["x", "y"]
+        assert data["rows"] == model({**grouped, "template": template}, rows[::-1])["rows"]
+        if template == "stacked-100":
+            assert data["rows"][0]["percent"] == pytest.approx(5 / 12 * 100)
+    assert [r["label"] for r in model({**grouped, "category_order": "source"})["rows"]] == list("CBABC")
+    grouped["metric"].pop("additive")
+    ranking = compile_recipe("category_chart", grouped)
+    assert "category_order_review" in {w["code"] for w in ranking["warnings"]}
+    assert [r["label"] for r in model(grouped)["rows"]] == list("ABBCC")
+    grouped["metric"]["additive"] = False
+    with pytest.raises(ValueError, match="additive"):
+        model({**grouped, "category_order": "value_desc"})
+    plain = _bound("horizontal-bar", ["label", "value"])
+    unique = [{"label": k, "value": v} for k, v in [("Z", 2), ("A", 4), ("F", 0), ("C", None)]]
+    assert [r["label"] for r in model(plain, unique)["rows"]] == list("AZFC")
+    assert [r["label"] for r in model(_bound("bullet-actual-target", ["label", "value", "target"]),
+                                      [{**r, "target": 5} for r in unique])["rows"]] == list("AZFC")
+    assert [r["label"] for r in model({**plain, "sort": [{"field_guid": "id-label", "direction": "asc"}]},
+                                      unique)["rows"]] == list("ZAFC")
+    assert [r["label"] for r in model({**plain, "template": "funnel"}, unique[:3])["rows"]] == list("ZAF")
+
+
+def test_static_examples_keep_meaning_and_readable_labels_at_widget_size():
+    from datalens_dev_mcp.authoring.template_bindings import family_examples
+
+    def example(recipe, name):
+        return family_examples(recipe)[name]["bindings"]
+
+    args = example("heatmap", "matrix-heatmap")
+    heatmap = compile_recipe("heatmap", args, presentation={"visible_title": {"text": "Daily checks"}})["draft"]
+    cells = runtime(heatmap)["html"]
+    assert "Daily checks" not in cells and args["metric"]["label"] in cells
+    assert heatmap["placement"]["source_kind"] == "prepared"
+    flow = compile_recipe("sankey", {"template": "sankey", "metric": {"label": "Count"},
+        "prepared_data": {"rows": [{"source": "A & B", "target": "Federal outlets", "value": 6_849_000}]}})["draft"]
+    flow_view = runtime(flow, width=480)
+    assert "A &amp; B" in flow_view["html"]
+    assert re.search(r'white-space:nowrap[^>]*>6 849 000</span>', flow_view["html"])
+    assert "6 849 000" in flow_view["tip"]
+    columns = example("editor_table", "status-table")
+    small = compile_recipe("editor_table", columns)["draft"]
+    head = runtime(small)["native"]["head"]
+    assert 300 <= sum(item["width"] for item in head) <= 370
+    columns["columns"][0]["width"] = 200
+    assert runtime(compile_recipe("editor_table", columns)["draft"])["native"]["head"][0]["width"] == 200
+    numbers = example("comparison_matrix", "comparison-matrix")
+    matrix = compile_recipe("comparison_matrix", numbers)["draft"]
+    header = runtime(matrix, width=610)["html"].split('role="columnheader"')[2].split("</div>")[0]
+    assert "Предыдущий" in header and int(re.search(r'height:(\d+)px', header)[1]) >= 44
+
+
+def test_noncalendar_kpi_reserves_trend_space_and_names_the_comparison_base():
+    args = {"template": "kpi-value-delta-sparkline", "metric": {"label": "Orders", "precision": 0},
+            "prepared_data": {"value": 1015, "previous": 1000, "points": [
+                {"date": "2025-01-01", "value": 7}, {"date": "2025-01-02", "value": 9}]}}
+    result = compile_recipe("kpi_sparkline", args)
+    assert result["draft"]["placement"]["suggested_height"] == 8
+    assert "comparison_context_missing" in {w["code"] for w in result["warnings"]}
+    assert "База сравнения" in runtime(result["draft"])["html"]
+    args["prepared_data"]["previous_period"] = "План за год"
+    result = compile_recipe("kpi_sparkline", args, presentation={"geometry": {"height": 6}})
+    assert result["draft"]["placement"]["suggested_height"] == 6
+    assert "comparison_context_missing" not in {w["code"] for w in result["warnings"]}
+    view = runtime(result["draft"], width=270, height=104, focus="kpi-previous")
+    assert "План за год" in view["tip"] and "Предыдущий" not in view["tip"]
+    html = view["html"]
+    assert "План за год" in html and "+1,5%" in html
+    assert int(re.search(r'<svg width="\d+" height="(\d+)"', html)[1]) >= 18
+    compact = compile_recipe("kpi_sparkline", args, presentation={"labels": {"percent_precision": 2}})["draft"]
+    assert "+1,50%" in runtime(compact)["html"]

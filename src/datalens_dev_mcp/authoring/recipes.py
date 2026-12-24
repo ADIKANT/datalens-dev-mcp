@@ -104,6 +104,10 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
             schema["required"] = ["metric"]
             schema["anyOf"] = [{"required": ["rows", "columns"]}, {"required": ["template"]}]
         if recipe_id == "period_series":
+            schema["properties"]["date"]["properties"].update({
+                "series_label": {"type": "string", "minLength": 1},
+                "target_label": {"type": "string", "minLength": 1},
+            })
             schema["properties"]["date"]["properties"]["source_grain"] = {
                 "enum": list(SOURCE_STEPS),
                 "description": "One source value per calendar period starting on its first day. "
@@ -142,6 +146,18 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
             "description": "Output row budget for a Dataset binding. Inspect summary.source_plan for the extra coverage row.",
         }
     if supports_rows:
+        schema["properties"]["sort"] = {
+            "type": "array", "description": "Dataset ordering for row_fields, before the coverage limit.",
+            "items": {"type": "object", "required": ["field_guid", "direction"], "additionalProperties": False,
+                      "properties": {"field_guid": {"type": "string", "minLength": 1},
+                                     "direction": {"enum": ["asc", "desc"]}}},
+        }
+        if recipe_id == "category_chart":
+            schema["properties"]["category_order"] = {
+                "enum": ["source", "label", "value_desc"],
+                "description": "Order horizontal, bullet or grouped bars. Group totals require additive values. "
+                               "Omit for prepared rows in source order or automatic ranking of Dataset rows.",
+            }
         schema["properties"]["row_fields"] = {
             "type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1},
             "description": "Map output roles to saved Dataset GUIDs. KPI requires calendar_window. One record per output row.",
@@ -297,6 +313,12 @@ def _assemble_recipe(
         contract["comparison"]["direction"] = metric["direction"]
     if recipe_id == "kpi_sparkline":
         contract = _kpi_semantics(contract, bindings, defaults["overrides"])
+    if recipe_id == "comparison_matrix" and not (bindings.get("prepared_data") or {}).get("columns"):
+        # Four numeric columns share one header row. The hint icon can push
+        # the previous-period label to a second 16px line plus cell padding.
+        for key, size in (("header_height", 46), ("first_column_width", 122), ("value_column_width", 120)):
+            if key not in defaults["overrides"].get("table", {}):
+                contract["table"][key] = size
     color_plan = values.get("color_plan") or {}
     if color_plan and recipe_id == "kpi_sparkline":
         contract["color_plan"] = {"signals": color_plan["signals"]}
@@ -430,10 +452,18 @@ def _assemble_recipe(
             draft["wizard"]["project_root"] = str(project_root)
     draft["placement"] = {"title": deepcopy(contract["visible_title"]), "hint": deepcopy(contract["hint"]),
                           "status": "pending"}
-    if recipe_id == "kpi_sparkline" and bindings.get("calendar_window"):
+    if recipe_id in {"selector", "selector_group"} and bindings.get("consumers"):
+        draft["placement"]["consumers"] = [
+            consumer.get("client_ref") if isinstance(consumer, Mapping) else consumer
+            for consumer in bindings["consumers"]
+        ]
+    if "prepared_data" in bindings and draft["object_type"] != "control_node":
+        draft["placement"]["source_kind"] = "prepared"
+    if recipe_id == "kpi_sparkline" and (bindings.get("calendar_window") or (
+            contract["kpi"]["sparkline"] and contract["comparison"]["enabled"] is not False)):
         height = contract["geometry"]["height"]
         if type(height) is not int or height < 1:
-            raise InputContractError("/presentation/geometry/height: a calendar card needs a positive grid height in whole rows")
+            raise InputContractError("/presentation/geometry/height: a KPI card needs a positive grid height in whole rows")
         draft["placement"]["suggested_height"] = height
     renderer_name = recipe.get("renderer")
     renderer_text = ""
@@ -728,12 +758,18 @@ def _kpi_semantics(contract: Mapping[str, Any], bindings: Mapping[str, Any], val
     if result["kpi"]["value_scale"]:
         result["labels"]["unit"] = "%"
         result["tooltip"]["unit"] = "%"
-    if bindings.get("calendar_window") and "height" not in values.get("geometry", {}):
+    if (result["kpi"]["delta_kind"] == "relative" and result["labels"]["unit"] != "%"
+            and "percent_precision" not in values.get("labels", {}) and metric.get("precision") == 0):
+        result["labels"]["percent_precision"] = 1
+    if "height" not in values.get("geometry", {}):
         # A caption and value need five grid rows including the widget title.
         # Leave existing dashboard coordinates and explicit profile choices alone.
         comparison = result["comparison"]["enabled"] is not False
         trend = result["kpi"]["sparkline"] is not False
-        result["geometry"]["height"] = 5 + int(comparison) + int(trend)
+        if bindings.get("calendar_window"):
+            result["geometry"]["height"] = 5 + int(comparison) + int(trend)
+        elif comparison and trend:
+            result["geometry"]["height"] = 8
     return result
 
 
@@ -936,7 +972,13 @@ def _binding_tabs(
                 if "source_grain" in date:
                     date["source_steps"] = SOURCE_STEPS[date["source_grain"]]
                 date["template"] = bindings.get("template")
-                date["series_label"] = contract["visible_title"]["text"]
+                metric = bindings.get("metric")
+                name = metric.get("label") if isinstance(metric, Mapping) else metric
+                date.setdefault("series_label", name or contract["visible_title"]["text"])
+                roles = bindings.get("row_fields", {})
+                if "target" in roles:
+                    date["actual_guid"] = roles["value"]
+                    date["target_guid"] = roles["target"]
                 date["series_unit"] = contract["labels"]["unit"]
                 date["series_precision"] = contract["labels"]["precision"]
                 date["locale"] = contract["locale"]
@@ -953,12 +995,19 @@ def _binding_tabs(
             return tabs, helpers
         metric = bindings.get("metric")
         layout = {key: bindings[key] for key in ("view", "x_label", "y_label", "size_label") if key in bindings}
+        if recipe_id == "category_chart":
+            from datalens_dev_mcp.authoring.template_bindings import category_order
+
+            layout["category_order"] = category_order(bindings, contract)
         if isinstance(metric, Mapping):
             layout["direction"] = metric.get("direction", "neutral")
             layout["measure"] = metric.get("field_guid", "")
-        extra = ", " + json.dumps(layout, ensure_ascii=False, sort_keys=True) if recipe_id in {
-            "category_chart", "part_to_whole", "distribution", "sankey"
-        } else ""
+        extra = ""
+        if recipe_id in {"category_chart", "part_to_whole", "distribution", "sankey"}:
+            extra = ", " + json.dumps(layout, ensure_ascii=False, sort_keys=True)
+        elif recipe_id == "heatmap":
+            label = metric.get("label") if isinstance(metric, Mapping) else metric
+            extra = ", " + json.dumps(label or "", ensure_ascii=False)
         tabs["prepare.js"] = (
             "// Одну и ту же выборку используем для проверки данных и для визуализации.\n"
             + "const chartData = " + prepared + ";\n"

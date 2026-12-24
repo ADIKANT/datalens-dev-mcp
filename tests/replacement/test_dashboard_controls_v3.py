@@ -236,3 +236,64 @@ def test_apply_review_follows_effective_buttons_not_dependent_selector_updates(i
         checks = [w["path"] for w in result["warnings"] if w["code"] == "selector_apply_unverified"]
         assert checks == ([] if apply is False else ["drafts/0/dashboard/tabs/0/items/0/apply_button"])
         assert draft == original
+
+
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_external_selector_limits_broadcast_to_real_widget_tabs(edition):
+    draft = example({"element": "input"})
+    tab = draft["dashboard"]["tabs"][0]
+    control = {"kind": "external_selector", "item_id": "period", "title": "Range", "at": [0, 3, 36, 3],
+               "chart_id": "range-id", "defaults": {"start": [], "end": []}, "consumers": ["live"]}
+    tab["items"].extend([
+        control,
+        {"kind": "chart_group", "item_id": "static", "at": [0, 6, 18, 8], "charts": [
+            {"chart_id": "snapshot", "title": "Total", "main": True}, {"chart_id": "breakdown", "title": "Detail"}]},
+        {"kind": "chart", "item_id": "live", "chart_id": "series", "title": "Daily", "at": [18, 6, 18, 8]},
+    ])
+
+    def native():
+        wire = json.loads(prepare_dashboard_wire(draft, {"workbook_id": "book"}, installation=edition))
+        OperationRegistry.load(edition).validate("createDashboard", wire)
+        return wire["entry"]["data"]["tabs"][0]
+
+    original = deepcopy(draft)
+    saved = native()
+    snapshot_tabs = {c["id"] for c in saved["items"][2]["data"]["tabs"]}
+    assert [(edge["kind"], edge["from"], edge["to"]) for edge in saved["connections"]] == [
+        ("ignore", widget, "period") for widget in sorted(snapshot_tabs)]
+    assert original == draft
+    tab["connections"] = [{"from": "static", "to": "period"}]
+    assert len(native()["connections"]) == 2
+    tab["connections"] = [{"from": "live", "to": "period"}]
+    with pytest.raises(ValueError, match="consumers"):
+        native()
+    tab.pop("connections")
+    for targets in ([], ["missing"], ["period"], ["live", "live"]):
+        control["consumers"] = targets
+        with pytest.raises(ValueError, match="consumers"):
+            native()
+    del control["consumers"]
+    assert not native()["connections"]
+
+
+def test_native_date_range_reserves_value_space_and_one_extra_row_for_top_titles():
+    draft = example({"element": "date", "field_type": "date", "title_placement": "top",
+                     "default_value": {"start": "2025-12-01", "end": "2026-11-30"}},
+                    *[{"element": "input", "title_placement": "top"} for _ in range(3)])
+    control = draft["dashboard"]["tabs"][0]["items"][0]
+
+    def view():
+        wire = json.loads(prepare_dashboard_wire(draft, {"workbook_id": "book"}, installation="yacloud"))
+        tab = wire["entry"]["data"]["tabs"][0]
+        members = tab["items"][0]["data"]["group"]
+        return tab["layout"][0]["h"], [float(member["width"]) for member in members]
+
+    height, widths = view()
+    assert height == 3 and 24 <= widths[0] <= 32 and min(widths[1:]) >= 18
+    assert sum(widths) <= 90
+    control["at"].append(2)
+    assert any(w["code"] == "selector_height_review" for w in validate_drafts([draft])["warnings"])
+    control["at"][-1] = 5
+    for member, width in zip(control["members"], [26, 21, 21, 22], strict=True):
+        member["width_percent"] = width
+    assert view() == (5, [26, 21, 21, 22])

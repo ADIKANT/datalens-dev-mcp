@@ -85,8 +85,9 @@ module.exports = function renderKpi(data, config) {
     rawValue: config.tooltip.raw_values ? diagnostic(current) : null,
     rawPrevious: config.tooltip.raw_values ? diagnostic(previous) : null,
     points: (data?.points || []).map(point => pointLabel(point?.value ?? point)),
-    label: data?.previous_period || config.comparison?.label || (en ?
-      'Previous period' : 'Предыдущий период')
+    label: data?.previous_period || config.comparison?.label ||
+      (config.comparison?.method === 'previous_period' ?
+        (en ? 'Previous period' : 'Предыдущий период') : (en ? 'Baseline' : 'База сравнения'))
   };
 
   return {
@@ -120,7 +121,9 @@ module.exports = function renderKpi(data, config) {
         const calendar = Boolean(prepared.calendar && prepared.current_period);
         const calendarPadding = manual ? Math.max(0, custom) : 5;
         const roomForContent = height - 2 * calendarPadding;
-        const short = calendar && roomForContent < 160;
+        const short = roomForContent < 160 && (calendar ||
+          (model.comparisonEnabled && presentation.kpi.sparkline !== false && prepared
+            .points?.length > 0));
         const tight = short && roomForContent < 115;
         const stacked = tight && roomForContent < 102 && model.comparisonEnabled &&
           presentation.kpi.sparkline !== false;
@@ -348,7 +351,10 @@ module.exports = function renderKpi(data, config) {
             if (!model.comparisonEnabled && id !== 'kpi-value') return '';
             const label = model.comparisonEnabled ?
               (en ? 'Current' : 'Текущий') : (en ? 'Period' : 'Период');
-            const previous = en ? 'Previous' : 'Предыдущий';
+            const priorPeriod = prepared.calendar ||
+              presentation.comparison?.method === 'previous_period';
+            const previous = priorPeriod ? (en ? 'Previous' : 'Предыдущий') : escape(model
+              .label);
             const change = en ? 'Change' : 'Изменение';
             // Скобки отделяют дату от значения и нужны только при наличии даты.
             const period = value => value == null || value === '' ? '' :
@@ -357,8 +363,9 @@ module.exports = function renderKpi(data, config) {
               escape(model.tooltipValue) + (Number.isFinite(prepared.value) ? unit : '') +
               '</div>';
             if (model.comparisonEnabled) {
+              const referenceDate = priorPeriod ? period(prepared.previous_period) : '';
               body +=
-                `<div><strong>${previous}</strong>${period(prepared.previous_period)} ` +
+                `<div><strong>${previous}</strong>${referenceDate} ` +
                 escape(model.tooltipPrevious) + (Number.isFinite(prepared.previous) ? unit :
                   '') +
                 '</div>' +

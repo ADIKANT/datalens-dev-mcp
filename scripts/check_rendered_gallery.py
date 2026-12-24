@@ -190,6 +190,21 @@ def gallery(root: Path, *, palette_only=False):
         "prepared_data": {"rows": crossings},
     }, project_root=root, user_config_path=root / "absent.json")
     rows["annual"] = [year["draft"]["tabs"]["prepare.js"], 325]
+    # Long amounts must not push the last month outside a half-width widget.
+    amounts = compile_recipe("period_series", {
+        "template": "combo-time-series", "metric": {"label": "Продажи", "unit": "₽"},
+        "prepared_data": {"rows": [
+            {"date": point["date"], "value": 1_000_000_000 + i * 10, "target": 1_200_000_000 + i}
+            for i, point in enumerate(crossings, 1)
+        ]},
+    }, project_root=root, user_config_path=root / "absent.json")
+    rows["annual-amount"] = [amounts["draft"]["tabs"]["prepare.js"], 300]
+    compact = compile_recipe("kpi_sparkline", {
+        "template": "kpi-value-delta-sparkline", "metric": {"label": "Заказы", "precision": 0},
+        "prepared_data": {"value": 1015, "previous": 1000, "previous_period": "План за год",
+                          "points": [{"date": label, "value": n} for label, n in zip(dates(12), curve(12), strict=True)]},
+    }, project_root=root, user_config_path=root / "absent.json")
+    rows["compact-trend"] = [compact["draft"]["tabs"]["prepare.js"], 104]
     # The widget title is outside the measured body. Both calendar captions are inside.
     for key, height, bases, metric in (
         ("calendar", 130, (20, 40), {"label": "Заказы", "number_kind": "count"}),
@@ -235,6 +250,12 @@ section {
 }
 #compact {
   width:210px
+}
+#annual-amount {
+  max-width:580px
+}
+#compact-trend {
+  max-width:290px
 }
 #calendar, #calendar-amount {
   max-width:663px;
@@ -543,6 +564,18 @@ def inspect(page, rows, output, width, skin, palette):
     failures = [item for item in state if any(item[1:5])]
     if failures:
         raise RuntimeError(f"Unexpected overflow or intersecting labels: {failures}")
+    if page.locator("#compact-trend svg").evaluate("e => e.getBoundingClientRect().height") < 17:
+        raise RuntimeError("Comparison squeezed the visible sparkline below its minimum height")
+    if page.locator("#comparison-matrix [role=columnheader]").evaluate_all(
+        "cells => cells.some(e => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1)"
+    ):
+        raise RuntimeError("A numeric matrix header or its hint is clipped")
+    if width >= 1440 and page.locator("#annual-amount svg").evaluate(
+        "e => e.getBoundingClientRect().width > e.parentElement.clientWidth + 1"
+    ):
+        raise RuntimeError("Annual comparison requires scrolling just to see the last period")
+    if page.locator('#annual-amount text[font-weight="600"]').count():
+        raise RuntimeError("Wide actual labels span adjacent months on a compact comparison")
     check_legend(page)
     fits = page.locator("#compact").evaluate("""el => {
       const rect = selector => el.querySelector(selector).getBoundingClientRect();
@@ -691,6 +724,10 @@ def inspect(page, rows, output, width, skin, palette):
                 raise RuntimeError("Grouped column tooltip is missing its definition")
             if key == "annual" and "Факт минус план" not in tip["text"]:
                 raise RuntimeError("Signed plan comparison missing in annual chart")
+            if key == "annual-amount" and tip["id"] == "combo-bucket-11" and (
+                "1 000 000 120" not in tip["text"] or "1 200 000 012" not in tip["text"]
+            ):
+                raise RuntimeError("Last month lost an exact amount")
             if key == "bullet-actual-target":
                 # Use the same theme and CSS cascade as the chart. The sample has
                 # a shortfall with growth, then a surplus with negative growth.

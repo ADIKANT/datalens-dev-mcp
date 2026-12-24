@@ -254,7 +254,7 @@ def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: st
                 allowed_item = {"kind", "at", "item_id", "title"} | {
                     "chart": {"chart_id", "family", "presentation", "show_title", "hint", "size", "auto_height", "params", "enable_action_params", "filter_targets"} | STYLES,
                     "chart_group": {"charts", "show_title", "size"} | STYLES,
-                    "external_selector": {"chart_id", "defaults", "show_on_tabs"},
+                    "external_selector": {"chart_id", "defaults", "show_on_tabs", "consumers"},
                     "neuro_widget": {"prompt", "sources", "show_title", "show_actions"} | STYLES,
                     "title": {"text_color", "size", "show_in_toc", "hint", "auto_height"} | STYLES,
                     "text": {"text", "size", "auto_height"} | STYLES,
@@ -423,7 +423,7 @@ def selector_buttons(item: Mapping, policy: Mapping) -> dict[str, bool]:
 
 
 def selector_layout(
-    members: list, columns: int, *, apply_button: bool, reset_button: bool
+    members: list, columns: int, *, apply_button: bool, reset_button: bool, policy: Mapping
 ) -> tuple[list, dict[str, str], dict[int, int], int]:
     """Allocate percent widths, reserving native pixel-sized actions on the last row."""
     if type(columns) is not int or not 1 <= columns <= 36:
@@ -465,8 +465,14 @@ def selector_layout(
             options = m.get("options") or [m.get("default_value", "")]
             longest = max((len(str(v.get("title", "")) if isinstance(v, Mapping) else str(v))
                            for v in options), default=0)
-            title = len(str(m.get("title", ""))) if m.get("show_title", True) else 0
-            weights.append(max(14, min(48, title + (3 if m.get("hint") else 0) + longest + 6)))
+            title = len(str(m.get("title", ""))) if m.get("show_title", policy["show_title"]) else 0
+            if m.get("element") == "date" and (m.get("is_range") or isinstance(m.get("default_value"), Mapping)):
+                longest = max(longest, 19)
+            # With the title above the field the value has the full row.
+            # Reserve room for a dropdown value even before its list loads.
+            top = m.get("title_placement", policy["title_placement"]) == "top"
+            text = max(14, title, longest) if top else title + longest
+            weights.append(max(14, min(48, text + (3 if m.get("hint") else 0) + 6)))
         remaining = max(remaining, len(automatic))
         total_weight = sum(weights)
         for m, weight in zip(automatic, weights):
@@ -484,6 +490,13 @@ def selector_layout(
     return order, widths, budgets, row_count
 
 
+def selector_height(members: list, row_count: int, policy: Mapping) -> int:
+    top_rows = {member.get("row", 1) for member in members
+                if member.get("title_placement", policy["title_placement"]) == "top"
+                and member.get("show_title", policy["show_title"])}
+    return 2 * row_count + len(top_rows)
+
+
 def _add_selector_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple[int, ...],
                         presentation: Mapping[str, Any], registry: OperationRegistry, tab_index: int,
                         native: dict[tuple[int, str, str], dict[str, Any]]) -> dict[str, str]:
@@ -498,8 +511,9 @@ def _add_selector_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple
         raise ValueError("selector_group requires item_id and nonempty members")
     policy = presentation["selector"]
     buttons = selector_buttons(item, policy)
-    members, widths, _, row_count = selector_layout(members, at[2], **buttons)
-    at = (*at[:3], max(at[3], 2 * row_count))
+    members, widths, _, row_count = selector_layout(members, at[2], policy=policy, **buttons)
+    height = selector_height(members, row_count, policy) if len(item["at"]) == 3 else 2 * row_count
+    at = (*at[:3], max(at[3], height))
     member_keys = {"item_id", "title", "dataset_id", "field", "param_name", "element", "default_value",
                    "multiselect", "is_range", "options", "operation", "required", "show_title",
                    "title_placement", "inner_title", "hint", "affects", "row", "width_percent", "field_type"}

@@ -68,6 +68,18 @@ def _hls(color: str) -> tuple[float, float, float]:
     return colorsys.rgb_to_hls(*(int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)))
 
 
+def indicator_contrast(color: str) -> float:
+    """Minimum large-text contrast on the reference light and dark widget backgrounds."""
+    def luminance(code: str) -> float:
+        rgb = (int(code[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        linear = (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in rgb)
+        return sum(coef * v for coef, v in zip((.2126, .7152, .0722), linear, strict=True))
+
+    ink = luminance(color) + .05
+    dark = luminance("#343535") + .05
+    return min(1.05 / ink, max(ink, dark) / min(ink, dark))
+
+
 def _swatch(hue: float, light: float, saturation: float) -> str:
     rgb = colorsys.hls_to_rgb(hue % 1, light, saturation)
     return "#" + "".join(f"{round(c * 255):02X}" for c in rgb)
