@@ -707,6 +707,9 @@ def dl_compile_recipe(
         recipe_id, bindings, presentation,
         default_recipe_artifact_root() if output_dir is None else output_dir,
         project_root=project_root, reference=reference, registry=registry,
+        # The automatic draft already embeds the renderer. Keep a standalone
+        # copy only when exporting a bundle to a caller-selected directory.
+        include_renderer_file=output_dir is not None,
     )
     # Issued drafts are resumable work products. A later compile cannot evict
     # them; users explicitly remove their own outputs when no longer needed.

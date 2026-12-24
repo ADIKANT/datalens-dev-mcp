@@ -19,7 +19,7 @@ from datalens_dev_mcp.authoring.template_bindings import (
     SOURCE_STEPS,
     check_template_inputs,
     control_params,
-    editor_examples,
+    family_examples,
     select_template,
     template_layouts,
     template_params,
@@ -39,7 +39,9 @@ def _packaged_js(name: str) -> str:
     return format_editor_source(source)
 
 
+@lru_cache(maxsize=1)
 def _registry() -> dict[str, Any]:
+    """Read only the shipped registry. Never cache project settings, bindings or drafts."""
     resource = files("datalens_dev_mcp.assets.recipes").joinpath("registry.json")
     value = json.loads(resource.read_text(encoding="utf-8"))
     if not isinstance(value, dict):
@@ -47,16 +49,18 @@ def _registry() -> dict[str, Any]:
     return value
 
 
-def list_recipes() -> dict[str, dict[str, Any]]:
+def _recipe(recipe_id: str | None) -> dict[str, Any]:
     registry = _registry()
-    base = dict(registry["base_visual_contract"])
-    result: dict[str, dict[str, Any]] = {}
-    for recipe_id, raw in registry["recipes"].items():
-        recipe = deepcopy(raw)
-        recipe["id"] = recipe_id
-        recipe["visual_contract"] = _deep_merge(base, dict(recipe.get("visual_contract") or {}))
-        result[recipe_id] = recipe
-    return result
+    if recipe_id not in registry["recipes"]:
+        return {}
+    recipe = deepcopy(registry["recipes"][recipe_id])
+    recipe["id"] = recipe_id
+    recipe["visual_contract"] = _deep_merge(registry["base_visual_contract"], recipe.get("visual_contract") or {})
+    return recipe
+
+
+def list_recipes() -> dict[str, dict[str, Any]]:
+    return {key: _recipe(key) for key in _registry()["recipes"]}
 
 
 def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -66,8 +70,8 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
         raise InputContractError("family must identify an existing recipe")
     recipe = registry["recipes"][recipe_id]
     schema: dict[str, Any] = {
-        "type": "object", "required": recipe["required_bindings"],
-        "$defs": registry["binding_definitions"],
+        "type": "object", "required": list(recipe["required_bindings"]),
+        "$defs": deepcopy(registry["binding_definitions"]),
         "properties": {"source": {"$ref": "#/$defs/source"},
                        "dataset_source": {"$ref": "#/$defs/dataset_source"},
                        "direct_source": {"$ref": "#/$defs/direct_source"},
@@ -88,7 +92,7 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
             "time_zone": {"type": "string", "minLength": 1, "pattern": "\\S",
                           "description": "Optional IANA time zone for calendar days. Plain dates stay unchanged."}
         }
-    templates = editor_examples()[recipe_id] if recipe.get("renderer") else {}
+    templates = family_examples(recipe_id) if recipe.get("renderer") else {}
     if templates:
         schema["properties"]["template"] = {
             "enum": list(templates), "description": "Choose a named layout without copying sample bindings.",
@@ -184,7 +188,7 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
                     "data": "Choose one source route. source.prepare_js exports data only. Keep the selected renderer.",
                     "redesign": "Only change the visual structure at the user's request. Preserve existing custom tabs."
                 }} if recipe.get("renderer") else {}),
-            **({"row_shapes": recipe["row_shapes"]} if recipe.get("row_shapes") else {}),
+            **({"row_shapes": deepcopy(recipe["row_shapes"])} if recipe.get("row_shapes") else {}),
             "prepared_data": ({"required": ["rows"], "rows": "Records keyed by view roles. Use columns[].key for tables or controls[].field for dynamic options."}
                               if recipe.get("row_shapes") else
                               {"rows": "One record per row,column,value. Alternatively supply row_labels, column_labels and aligned values."}
@@ -225,12 +229,42 @@ def compile_recipe(
     reference: Mapping[str, Any] | None = None,
     user_config_path: str | Path | None = None,
     registry: Any = None,
+    include_renderer_file: bool = True,
 ) -> DraftBundle:
-    recipes = list_recipes()
-    if recipe_id not in recipes:
+    from datalens_dev_mcp.authoring.advice import advice
+
+    result, renderer = _assemble_recipe(
+        recipe_id, bindings, presentation, project_root=project_root, reference=reference,
+        user_config_path=user_config_path, registry=registry,
+    )
+    draft = result["draft"]
+    result["warnings"].extend(advice(draft, registry=registry))
+    if output_dir is not None:
+        from datalens_dev_mcp.authoring.artifacts import write_recipe_bundle
+        from datalens_dev_mcp.config import DataLensConfig
+
+        draft["provider_scope"] = DataLensConfig.from_env().scope_id()
+        result["files"] = write_recipe_bundle(
+            Path(output_dir), recipe_id, draft, renderer if include_renderer_file else None,
+        )
+    return result
+
+
+def _assemble_recipe(
+    recipe_id: str,
+    bindings: Mapping[str, Any],
+    presentation: Mapping[str, Any] | None,
+    *,
+    project_root: str | Path | None = None,
+    reference: Mapping[str, Any] | None = None,
+    user_config_path: str | Path | None = None,
+    registry: Any = None,
+) -> tuple[DraftBundle, str]:
+    """Build the expected content without issuing files or reviewing a generated comparison copy."""
+    recipe = _recipe(recipe_id)
+    if not recipe:
         raise ValueError(f"unknown recipe_id: {recipe_id}")
     # Resolve the effective visual contract before deciding what data it consumes.
-    recipe = recipes[recipe_id]
     defaults = get_authoring_defaults(
         project_root=project_root, family=recipe_id, explicit=presentation,
         reference=reference, user_config_path=user_config_path,
@@ -426,21 +460,12 @@ def compile_recipe(
             (bindings.get("parameter") or {}).get("name") or recipe_id
         )
         draft["client_ref"] = str(bindings.get("client_ref") or recipe_id)
-    from datalens_dev_mcp.authoring.advice import advice
-
-    file_map: dict[str, str] = {}
-    if output_dir is not None:
-        from datalens_dev_mcp.authoring.artifacts import write_recipe_bundle
-        from datalens_dev_mcp.config import DataLensConfig
-
-        draft["provider_scope"] = DataLensConfig.from_env().scope_id()
-        file_map = write_recipe_bundle(Path(output_dir), recipe_id, draft, renderer_text)
     return {
         "ok": True,
         "recipe_id": recipe_id,
         "draft": draft,
-        "warnings": [*defaults.get("warnings", []), *advice(draft, registry=registry)],
-        "files": file_map,
+        "warnings": list(defaults.get("warnings", [])),
+        "files": {},
         "summary": {
             "technology": technology,
             "object_type": draft["object_type"],
@@ -456,7 +481,7 @@ def compile_recipe(
             "datalens_writes": 0,
         },
         "defaults": defaults,
-    }
+    }, renderer_text
 
 
 _NON_ADDITIVE = frozenset({

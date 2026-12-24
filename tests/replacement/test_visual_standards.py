@@ -210,6 +210,7 @@ def test_self_contained_javascript_assets_stay_readable_and_stable():
     from datalens_dev_mcp.editor.formatting import format_editor_source
 
     root = files("datalens_dev_mcp.assets.recipes")
+    sources = {}
     for asset in root.iterdir():
         if not asset.name.endswith(".js"):
             continue
@@ -221,7 +222,17 @@ def test_self_contained_javascript_assets_stay_readable_and_stable():
         assert format_editor_source(encoded) == encoded
         assert max(map(len, encoded.splitlines())) <= 100, asset.name
         assert not source_advice(encoded, asset.name)
-        subprocess.run(["node", "--check"], input=encoded, text=True, check=True)
+        sources[asset.name] = encoded
+    # Like node --check on stdin, parse each asset in CommonJS function scope.
+    # Some shared fragments return from the renderer that includes them.
+    assert sources
+    check = """
+    const scripts = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    const {compileFunction} = require("node:vm");
+    const params = ["exports", "require", "module", "__filename", "__dirname"];
+    for (const [filename, code] of Object.entries(scripts)) compileFunction(code, params, {filename});
+    """
+    subprocess.run(["node", "-e", check], input=json.dumps(sources), text=True, check=True, timeout=30)
 
 
 @pytest.mark.parametrize("tag", ["div", "span", "g", "path", "table", "td"])

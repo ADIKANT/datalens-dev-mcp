@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from copy import deepcopy
+from functools import lru_cache
 from importlib.resources import files
 from typing import Any
 
@@ -33,21 +34,30 @@ def step_options(options: Any) -> tuple:
     return tuple(o.get("value") if isinstance(o, Mapping) else o for o in options)
 
 
+@lru_cache(maxsize=1)
 def _catalog() -> dict[str, dict]:
+    """Private package data. Return owned copies for every caller-visible branch."""
     resource = files("datalens_dev_mcp.assets.recipes").joinpath("templates.json")
     return json.loads(resource.read_text(encoding="utf-8"))
 
 
 def template_layouts(family: str) -> dict[str, dict]:
     """Expose the same structural choices the compiler makes for a selected family."""
-    return {key: preset["layout"] for key, preset in _catalog().get(family, {}).items()}
+    return {key: deepcopy(preset["layout"]) for key, preset in _catalog().get(family, {}).items()}
+
+
+def template_names() -> dict[str, list[str]]:
+    return {family: list(presets) for family, presets in _catalog().items()}
+
+
+def family_examples(family: str) -> dict[str, dict]:
+    return {slug: {"bindings": {"template": slug, **deepcopy(item["example"])}}
+            for slug, item in _catalog()[family].items()}
 
 
 def editor_examples() -> dict[str, dict]:
     """Examples are runnable inputs, never a fallback data source."""
-    return {family: {slug: {"bindings": {"template": slug, **item["example"]}}
-                     for slug, item in presets.items()}
-            for family, presets in _catalog().items()}
+    return {family: family_examples(family) for family in _catalog()}
 
 
 def _fixed(target: dict, key: str, value: Any, path: str = "") -> None:
@@ -69,10 +79,10 @@ def select_template(family: str, supplied: Mapping, locale: str) -> tuple[dict, 
     if "template" not in bindings:
         return bindings, {}
     slug = bindings["template"]
-    choices = template_layouts(family)
+    choices = _catalog().get(family, {})
     if not isinstance(slug, str) or slug not in choices:
         raise InputContractError(f"/bindings/template: choose a template of {family}: {', '.join(choices)}")
-    layout = choices[slug]
+    layout = deepcopy(choices[slug]["layout"])
     if family == "heatmap":
         bindings.setdefault("rows", ["row"])
         bindings.setdefault("columns", ["column"])

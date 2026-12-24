@@ -17,6 +17,20 @@ REVIEWED_DRIFT = (
 )
 
 
+def test_offline_fixture_preserves_discovery_and_isolates_changes(enterprise_26_10, verified_export):
+    site = enterprise_26_10
+    actual = site.runtime.capabilities
+    assert actual is site.runtime.sdk.capabilities is site.runtime.api.capabilities is site.http_client.capabilities
+    assert actual.info() == {**verified_export.info(), "provider_scope": site.config.scope_id()}
+    assert site.registry is actual.registry
+    assert actual.state(EXCHANGE) == "provider_mcp_disabled"
+    assert actual.require("getDataset")["permission_verified"] is None
+    actual.disabled.clear()
+    actual.registry.schemas["ConnectionRead"].clear()
+    assert verified_export.state(EXCHANGE) == "provider_mcp_disabled"
+    assert verified_export.registry.schemas["ConnectionRead"]["oneOf"]
+
+
 @pytest.fixture(scope="module")
 def compatibility(pytestconfig):
     original = installed_doc(pytestconfig)

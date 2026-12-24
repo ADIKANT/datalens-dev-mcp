@@ -54,6 +54,13 @@ def allowed_editor_fields(variant: str, registry: Any = None, *, method: str = "
 
 
 def validate_editor_draft(draft: Mapping[str, Any], *, registry: Any = None) -> dict[str, Any]:
+    from datalens_dev_mcp.authoring.advice import advice
+
+    return {**validate_editor_contract(draft, registry=registry), "warnings": advice(draft)}
+
+
+def validate_editor_contract(draft: Mapping[str, Any], *, registry: Any = None) -> dict[str, Any]:
+    """Keep the complete static check independent of caller-owned advice and paths."""
     issues: list[dict[str, str]] = []
     variant = str(draft.get("variant") or "")
     contract = EDITOR_CONTRACTS.get(variant)
@@ -121,11 +128,8 @@ def validate_editor_draft(draft: Mapping[str, Any], *, registry: Any = None) -> 
         issues.append(
             {"code": "source_alias_duplicate", "path": "source_aliases", "message": "source aliases must be unique"}
         )
-    from datalens_dev_mcp.authoring.advice import advice
-
     issues.extend(validate_editor_source(tabs))
     return {
-        "warnings": advice(draft),
         "ok": not issues,
         "variant": variant,
         "issues": issues,

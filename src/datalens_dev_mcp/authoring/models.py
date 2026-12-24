@@ -10,6 +10,7 @@ class DraftBundle(TypedDict):
     files: dict[str, str]
     summary: dict[str, Any]
     defaults: dict[str, Any]
+    warnings: list[dict[str, Any]]
 
 
 class ValidationResult(TypedDict):

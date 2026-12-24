@@ -40,28 +40,11 @@ from datalens_dev_mcp.api.legacy_documents import (
 from datalens_dev_mcp.authoring.validation import validate_entry_name
 from datalens_dev_mcp.config import DataLensConfig
 from datalens_dev_mcp.dashboard.references import dashboard_import
+from datalens_dev_mcp.wizard.native import WIZARD_VISUALIZATIONS
 
 SDK_VERSION = "3.4.0"
 
-WIZARD_VARIANTS = {
-    "area",
-    "area_100p",
-    "bar",
-    "bar_100p",
-    "column",
-    "column_100p",
-    "combined_chart",
-    "donut",
-    "flat_table",
-    "funnel",
-    "geolayer",
-    "indicator",
-    "line",
-    "pie",
-    "pivot_table",
-    "scatter",
-    "treemap",
-}
+WIZARD_VARIANTS = WIZARD_VISUALIZATIONS
 
 
 # The SDK drops the connector discriminator from the final wire patch. Only

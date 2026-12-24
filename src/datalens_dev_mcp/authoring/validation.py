@@ -18,8 +18,8 @@ from datalens_dev_mcp.authoring.template_bindings import SOURCE_STEPS, step_opti
 from datalens_dev_mcp.dashboard.composition import object_references, validate_dashboard_contract
 from datalens_dev_mcp.dataset.contracts import TECHNICAL_MEASURES, extract_dataset_fields, validate_dataset_fields
 from datalens_dev_mcp.editor.analysis import exported_parameters, parameter_reads
-from datalens_dev_mcp.editor.validation import validate_editor_draft
-from datalens_dev_mcp.wizard.native import NATIVE_SETTINGS, WIRE_TYPES, apply_native
+from datalens_dev_mcp.editor.validation import validate_editor_contract
+from datalens_dev_mcp.wizard.native import NATIVE_SETTINGS, WIRE_TYPES, WIZARD_VISUALIZATIONS, apply_native
 
 # DataLens US verifyEntryName / KEY_REG; confirmed by the cloud provider.
 # Explicit ASCII ranges preserve JavaScript \w semantics, unlike Python \w.
@@ -52,27 +52,6 @@ def validate_entry_name(name: str, object_type: str, *, installation: str, base_
 
 EDITOR_OBJECT_TYPES = frozenset(
     {"editor_chart", "advanced-chart_node", "table_node", "d3_node", "markdown_node", "control_node"}
-)
-WIZARD_VISUALIZATIONS = frozenset(
-    {
-        "area",
-        "area_100p",
-        "bar",
-        "bar_100p",
-        "column",
-        "column_100p",
-        "combined_chart",
-        "donut",
-        "flat_table",
-        "funnel",
-        "geolayer",
-        "indicator",
-        "line",
-        "pie",
-        "pivot_table",
-        "scatter",
-        "treemap",
-    }
 )
 WIZARD_SETTINGS = NATIVE_SETTINGS | frozenset(
     {
@@ -459,13 +438,15 @@ def _validate_supported_draft(draft: Mapping[str, Any], object_type: str, *, ins
         # as a partial source fragment.
         editor_draft["validation_scope"] = "complete_draft"
         if draft.get("recipe_id"):
-            from datalens_dev_mcp.authoring.recipes import compile_recipe
+            from datalens_dev_mcp.authoring.recipes import _assemble_recipe
             from datalens_dev_mcp.editor.formatting import format_editor_payload, same_source
 
             try:
-                expected = compile_recipe(draft["recipe_id"], draft.get("bindings") or {},
-                                          presentation={**(draft.get("visual_contract") or {}),
-                                                        "technology": draft.get("technology")})["draft"]
+                bundle, _ = _assemble_recipe(
+                    draft["recipe_id"], draft.get("bindings") or {},
+                    presentation={**(draft.get("visual_contract") or {}), "technology": draft.get("technology")},
+                )
+                expected = bundle["draft"]
                 if object_type != "editor_chart" and object_type != expected.get("object_type"):
                     errors.append(_error("recipe_payload_drift", "object_type", "compiled recipe object type changed"))
                 if editor_draft.get("variant") != expected.get("variant"):
@@ -495,7 +476,7 @@ def _validate_supported_draft(draft: Mapping[str, Any], object_type: str, *, ins
             from datalens_dev_mcp.api.schemas import OperationRegistry
 
             registry = OperationRegistry.load(installation or "yacloud")
-        report = validate_editor_draft(editor_draft, registry=registry)
+        report = validate_editor_contract(editor_draft, registry=registry)
         errors.extend(deepcopy(report["issues"]))
         return errors, ["editor_static_contract"]
     if object_type == "ql_chart":

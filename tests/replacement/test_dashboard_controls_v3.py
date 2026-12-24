@@ -1,6 +1,7 @@
 """Typed selectors are compiled by the same path for validation and transport."""
 import json
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
@@ -29,6 +30,40 @@ def compiled(draft, edition, registry=None):
     assert entry["annotation"]["description"] == "Operational controls"
     assert "schemeVersion" not in entry
     return entry["data"]["tabs"][0]["items"][0]["data"]
+
+
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_installed_rankings_are_visible_together_and_exclude_only_the_list_selector(edition, request):
+    guide = Path(__file__).parents[2] / "skills/datalens-dashboard/references/report-decisions.md"
+    example = guide.read_text(encoding="utf-8").split("## Two rankings and a local selector")[1]
+    tab = json.loads(example.split("```json")[1].split("```")[0])
+    draft = {"name": "Deliveries", "client_ref": "overview", "object_type": "dashboard",
+             "dashboard": {"tabs": [tab]}}
+    registry = (request.getfixturevalue("enterprise_26_10").registry if edition == "enterprise"
+                else OperationRegistry.load(edition))
+    check = validate_drafts([draft], installation=edition, registry=registry)
+    assert check["ok"] and not check["provider_writes"], check
+    wire = json.loads(prepare_dashboard_wire(draft, {"workbook_id": "book"}, installation=edition, registry=registry))
+    registry.validate("createDashboard", wire)
+    native, = wire["entry"]["data"]["tabs"]
+    layout = {box["i"]: box for box in native["layout"]}
+    boxes = [layout[key] for key in ("areas", "count", "rate", "detail", "list")]
+    shared, count, rate, local, table = boxes
+    assert shared["y"] + shared["h"] <= count["y"] == rate["y"]
+    assert count["x"] + count["w"] <= rate["x"]
+    assert max(box["y"] + box["h"] for box in (count, rate)) <= local["y"]
+    assert local["y"] + local["h"] == table["y"]
+    items = {item["id"]: item["data"] for item in native["items"]}
+    area, = items["areas"]["group"]
+    scope, = items["detail"]["group"]
+    assert area["defaults"] == {"area": []}
+    assert scope["defaults"] == {"detail_scope": ["С опозданием"]}
+    views = {key: items[key]["tabs"][0] for key in ("count", "rate", "list")}
+    assert all(not view["params"] and view["chartId"] == key + "-chart" for key, view in views.items())
+    # Empty connections would silently broadcast the local choice to both denominators.
+    assert {(row["from"], row["to"], row["kind"]) for row in native["connections"]} == {
+        (views[key]["id"], scope["id"], "ignore") for key in ("count", "rate")
+    }
 
 
 def test_selector_row_reserves_measured_button_space_and_preserves_manual_widths():

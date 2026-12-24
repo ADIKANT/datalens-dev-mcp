@@ -166,12 +166,33 @@ def installation(tmp_path, monkeypatch, request):
         site.runtime.close()
 
 
-@pytest.fixture
-def enterprise_26_10(pytestconfig, installation, tmp_path):
+@pytest.fixture(scope="session")
+def verified_export(pytestconfig, tmp_path_factory):
+    """Verify the fixed offline 26.10 export once. Drift and HTTP tests still run discovery."""
     from enterprise_contracts import installed_doc
-    from test_enterprise_26_10 import _active_site
+    from test_enterprise_swagger import _export
 
-    return _active_site(installation, tmp_path, installed_doc(pytestconfig))
+    from datalens_dev_mcp.api.discovery import InstallationCapabilities
+
+    path = _export(tmp_path_factory.mktemp("enterprise"), installed_doc(pytestconfig))
+    config = DataLensConfig(installation="enterprise", base_url="https://synthetic.invalid/bi", openapi_file=path)
+    caps = InstallationCapabilities(config, automatic=False)
+    caps.refresh(force=True)
+    assert caps.status == "verified" and not caps.incompatible, caps.diagnostics
+    return caps
+
+
+@pytest.fixture
+def enterprise_26_10(installation, verified_export):
+    site = installation("enterprise", openapi_file=verified_export.config.openapi_file)
+    caps = site.http_client.capabilities = site.runtime.capabilities
+    # Copy only discovery output. A test must own its schemas, permissions,
+    # HTTP client, request budget, credentials, locks and operation history.
+    for key in ("registry", "source", "status", "revision", "available", "changed", "incompatible",
+                "disabled", "diagnostics", "new", "warnings"):
+        setattr(caps, key, deepcopy(getattr(verified_export, key)))
+    site.registry = caps.registry
+    return site
 
 
 @pytest.fixture

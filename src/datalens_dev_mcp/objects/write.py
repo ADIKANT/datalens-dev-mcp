@@ -1383,7 +1383,7 @@ def _resolve_update_change(change: dict[str, Any], *, scope: str | None = None) 
         raise InputContractError("changes/artifact_path requires an Editor artifact and target")
     custom = not draft.get("recipe_id")
     if custom:
-        from datalens_dev_mcp.editor.validation import validate_editor_draft
+        from datalens_dev_mcp.editor.validation import validate_editor_contract
 
         if set(draft) - {"object_type", "object_id", "expected_revision", "variant", "tabs", "name"}:
             raise InputContractError("custom Editor update artifact allows only target identity/revision, variant, tabs and optional name")
@@ -1392,7 +1392,7 @@ def _resolve_update_change(change: dict[str, Any], *, scope: str | None = None) 
                 or draft.get("object_type") != object_type):
             raise InputContractError("custom Editor artifact requires reviewed artifact_sha256 and matching "
                                      "object_type, object_id, expected_revision in the artifact and change")
-        errors = validate_editor_draft({**draft, "validation_scope": "supplied_tabs"})["issues"]
+        errors = validate_editor_contract({**draft, "validation_scope": "supplied_tabs"})["issues"]
     else:
         from datalens_dev_mcp.authoring.validation import _validate_supported_draft
 

@@ -9,6 +9,11 @@ from typing import Any
 
 from datalens_dev_mcp.api.schemas import OperationRegistry, ProviderValidator, resolve
 
+WIZARD_VISUALIZATIONS = frozenset({
+    "area", "area_100p", "bar", "bar_100p", "column", "column_100p", "combined_chart",
+    "donut", "flat_table", "funnel", "geolayer", "indicator", "line", "pie", "pivot_table",
+    "scatter", "treemap",
+})
 NATIVE_SETTINGS = frozenset({
     "metricComparison", "metric_comparison", "direction", "line_settings", "shapes",
     "bar_overlap", "stack_totals", "labels", "legend_position", "legendPosition",

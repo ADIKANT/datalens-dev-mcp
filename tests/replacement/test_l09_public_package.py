@@ -64,7 +64,8 @@ def test_tracked_runtime_contains_no_legacy_orchestrator_owners() -> None:
 
 def test_ci_and_release_only_reference_tracked_scripts() -> None:
     base = root()
-    for workflow in (base / ".github/workflows/ci.yml", base / ".github/workflows/release.yml"):
+    for name in ("ci.yml", "offline.yml", "release.yml"):
+        workflow = base / ".github/workflows" / name
         for line in workflow.read_text(encoding="utf-8").splitlines():
             if "scripts/" not in line:
                 continue

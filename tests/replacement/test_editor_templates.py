@@ -23,6 +23,30 @@ def test_templates_are_discoverable_without_a_checkout():
     assert {"source-status", "kpi-mtd", "kpi-ytd", "kpi-last-month", "kpi-last-week"} <= available
 
 
+def test_template_discovery_isolated_from_caller_edits_and_live_profile_changes(tmp_path):
+    profile = tmp_path / "settings.json"
+
+    def read(locale):
+        profile.write_text(json.dumps({"defaults": {"locale": locale}}), encoding="utf-8")
+        return get_authoring_defaults(family="category_chart", user_config_path=profile)
+
+    first = read("ru")
+    expected = deepcopy(first["recipe_contract"])
+    contract = first["recipe_contract"]
+    contract["bindings_schema"]["$defs"].clear()
+    contract["bindings_schema"]["required"].append("caller_only")
+    contract["templates"]["funnel"]["bindings"].clear()
+    contract["template_layouts"]["funnel"]["view"] = "changed"
+    contract["row_shapes"]["funnel"].clear()
+    first["values"]["labels"].clear()
+    second = read("en")
+    assert second["values"]["locale"] == "en" and second["values"]["labels"]
+    assert second["recipe_contract"] == expected
+    draft = compile_recipe("category_chart", **expected["templates"]["funnel"], user_config_path=profile)["draft"]
+    assert draft["bindings"]["view"] == "funnel"
+    assert draft["visual_contract"]["locale"] == "en"
+
+
 def test_compact_amounts_are_automatic_but_overridable():
     bindings = {"metric": {"label": "Amount", "unit": "млн ₽", "precision": 1},
                 "prepared_data": {"value": 135.7, "previous": 125.2, "points": []}}
@@ -118,7 +142,8 @@ for (const item of JSON.parse(require('node:fs').readFileSync(0, 'utf8'))) {
     generateHtml:x=>x, setRawData:r=>raw=r, resolveInterval:s=>({to:s.split('_').pop()})};
   const Dataset = {getDatasetRows:()=>records};
   const code = tabs["prepare.js"] || tabs["controls.js"];
-  new vm.Script(code).runInNewContext({Editor,module,require:()=>Dataset},{timeout:2000});
+  new vm.Script(code,{filename:item.name || "fixture.js"}).runInNewContext(
+    {Editor,module,require:()=>Dataset},{timeout:2000});
   const out = module.exports;
   let state = item.state || {};
   const Chart = {getState:()=>state, setState:next=>state={...state,...next}};
@@ -146,12 +171,18 @@ console.log(JSON.stringify(output));
 """
 
 
+def _render_jobs(jobs):
+    # A single process, but a fresh VM, serialized arguments, module and state for each chart.
+    return json.loads(subprocess.check_output(
+        ["node", "-e", _RUNTIME], input=json.dumps(jobs, ensure_ascii=False), text=True, encoding="utf-8",
+        timeout=12 if len(jobs) == 1 else 60,
+    ))
+
+
 def runtime(draft, *, params=None, records=None, focus=None, width=352, height=244, clicks=None, state=None):
     job = {"tabs": draft["tabs"], "params": params or {}, "records": records or [],
            "focus": focus, "width": width, "height": height, "clicks": clicks, "state": state}
-    return json.loads(subprocess.check_output(
-        ["node", "-e", _RUNTIME], input=json.dumps([job]), text=True, encoding="utf-8", timeout=12,
-    ))[0]
+    return _render_jobs([job])[0]
 
 
 def daily(start, finish, value=1):
@@ -202,11 +233,34 @@ def test_table_keeps_native_links_numeric_bars_and_clean_export():
             compile_recipe("editor_table", args)
 
 
+def _check_control_values(slug, bindings, controls):
+    if slug == "time-step-selector":
+        expected = [{"name": "time_step", "options": ["auto", "day", "week", "month"]}]
+    elif "parameter" in bindings:
+        expected = [{**bindings["parameter"], "options": bindings["options"]}]
+    else:
+        expected = bindings["controls"]
+    for spec, actual in zip(expected, controls, strict=True):
+        assert actual["type"] == spec.get("type", "select"), slug
+        if actual["type"] == "range-datepicker":
+            assert (actual["paramFrom"], actual["paramTo"]) == (spec["name"], spec["param_to"]), slug
+        else:
+            assert actual["param"] == spec["name"], slug
+            options = spec.get("options")
+            if options is None:
+                options = [r[spec["field"]] for r in bindings["prepared_data"]["rows"]]
+            assert [row["value"] for row in actual["content"]] == options, slug
+            if slug in {"search-selector", "static-selector"}:
+                assert actual["searchable"] is (slug == "search-selector")
+
+
 def test_all_packaged_templates_compile_validate_and_run(tmp_path):
     registry = OperationRegistry.load("yacloud")
     peer = companion()
     records = [{"Дата": row["date"], "Сумма": 2.7} for row in daily("2024-01-01", "2026-01-04")]
     catalog = get_authoring_defaults()["editor_templates"]
+    jobs = []
+    expected = []
     for family, names in catalog.items():
         contract = get_authoring_defaults(family=family)["recipe_contract"]
         assert names == contract["bindings_schema"]["properties"]["template"]["enum"]
@@ -221,17 +275,54 @@ def test_all_packaged_templates_compile_validate_and_run(tmp_path):
             assert check["ok"], (slug, check["items"])
             issues = {w["code"] for w in check["items"][0]["warnings"]}
             assert not issues.intersection({"widget_copy_separator", "js_function_comment_missing"}), (slug, issues)
-            view = runtime(draft, records=records)
-            if controls:
-                assert view["native"]["controls"], slug
-            elif draft["variant"] == "table_node":
-                assert view["native"]["head"] and view["native"]["rows"] and view["raw"], slug
-            else:
-                assert view["html"] and not re.search(r"NaN|undefined|Infinity|\[object Object\]", view["html"]), slug
-                assert 'role="status"' not in view["html"], slug
-                assert view["raw"], slug
-                if family != "source_status":
-                    assert view.get("tip"), slug
+            jobs.append({"name": slug, "tabs": draft["tabs"], "params": {},
+                         "records": records if "dataset_id" in sample["bindings"] else [],
+                         "width": 352, "height": 244})
+            expected.append((family, slug, draft["variant"], sample["bindings"]))
+    for (family, slug, variant, bindings), view in zip(expected, _render_jobs(jobs), strict=True):
+        if variant == "control_node":
+            _check_control_values(slug, bindings, view["native"]["controls"])
+        elif variant == "table_node":
+            columns = bindings["columns"]
+            keys = [column["key"] for column in columns]
+            rows = [[row[key] for key in keys] for row in bindings["prepared_data"]["rows"]]
+            assert [column["id"] for column in view["native"]["head"]] == keys, slug
+            assert [[cell["value"] for cell in row["cells"]] for row in view["native"]["rows"]] == rows, slug
+            assert view["raw"] == [[column["label"] for column in columns], *rows], slug
+        else:
+            assert view["html"] and not re.search(r"NaN|undefined|Infinity|\[object Object\]", view["html"]), slug
+            assert 'role="status"' not in view["html"], slug
+            assert view["raw"], slug
+            if family != "source_status":
+                assert view.get("tip"), slug
+
+
+def test_one_source_review_per_submitted_tab_keeps_the_warning_and_exact_path(monkeypatch):
+    from datalens_dev_mcp.authoring import advice
+    from datalens_dev_mcp.editor.validation import validate_editor_draft
+
+    result = compile_recipe("category_chart", {
+        "template": "funnel", "metric": {"label": "Count"},
+        "source": {"meta": {}, "sources_js": "const key = Editor.getId('source'); module.exports = {};",
+                   "prepare_js": "module.exports = {rows: []};"},
+    })
+    draft = result["draft"]
+    standalone = validate_editor_draft(draft)["warnings"]
+    assert standalone == result["warnings"]
+    assert "js_connector_comment_missing" in {w["code"] for w in standalone}
+    checked = []
+    inspect = advice.source_advice
+
+    def record(text, path):
+        checked.append(path)
+        return inspect(text, path)
+
+    monkeypatch.setattr(advice, "source_advice", record)
+    item, = validate_drafts([draft])["items"]
+    assert item["status"] == "valid"
+    assert item["warnings"] == [{**w, "path": "drafts/0/" + w["path"]} for w in standalone]
+    assert sorted(checked) == sorted("drafts/0/tabs/" + name for name, text in draft["tabs"].items()
+                                     if name.endswith(".js") and text)
 
 
 def test_changed_compiled_tabs_or_variant_are_rejected():

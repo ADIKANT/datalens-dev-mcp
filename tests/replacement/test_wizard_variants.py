@@ -1,0 +1,119 @@
+"""Compare independent field assignments with the actual v3 requests, without sending them."""
+import json
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+from test_native_wizard import draft
+
+from datalens_dev_mcp.authoring.validation import WIZARD_VISUALIZATIONS
+
+DAY, VALUE, VOLUME = "date-guid", "revenue-guid", "orders-guid"
+CATEGORY, POINT = "category-guid", "location-guid"
+
+
+@pytest.fixture(params=["yacloud", "enterprise"])
+def site(request, installation):
+    if request.param == "enterprise":
+        return request.getfixturevalue("enterprise_26_10")
+    return installation("yacloud")
+
+
+def _example(kind, roles, **settings):
+    obj = draft(kind, roles=roles, **settings)
+    obj.update(client_ref=kind, name="Example " + kind)
+    for guid, name, data_type in [(CATEGORY, "Category", "string"), (POINT, "Location", "geopoint")]:
+        obj["dataset_fields"].append({"guid": guid, "title": name, "type": "DIMENSION", "source": name,
+                                      "calc_mode": "direct", "data_type": data_type})
+    return obj
+
+
+def _examples():
+    for kind, wire in [("line", "line"), ("area", "area"), ("column", "column"),
+                       ("area_100p", "area100p"), ("column_100p", "column100p"),
+                       ("bar", "bar"), ("bar_100p", "bar100p")]:
+        roles = {"x": [VALUE], "y": [CATEGORY]} if kind.startswith("bar") else {"x": [DAY], "y": [VALUE]}
+        if kind.endswith("_100p"):
+            roles["colors"] = [DAY if kind.startswith("bar") else CATEGORY]
+        yield _example(kind, roles), wire
+    for kind in ("pie", "donut", "funnel", "treemap"):
+        yield _example(kind, {"dimensions": [CATEGORY], "measures": [VALUE]}), kind
+    yield _example("indicator", {"measures": [VALUE]}), "metric"
+    yield _example("scatter", {"x": [VOLUME], "y": [VALUE], "points": [CATEGORY]}), "scatter"
+    yield _example("flat_table", {"columns": [CATEGORY, VALUE, VOLUME]}), "flatTable"
+    yield _example("pivot_table", {"rows": [CATEGORY], "columns": [DAY], "measures": [VALUE]}), "pivotTable"
+    yield _example("geolayer", {}, layers=[
+        {"type": "geopoint", "geopoint": POINT, "size": VALUE, "tooltips": [CATEGORY]},
+    ]), "geolayer"
+    yield _example("combined_chart", {"x": [DAY]}, layers=[
+        {"type": "column", "y": VALUE}, {"type": "line", "y2": VOLUME},
+    ]), "combined-chart"
+
+
+def _slots(view, wanted):
+    for slot, guids in wanted.items():
+        assert [(field["datasetId"], field["guid"]) for field in view[slot]["items"]] == [
+            ("synthetic-dataset", guid) for guid in guids
+        ], (view["type"], slot)
+
+
+def test_public_batch_preserves_type_dataset_and_field_slots_for_each_native_view(site, tmp_path):
+    examples = list(_examples())
+    charts = [deepcopy(chart) for chart, _ in examples]
+    assert {chart["wizard"]["visualization"] for chart in charts} == WIZARD_VISUALIZATIONS
+    result = site.invoke("editor_validate", drafts=charts, destination={"workbook_id": "book"},
+                         output_dir=str(tmp_path))
+    assert result["ok"] and not site.calls and result["provider_writes"] == 0, result
+    for item, (expected, wire) in zip(result["items"], examples, strict=True):
+        assert item["client_ref"] == expected["client_ref"] and item["status"] == "valid"
+        request = item["prepared_request"]
+        assert request["method"] == "createWizardChart"
+        body = json.loads(Path(request["artifact_path"]).read_bytes())
+        site.registry.validate("createWizardChart", body)
+        view = body["data"]["visualization"]
+        assert view["type"] == wire
+        if wire == "combined-chart":
+            left, right = view["layers"]
+            _slots(left, {"x": [DAY], "y": [VALUE]})
+            _slots(right, {"x": [DAY], "y2": [VOLUME]})
+        elif wire == "geolayer":
+            layer, = view["layers"]
+            _slots(layer, {"points": [POINT], "size": [VALUE], "tooltip": [CATEGORY]})
+        else:
+            _slots(view, expected["wizard"]["roles"])
+
+
+def test_invalid_unbound_layers_are_local_to_the_item(site):
+    charts = []
+    for kind, layers in [
+        ("combined_chart", []), ("combined_chart", [{"type": "line", "y": VALUE, "y2": VOLUME}]),
+        ("combined_chart", [{"type": "column", "y": ""}]),
+        ("geolayer", None), ("geolayer", [{"type": "geopoint"}]),
+        ("geolayer", [{"type": "geopoint", "geopoint": POINT, "polygon": POINT}]),
+        ("geolayer", [{"type": "geopolygon", "geopoint": POINT}]),
+        ("geolayer", [{"type": "geopoint", "geopoint": POINT, "tooltips": CATEGORY}]),
+    ]:
+        chart = _example(kind, {} if kind == "geolayer" else {"x": [DAY]}, layers=layers)
+        chart.pop("dataset_fields")
+        chart["client_ref"] = f"bad-{len(charts)}"
+        charts.append(chart)
+    misplaced = _example("combined_chart", {"x": [DAY], "y": [VALUE]}, layers=[{"type": "line", "y": VALUE}])
+    misplaced.pop("dataset_fields")
+    charts.append(misplaced)
+    good = _example("geolayer", {}, layers=[
+        {"type": "geopoint", "geopoint": POINT},
+        {"type": "geopoint-with-cluster", "geopoint": POINT},
+        {"type": "heatmap", "geopoint": POINT},
+        {"type": "geopolygon", "polygon": "district-guid"},
+        {"type": "polyline", "polyline": "path-guid"},
+    ])
+    good.pop("dataset_fields")
+    result = site.invoke("editor_validate", drafts=[*charts, good])
+    assert not result["ok"] and not site.calls and result["provider_writes"] == 0
+    *errors, sibling = result["items"]
+    assert sibling["status"] == "valid"
+    for item, original in zip(errors, charts, strict=True):
+        assert item["client_ref"] == original["client_ref"]
+        assert item["errors"], item["client_ref"]
+        assert item["errors"][0]["code"] == "wizard_compilation_invalid"
+        assert "wizard/layers" in item["errors"][0]["message"]

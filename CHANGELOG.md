@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.2
+
+- Check Wizard layers before resolving a Dataset. Report misplaced measure axes, incompatible map geometry and malformed field lists on the affected draft. Verify field placement in prepared requests for every supported Wizard visualization on Cloud and Enterprise.
+- Keep the renderer inside each automatic Editor draft. Export a separate JavaScript file when the caller selects an output directory. Reuse packaged recipe definitions, isolate caller changes and avoid duplicate advice during validation.
+- Choose dashboard comparisons, chart positions and selector scope from the reader's decision. Include a working example with distinct rankings by count and rate and a selector for the detail list.
+- Check every packaged HTML chart in Chrome, including horizontal access on narrow screens. Exercise the native table and control outputs separately. Run the full Python suite on 3.12 and focused compatibility cases on 3.11 and 3.13 for ordinary changes. Keep full coverage on all three versions for releases and manual runs.
+
 ## 1.14.1
 
 - Keep the trend visible below both period labels in short Editor calendar cards. Fit long amounts and wrapped changes within the available widget body.
