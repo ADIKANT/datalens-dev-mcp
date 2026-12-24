@@ -1,11 +1,13 @@
 name: CI
 
 on:
-  push:
-    branches:
-      - main
   pull_request:
   workflow_dispatch:
+    inputs:
+      full_matrix:
+        description: "Run the release suite on Python 3.11, 3.12 and 3.13"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,7 +20,7 @@ jobs:
   offline-acceptance:
     uses: ./.github/workflows/offline.yml
     with:
-      full-matrix: ${{ github.event_name == 'workflow_dispatch' }}
+      full-matrix: ${{ inputs.full_matrix == true }}
 
   editor-checks:
     name: Editor and selector checks in Chrome
@@ -28,7 +30,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
       - name: Install browser test dependencies
         run: python -m pip install -e '.[test]' 'playwright>=1.50,<2'
 
@@ -50,7 +51,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
       - name: Install test dependencies
         run: python -m pip install -e ".[test]"
       - name: Check Enterprise contracts, Windows ACLs, recovery, time zones and local artifacts
@@ -112,7 +112,6 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
 
       - name: Install build tools
         run: |
@@ -142,4 +141,5 @@ jobs:
         with:
           name: datalens-dev-mcp-dist
           path: dist/*
+          retention-days: 7
           if-no-files-found: error
