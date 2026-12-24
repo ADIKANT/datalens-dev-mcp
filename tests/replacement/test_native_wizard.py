@@ -273,24 +273,42 @@ def test_invalid_cloud_line_markers_fail_before_writing(markers):
     assert not result["ok"] and "markers" in str(result)
 
 
-def test_wizard_readability_advice_respects_the_requested_ink_and_bindings():
-    dark = draft("indicator", indicator_style={"color": "#365778"})
-    safe = draft("indicator", presentation={"color_plan": {"measures": {"revenue-guid": "#398AD7"}}})
-    light = draft("indicator", presentation={"color_plan": {"measures": {"revenue-guid": "#FFFFDD"}}})
+def test_indicator_contrast_uses_unrounded_ratios_on_both_sides_of_the_threshold():
+    from datalens_dev_mcp.authoring.advice import advice
+    from datalens_dev_mcp.authoring.colors import indicator_contrast
+
+    # Each neighboring pair displays as 3.000 at three decimal places.
+    for color, minimum, background in [
+        ("#009211", 2.999801268685, "темном #343535"),
+        ("#009212", 3.000176462627, None),
+        ("#00AD21", 3.000261816459, None),
+        ("#00AD22", 2.999774287970, "светлом #FFFFFF"),
+    ]:
+        assert indicator_contrast(color) == pytest.approx(minimum, abs=1e-10)
+        warnings = [w for w in advice(draft("indicator", indicator_style={"color": color}))
+                    if w["code"] == "indicator_contrast_low"]
+        if background is None:
+            assert not warnings
+        else:
+            notice, = warnings
+            assert f"2,9998:1 на {background}" in notice["message"]
+            assert "3,000:1" not in notice["message"]
+
+
+def test_label_advice_respects_the_requested_visibility_and_bindings():
     line = draft("line", roles={"x": ["date-guid"], "y": ["revenue-guid", "orders-guid"]})
     quiet = deepcopy(line)
     quiet["wizard"]["presentation"] = {"labels": {"visible": False}}
     stack = draft("bar_100p", presentation={"labels": {"visible": True}})
-    drafts = [dark, safe, light, line, quiet, stack]
+    drafts = [line, quiet, stack]
     for index, item in enumerate(drafts):
-        item["client_ref"] = f"color-{index}"
+        item["client_ref"] = f"label-{index}"
     batch = validate_drafts(drafts, installation="yacloud")
     assert batch["ok"], batch
     warnings = [{w["code"] for w in item["warnings"]} for item in batch["items"]]
-    assert ["indicator_contrast_low" in row for row in warnings] == [True, False, True, False, False, False]
-    assert "line_labels_review" in warnings[3] and "line_labels_review" not in warnings[4]
-    assert "normalized_labels_review" in warnings[5]
-    assert visual("indicator", indicator_style={"color": "#365778"})["chartSettings"]["metricFontColor"] == "#365778"
+    assert all("indicator_contrast_low" not in row for row in warnings)
+    assert "line_labels_review" in warnings[0] and "line_labels_review" not in warnings[1]
+    assert "normalized_labels_review" in warnings[2]
 
 
 def test_label_review_follows_project_visibility_and_explicit_override(tmp_path):
