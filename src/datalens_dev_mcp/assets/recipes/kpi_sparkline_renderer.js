@@ -115,15 +115,25 @@ module.exports = function renderKpi(data, config) {
         const dense = width < 360 || height < 170;
         const custom = Number(presentation.geometry.spacing);
         const narrow = width < 240 && model.comparisonEnabled;
-        const gap = narrow ? 3 : dense ? 5 : 7;
         const manual = Number.isFinite(custom) && custom !== 8;
+        // Высота доступна под заголовком виджета. Учитываем отступы проекта до выбора шрифта.
+        const calendar = Boolean(prepared.calendar && prepared.current_period);
+        const calendarPadding = manual ? Math.max(0, custom) : 5;
+        const roomForContent = height - 2 * calendarPadding;
+        const short = calendar && roomForContent < 160;
+        const tight = short && roomForContent < 115;
+        const stacked = tight && roomForContent < 102 && model.comparisonEnabled &&
+          presentation.kpi.sparkline !== false;
+        const gap = stacked ? 0 : tight ? 1 : short ? 2 : narrow ? 3 : dense ? 5 : 7;
         const px = manual ? Math.max(0, custom) : narrow ? 8 : dense ? 12 : 14;
-        const py = manual ? Math.max(0, custom) : narrow ? 7 : dense ? 10 : 12;
+        const py = manual ? calendarPadding : tight ? 3 : short ? calendarPadding :
+          narrow ? 7 : dense ? 10 : 12;
         const innerWidth = Math.max(1, width - px * 2);
 
         // Резервируем место справа для изменения. Перенос нужен только для длинных сумм.
-        const ideal = dense ? 32 : compact ? 40 : 48;
-        const deltaSize = narrow ? 13 : dense ? 16 : compact ? 20 : 24;
+        const deltaSize = stacked ? 11 : tight ? 12 : narrow || short ? 13 :
+          dense ? 16 : compact ? 20 : 24;
+        const badgePadding = short ? gap : 4;
         const badge = model.comparisonEnabled ?
           model.deltaText.length * deltaSize * 0.62 + (narrow ? 20 : 30) : 0;
         // Пробелы между разрядами и десятичные разделители уже цифр.
@@ -133,12 +143,14 @@ module.exports = function renderKpi(data, config) {
         const minimum = narrow && model.unit ? 16 : 18;
         const wrap = model.comparisonEnabled && badge + characters * minimum * 0.59 >
           innerWidth;
+        const ideal = tight ? (wrap ? 18 : 24) : short && wrap ? 20 :
+          dense ? 32 : compact ? 40 : 48;
         const available = wrap ? innerWidth : innerWidth - badge;
         const valueSize = Math.max(minimum, Math.min(ideal, Math.floor(available / (
           characters *
           0.59))));
-        const previousSize = Math.min(valueSize, narrow ? 17 : dense ? 20 : compact ? 24 :
-          28);
+        const previousSize = Math.min(valueSize, tight ? (wrap ? 14 : 16) :
+          short && wrap ? 16 : narrow ? 17 : dense ? 20 : compact ? 24 : 28);
         const labelSize = dense ? 11 : 12;
         const titleSize = dense ? 18 : 20;
         const title = presentation.visible_title || {};
@@ -155,7 +167,7 @@ module.exports = function renderKpi(data, config) {
             '</div>';
         }
 
-        if (prepared.calendar && prepared.current_period) {
+        if (calendar) {
           html += '<div style="font-size:11px;color:' + muted + '">' +
             escape(prepared.current_period) + '</div>';
         }
@@ -166,7 +178,7 @@ module.exports = function renderKpi(data, config) {
             '</small>' : '';
         }
         const row = 'display:flex;justify-content:space-between;align-items:flex-start;' +
-          `flex-wrap:wrap;gap:4px ${narrow ? 6 : 10}px;min-width:0`;
+          `flex-wrap:wrap;gap:${badgePadding}px ${narrow ? 6 : 10}px;min-width:0`;
         const main =
           `font-size:${valueSize}px;line-height:${valueSize + 2}px;font-weight:700;` +
           'letter-spacing:-0.03em;overflow-wrap:anywhere;cursor:help';
@@ -181,7 +193,8 @@ module.exports = function renderKpi(data, config) {
             `var(--g-color-base-${tone},color-mix(in srgb, currentColor 7%, transparent))`;
           const style =
             `font-size:${deltaSize}px;background:${bg};color:${model.changeInk};font-weight:700;` +
-            `padding:4px ${narrow ? 5 : 8}px;border-radius:6px;overflow-wrap:anywhere`;
+            `padding:${badgePadding}px ${narrow ? 5 : 8}px;border-radius:6px;` +
+            'overflow-wrap:anywhere';
           const label = escape(model.reason || model.deltaText);
           html += `<div data-id="kpi-delta" aria-label="${label}" style="${style}">` +
             escape(model.deltaText) + '</div>';
@@ -207,8 +220,7 @@ module.exports = function renderKpi(data, config) {
         }
         // Отделяем пропуски, чтобы линия не проходила через неизвестные даты.
         const points = state !== 'trend_incomplete' && presentation.kpi.sparkline !==
-          false &&
-          Array.isArray(prepared.points) ? prepared.points : [];
+          false && Array.isArray(prepared.points) ? prepared.points : [];
         const values = points.map(point => point?.value ?? point);
         const prior = points.map(point => point?.previous);
         const previousVisible = model.comparisonEnabled && prior.some(Number.isFinite);
@@ -216,7 +228,7 @@ module.exports = function renderKpi(data, config) {
           .isFinite);
         if (finite.length) {
           const header = (showTitle || showHint ? titleSize + gap : 0) +
-            (prepared.calendar ? 15 + gap : 0);
+            (calendar ? 15 + gap : 0);
           const comparison = model.comparisonEnabled ? previousSize + labelSize + gap * 2 :
             0;
           const extra = wrap ? deltaSize + 12 : 0;
@@ -294,6 +306,8 @@ module.exports = function renderKpi(data, config) {
         const style =
           `box-sizing:border-box;width:100%;height:${height}px;padding:${py}px ${px}px;` +
           'background:transparent;font-family:Inter,Arial,sans-serif;' +
+          // Фиксированная высота строки темы может вытеснить график за нижнюю границу.
+          (calendar ? `line-height:${stacked ? 1 : 1.15};` : '') +
           `color:${text};display:flex;flex-direction:column;gap:${gap}px;overflow:hidden`;
         return Editor.generateHtml(`<div style="${style}">${html}</div>`);
       }

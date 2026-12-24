@@ -180,6 +180,22 @@ def gallery(root: Path, *, palette_only=False):
         "prepared_data": {"rows": crossings},
     }, project_root=root, user_config_path=root / "absent.json")
     rows["annual"] = [year["draft"]["tabs"]["prepare.js"], 325]
+    # The widget title is outside the measured body. Both calendar captions are inside.
+    for key, height, bases, metric in (
+        ("calendar", 130, (20, 40), {"label": "Заказы", "number_kind": "count"}),
+        ("calendar-amount", 110, (34_567_891, 34_567_898), {"label": "Сумма", "unit": "₽"}),
+    ):
+        calendar = compile_recipe("kpi_sparkline", {
+            "template": "kpi-mtd",
+            "metric": {**metric, "additive": True},
+            "calendar_window": {"as_of": "2026-08-31"},
+            "prepared_data": {"rows": [
+                # Vary daily values around the same monthly mean, including for large sums.
+                {"date": date(2026, month, day).isoformat(), "value": base + 16 + (day - 16) * max(1, base // 32)}
+                for month, base in enumerate(bases, 7) for day in range(1, 32)
+            ]},
+        }, {"geometry": {"spacing": 12}}, project_root=root, user_config_path=root / "absent.json")
+        rows[key] = [calendar["draft"]["tabs"]["prepare.js"], height]
     return rows
 
 
@@ -210,8 +226,14 @@ section {
 #compact {
   width:210px
 }
+#calendar, #calendar-amount {
+  max-width:663px;
+  font:13px/18px Arial,sans-serif
+}
+#calendar-amount { width:186px }
 @media (max-width: 480px) {
   #compact { width:186px }
+  #calendar { max-width:220px }
 }
 :root {
   --g-color-base-background:white;
@@ -429,6 +451,33 @@ def check_kpi_palette(page, palette):
     page.locator('main').evaluate("el => el.replaceChildren()")
 
 
+def check_calendar_card(page, key, current, previous, delta, *, wrapped):
+    result = page.locator("#" + key).evaluate("""el => {
+      const body = el.firstElementChild;
+      const svg = body.querySelector('svg');
+      const plot = svg.getBoundingClientRect();
+      const rect = id => body.querySelector('[data-id="' + id + '"]').getBoundingClientRect();
+      const prior = rect('kpi-previous'), value = rect('kpi-value'), badge = rect('kpi-delta');
+      return {
+        text: body.innerText,
+        height: plot.height,
+        line: svg.querySelector('polyline[fill="none"]').getBoundingClientRect().height,
+        wrapped: badge.top >= value.bottom,
+        fits: getComputedStyle(body).padding === '12px' &&
+          (badge.top >= value.bottom || badge.left >= value.right) &&
+          prior.top >= Math.max(value.bottom, badge.bottom) && plot.top >= prior.bottom &&
+          plot.bottom <= body.getBoundingClientRect().bottom - 12 &&
+          body.scrollHeight <= body.clientHeight && body.scrollWidth <= body.clientWidth
+      };
+    }""")
+    labels = ["01.08–31.08.2026", current, delta, "01.07–31.07.2026", previous]
+    if (
+        " ".join(result["text"].split()) != " ".join(labels) or result["wrapped"] != wrapped
+        or not result["fits"] or result["height"] < 18 or result["line"] <= 0
+    ):
+        raise RuntimeError(f"{key} lost a period, value or trend: {result}")
+
+
 def inspect(page, rows, output, width, skin, palette):
     errors = []
     page.on("pageerror", lambda exc: errors.append(str(exc)[:135]))
@@ -459,9 +508,11 @@ def inspect(page, rows, output, width, skin, palette):
     }""")
     if not fits:
         raise RuntimeError("Narrow KPI lost its side badge, prior value or sparkline")
+    check_calendar_card(page, "calendar", "1 736", "1 116", "+56%", wrapped=False)
+    check_calendar_card(page, "calendar-amount", "1 071 605 334 ₽", "1 071 605 117 ₽", "+0,00002%", wrapped=True)
     # A tall viewBox squeezed into the remaining height can center the line inside a full-width SVG.
     # Measure the rendered endpoints, including the real SVG transform and a gap in the data.
-    for key in ("compact", "kpi", "small"):
+    for key in ("compact", "kpi", "small", "calendar", "calendar-amount"):
         edges = page.locator("#" + key).evaluate("""el => {
           const points = [...el.querySelectorAll('circle[data-id^="sparkline-point-"]')];
           const middle = point => {

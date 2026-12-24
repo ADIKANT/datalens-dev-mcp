@@ -163,6 +163,31 @@ def test_mcp_compile_response_is_a_compact_handle(tmp_path, monkeypatch):
     assert len(json.dumps(resolve_artifact(result["draft_reference"]))) > len(json.dumps(result)) * 5
 
 
+def test_calendar_card_height_follows_the_visible_content_and_preserves_overrides(tmp_path):
+    def compile_card(template, data, presentation=None, reference=None):
+        result = dl_compile_recipe(
+            "kpi_sparkline", {"template": template, "metric": {"label": "Sales", "additive": True},
+                              "prepared_data": data},
+            presentation=presentation, reference=reference, output_dir=str(tmp_path), project_root=str(tmp_path),
+        )
+        draft = resolve_artifact(result["draft_reference"])
+        assert result["placement"] == draft["placement"]
+        assert result["summary"]["datalens_writes"] == 0
+        return draft["placement"].get("suggested_height"), draft["visual_contract"]["geometry"]["height"]
+
+    rows = {"rows": [{"date": "2026-06-01", "value": 13}]}
+    assert compile_card("kpi-mtd", rows) == (7, 7)
+    assert compile_card("kpi-day", rows) == (6, 6)
+    assert compile_card("kpi-mtd", rows, {"comparison": {"enabled": False}}) == (6, 6)
+    assert compile_card("kpi-day", rows, {"comparison": {"enabled": False}}) == (5, 5)
+    assert compile_card("kpi-mtd", rows, {"geometry": {"height": 9}}) == (9, 9)
+    assert compile_card("kpi-mtd", rows, reference={"geometry": {"height": 4}}) == (4, 4)
+    for invalid in (0, True, 6.5):
+        with pytest.raises(InputContractError, match="geometry/height"):
+            compile_card("kpi-mtd", rows, {"geometry": {"height": invalid}})
+    assert compile_card("kpi-value-only", {"value": 13}) == (None, 4)
+
+
 def test_single_editor_validation_resolves_compiled_artifact_reference(tmp_path):
     path = tmp_path / "draft.json"
     path.write_text(

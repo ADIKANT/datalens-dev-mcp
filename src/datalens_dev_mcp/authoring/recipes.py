@@ -396,6 +396,11 @@ def compile_recipe(
             draft["wizard"]["project_root"] = str(project_root)
     draft["placement"] = {"title": deepcopy(contract["visible_title"]), "hint": deepcopy(contract["hint"]),
                           "status": "pending"}
+    if recipe_id == "kpi_sparkline" and bindings.get("calendar_window"):
+        height = contract["geometry"]["height"]
+        if type(height) is not int or height < 1:
+            raise InputContractError("/presentation/geometry/height: a calendar card needs a positive grid height in whole rows")
+        draft["placement"]["suggested_height"] = height
     renderer_name = recipe.get("renderer")
     renderer_text = ""
     if renderer_name:
@@ -698,6 +703,12 @@ def _kpi_semantics(contract: Mapping[str, Any], bindings: Mapping[str, Any], val
     if result["kpi"]["value_scale"]:
         result["labels"]["unit"] = "%"
         result["tooltip"]["unit"] = "%"
+    if bindings.get("calendar_window") and "height" not in values.get("geometry", {}):
+        # A caption and value need five grid rows including the widget title.
+        # Leave existing dashboard coordinates and explicit profile choices alone.
+        comparison = result["comparison"]["enabled"] is not False
+        trend = result["kpi"]["sparkline"] is not False
+        result["geometry"]["height"] = 5 + int(comparison) + int(trend)
     return result
 
 
