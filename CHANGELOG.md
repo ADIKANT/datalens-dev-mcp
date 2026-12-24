@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.15.1
+
+- Keep a blocked cleanup resumable after a read-only reconciliation. Report the current preflight and target outcomes when continuing the same authorized request. Suppress superseded rate-limit advice on older successful receipts only when every target has verified absence.
+
 ## 1.15.0
 
 - Run pull request acceptance on Python 3.12 and keep the Chrome, Windows and distribution checks. Run all supported Python versions for releases or on request. Skip duplicate CI on merge, skip pip cache uploads and retain workflow artifacts for seven days.

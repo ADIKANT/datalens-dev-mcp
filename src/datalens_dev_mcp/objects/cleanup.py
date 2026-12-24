@@ -19,7 +19,7 @@ from datalens_dev_mcp.api.errors import (
 )
 from datalens_dev_mcp.api.sdk_adapter import _canonical_object_type
 from datalens_dev_mcp.objects.inventory import permission
-from datalens_dev_mcp.operation_store import OperationStore
+from datalens_dev_mcp.operation_store import OperationStore, cleanup_can_resume, cleanup_complete, normalize_operation
 
 
 def _items(items: list[dict[str, Any]]) -> list[dict[str, str]]:
@@ -318,9 +318,7 @@ class CleanupService:
         if prior is not None:
             if prior.get("request_digest") != request_digest:
                 raise InputContractError("operation_id is already bound to a different request")
-            if prior.get("status") != "preview_changed" or any(
-                item.get("dispatch_state") != "not_dispatched" for item in prior.get("results", [])
-            ):
+            if not cleanup_can_resume(prior):
                 return self._reconcile(oid, budget_sec=budget_sec, max_provider_calls=max_provider_calls)
         record = {"ok": False, "operation_id": oid, "effect": "cleanup", "status": "pending",
                   "request_digest": request_digest, "auth_scope": self.scope,
@@ -443,6 +441,10 @@ class CleanupService:
         if record.get("auth_scope") != self.scope:
             return {"ok": False, "status": "scope_changed", "operation_id": operation_id, "write_replayed": False,
                     "next_action": "Restore the recorded authentication context before reconciling exact targets."}
+        # An unissued preflight has nothing to reconcile. Saving it as a partial
+        # deletion would prevent the original request from being checked again.
+        if cleanup_can_resume(record) or cleanup_complete(record):
+            return {**normalize_operation(record), "write_replayed": False}
         with operation_budget(budget_sec, max_provider_calls) as budget:
             budget.phase = "reconcile"
             for item in record["results"]:

@@ -296,10 +296,12 @@ class OperationStore:
                 if existing.get("semantic_contract") == "domain_v1":
                     return False, existing
                 if existing.get("effect") == "cleanup":
-                    if existing.get("status") == "preview_changed" and all(
-                        item.get("dispatch_state") == "not_dispatched" for item in existing.get("results", [])
-                    ):
+                    if cleanup_can_resume(existing):
                         self._check_cleanup_claim(existing)
+                        # Only the previous, undispatched preflight is superseded. Keep the
+                        # exact scope, grant and targets when reserving the next check.
+                        for key in ("preview", "new_delete_dispatched", "code", "retry_after_sec", "next_action", "progress"):
+                            existing.pop(key, None)
                         existing.update(status="pending", ok=False,
                                         store_version=int(existing.get("store_version", 0)) + 1)
                         return True, self._write(existing)
@@ -494,6 +496,27 @@ class OperationStore:
         return self.root / f"{operation_id}.json"
 
 
+def cleanup_can_resume(record: dict[str, Any]) -> bool:
+    """Only resume an interrupted check that issued no deletion for any target."""
+    items = record.get("results")
+    return (record.get("effect") == "cleanup" and record.get("status") == "preview_changed"
+            and record.get("new_delete_dispatched") is False and isinstance(items, list)
+            and all(isinstance(row, dict) and row.get("status") == "skipped"
+                    and row.get("dispatch_state") == "not_dispatched"
+                    and row.get("effect_outcome") == "not_applied" for row in items))
+
+
+def cleanup_complete(record: dict[str, Any]) -> bool:
+    """Require terminal evidence for every target before retiring a preflight warning."""
+    items = record.get("results")
+    return (record.get("effect") == "cleanup" and record.get("ok") is True
+            and record.get("status") in {"completed", "completed_with_absent"}
+            and isinstance(items, list) and bool(items)
+            and all(isinstance(row, dict) and row.get("status") in {"deleted", "already_absent"}
+                    and row.get("absence_verified") is True and row.get("effect_outcome") in {"applied", "not_applied"}
+                    for row in items))
+
+
 def normalize_operation(record: dict[str, Any]) -> dict[str, Any]:
     """Derive recovery guidance from receipt facts, including historical receipts.
 
@@ -501,7 +524,17 @@ def normalize_operation(record: dict[str, Any]) -> dict[str, Any]:
     uncertain outcome merely because a later read reported a rejection.
     """
     result = deepcopy(record)
-    if result.get("effect") == "cleanup" or result.get("semantic_contract") == "domain_v1":
+    if result.get("effect") == "cleanup":
+        # Earlier releases could retain a rejected preflight after a successful
+        # continuation. Correct the public view without changing the receipt.
+        if cleanup_complete(result) and result.get("new_delete_dispatched") is False:
+            result.pop("preview", None)
+            result.pop("new_delete_dispatched")
+            if result.get("code") == "rate_limited":
+                result.pop("code")
+                result.pop("retry_after_sec", None)
+        return result
+    if result.get("semantic_contract") == "domain_v1":
         return result
     items = [item for item in result.get("results", []) if isinstance(item, dict)]
     if not items:
