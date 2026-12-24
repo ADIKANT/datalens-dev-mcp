@@ -92,15 +92,7 @@ def _check_graph(state, *, required=False, sql=AREAS):
     assert fields["period"]["value_constraint"]["pattern"] == "^(full|day|week|month|quarter|ytd|year)$"
 
 
-def test_joined_dataset_round_trip_and_one_source_edit(wire):
-    site = wire
-    assert site.invoke("auth_check")["ok"]
-    draft = joined_dataset()
-    validation = site.invoke("editor_validate", drafts=[draft])
-    assert validation["ok"], validation
-    assert [(w["code"], w["path"]) for w in validation["items"][0]["warnings"]] == [
-        ("optional_join_unverified", "drafts/0/dataset/relations/0/required"),
-    ]
+def _revision_routes(site, draft):
     revisions = {}
     pointers = {"savedId": None, "publishedId": None}
 
@@ -126,6 +118,19 @@ def test_joined_dataset_round_trip_and_one_source_edit(wire):
         return get({"datasetId": "dataset"})
 
     site.routes.update(createDataset=store, getDataset=get, updateDataset=store)
+    return revisions, get
+
+
+def test_joined_dataset_round_trip_and_one_source_edit(wire):
+    site = wire
+    assert site.invoke("auth_check")["ok"]
+    draft = joined_dataset()
+    validation = site.invoke("editor_validate", drafts=[draft])
+    assert validation["ok"], validation
+    assert [(w["code"], w["path"]) for w in validation["items"][0]["warnings"]] == [
+        ("optional_join_unverified", "drafts/0/dataset/relations/0/required"),
+    ]
+    revisions, get = _revision_routes(site, draft)
     result = _create(site, draft)
     assert result["ok"] and result["results"][0]["write_verified"], result
     assert draft == joined_dataset()
@@ -177,6 +182,66 @@ def test_joined_dataset_round_trip_and_one_source_edit(wire):
     assert [m for m, _ in site.calls if m in ("createDataset", "updateDataset")] == [
         "createDataset", "updateDataset", "updateDataset",
     ]
+
+
+def _without_lookup(state):
+    root, = [a for a in state["source_avatars"] if a["is_root"]]
+    fields = [deepcopy(f) for f in state["result_schema"] if f["guid"] not in {"pk", "label"}]
+    next(f for f in fields if f["guid"] == "area")["formula"] = 'IFNULL([Fact key], "Unknown")'
+    return {"dataset": {
+        "sources": [s for s in state["sources"] if s["id"] == root["source_id"]],
+        "source_avatars": [root], "avatar_relations": [], "result_schema": fields,
+        "result_schema_aux": {"inter_dependencies": {"deps": [
+            {"dep_field_id": "area", "ref_field_ids": ["fk"]},
+        ]}},
+    }}
+
+
+def test_remove_lookup_preserves_visible_fields_across_save_publish_and_preview(wire):
+    site = wire
+    draft = joined_dataset()
+    revisions, get = _revision_routes(site, draft)
+    assert _create(site, draft)["ok"]
+    revisions["first"]["result_schema_aux"] = {"inter_dependencies": {"deps": [
+        {"dep_field_id": "area", "ref_field_ids": ["label"]},
+    ]}}
+    before = site.invoke("object_get", **TARGET, branch="published")["object"]["dataset"]
+    patch = _without_lookup(before)
+    diff = site.invoke("object_diff", **TARGET, patch=patch, include_proposed=True)
+    assert diff["ok"] and diff["proposed"]["dataset"] == {**before, **patch["dataset"]}
+    assert all(m != "updateDataset" for m, _ in site.calls)
+    save = site.invoke("object_update", changes=[dict(TARGET, expected_revision="first", patch=patch)],
+                       operation_id="remove-lookup")
+    assert save["ok"] and save["results"][0]["write_verified"], save
+    assert site.invoke("object_get", **TARGET, branch="published")["object"]["dataset"] == before
+    saved = site.invoke("object_get", **TARGET, branch="saved")["object"]["dataset"]
+    site.routes["validateDataset"] = lambda body: get(body)
+    assert site.invoke("dataset_validate", dataset_id="dataset", provider=True)["ok"]
+    publish = site.invoke("object_update", delivery_mode="publish", operation_id="publish-facts",
+                          changes=[dict(TARGET, expected_revision="second", patch={"dataset": saved})])
+    assert publish["ok"] and publish["results"][0]["write_verified"], publish
+    for _ in range(2):
+        read = site.invoke("object_get", **TARGET, branch="published")
+        assert read["ok"] and read["identity"]["revision_id"] == "third"
+        final = read["object"]["dataset"]
+        assert final == {**saved, "revision_id": "inner-third"}
+        assert [f["guid"] for f in final["result_schema"] if not f.get("hidden")] == [
+            f["guid"] for f in before["result_schema"] if not f.get("hidden")]
+        assert {f["guid"] for f in before["result_schema"]} - {f["guid"] for f in final["result_schema"]} == {
+            "pk", "label"}
+        source, = final["sources"]
+        avatar, = final["source_avatars"]
+        assert source["title"] == "facts" and avatar["source_id"] == source["id"] and not final["avatar_relations"]
+        assert final["result_schema_aux"]["inter_dependencies"]["deps"] == [
+            {"dep_field_id": "area", "ref_field_ids": ["fk"]}]
+    site.routes["getDatasetData"] = {"schema": [{"guid": "area", "name": "Area", "type": "string"}],
+                                     "rows": [["a"]]}
+    preview = site.invoke("dataset_preview", dataset_id="dataset", workbook_id="book", columns=["area"], limit=4)
+    assert preview["ok"] and preview["rows"] == [["a"]], preview
+    assert "optional_join_unverified" not in {w["code"] for w in preview.get("warnings", [])}
+    receipt = site.invoke("operation_reconcile", operation_id="publish-facts")
+    assert receipt["status"] == "completed" and not receipt["write_replayed"]
+    assert [body["data"]["mode"] for method, body in site.calls if method == "updateDataset"] == ["save", "publish"]
 
 
 def test_ambiguous_direct_field_is_local_to_one_draft():
@@ -350,6 +415,57 @@ def test_partial_list_cannot_remove_a_join_endpoint(saved_join):
     assert not preview["ok"]
     result = site.invoke("object_update", changes=[dict(TARGET, expected_revision="next", patch=patch)], operation_id="bad")
     assert not result["ok"] and "updateDataset" not in dict(site.calls)
+
+
+@pytest.mark.parametrize("leftover", ["dependency", "owner", "formula", "avatar", "field"])
+def test_removed_lookup_cannot_leave_dangling_references(saved_join, leftover):
+    site, row = saved_join
+    before = row["dataset"]
+    before["result_schema_aux"] = {"inter_dependencies": {"deps": [
+        {"dep_field_id": "area", "ref_field_ids": ["label"]},
+    ]}}
+    patch = _without_lookup(before)
+    state = patch["dataset"]
+    dep, = state["result_schema_aux"]["inter_dependencies"]["deps"]
+    if leftover == "dependency":
+        del state["result_schema_aux"]  # A partial patch would inherit the stale reference.
+    elif leftover == "owner":
+        dep["dep_field_id"] = "pk"
+    elif leftover == "formula":
+        next(f for f in state["result_schema"] if f["guid"] == "area")["formula"] = FORMULA
+    elif leftover == "avatar":
+        del state["source_avatars"]
+    else:
+        state["result_schema"].append(next(f for f in before["result_schema"] if f["guid"] == "label"))
+    diff = site.invoke("object_diff", **TARGET, patch=patch, include_proposed=True)
+    assert not diff["ok"] and "proposed" not in diff
+    result = site.invoke("object_update", changes=[dict(TARGET, expected_revision="next", patch=patch)],
+                         operation_id="orphan")
+    assert not result["ok"] and "updateDataset" not in dict(site.calls)
+    assert FACTS not in str(result) and AREAS not in str(result)
+
+
+def test_removed_lookup_restored_by_provider_is_not_a_permutation(saved_join):
+    site, row = saved_join
+    patch = _without_lookup(row["dataset"])
+
+    def stale(body):
+        row["dataset"] = deepcopy(body["data"]["dataset"])
+        edge, = row["dataset"]["result_schema_aux"]["inter_dependencies"]["deps"]
+        edge["ref_field_ids"] = ["label"]
+        row.update(revId="changed", savedId="changed")
+        return row
+
+    site.routes["updateDataset"] = stale
+    result = site.invoke("object_update", changes=[dict(TARGET, expected_revision="next", patch=patch)],
+                         operation_id="stale-lookup")
+    item, = result["results"]
+    assert item["status"] == "uncertain" and item["code"] == "readback_mismatch"
+    assert [d["path"] for d in item["readback_diff"]] == [
+        "/dataset/result_schema_aux/inter_dependencies/deps/0/ref_field_ids/0"]
+    checked = site.invoke("operation_reconcile", operation_id="stale-lookup")
+    assert not checked["write_replayed"] and not checked["results"][0].get("write_verified")
+    assert [m for m, _ in site.calls].count("updateDataset") == 1
 
 
 def test_cloud_keeps_its_own_validation_shape(installation, monkeypatch):

@@ -21,7 +21,9 @@ New typed Wizard drafts resolve the same profile as recipes. Pass `wizard.projec
 
 For a Wizard `flat_table`, [check whether totals repeat the only row](references/dataset-wizard-contracts.md#flat-table-totals). Use the actual column and sort roles, preserve explicit settings and verify the published result.
 
-For a ranked bar or column chart, [keep a filter-only rank out of labels](references/dataset-wizard-contracts.md#hidden-rank-filters). Check each `dl_editor_validate` item by `client_ref`, including valid charts in a mixed batch.
+In Cloud and Enterprise v3, [keep a filter-only rank out of labels and formats](references/dataset-wizard-contracts.md#hidden-rank-filters). Format a measure only where it appears. Check each `dl_editor_validate` item by `client_ref`, including valid charts in a mixed batch.
+
+Before [removing a lookup](references/conditional-join.md#removing-a-lookup), trace its consumers. Keep the GUIDs of retained measures and dimensions. Check formulas and dependency metadata in the same preview.
 
 For a parameterized source, [check both template settings, native dates and constrained strings](references/dataset-wizard-contracts.md#constrained-source-parameters). Preserve existing native lists including non-ASCII values. Verify each parameter independently, together and after reset in every affected widget view. For a [window measure with date parameters](references/window-date-parameters.md), verify the chart execution even when the Dataset preview succeeds.
 

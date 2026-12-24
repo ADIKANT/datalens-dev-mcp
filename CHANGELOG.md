@@ -1,15 +1,18 @@
 # Changelog
 
-## Unreleased
+## 1.14.0
 
 - Create a typed Dataset with two ClickHouse SQL sources on one connection. Bind fields by source alias, preserve an explicit LEFT relation, and check the join, hidden fields, formulas and parameters after a one-source edit.
 - Trace optional Dataset joins through filters and hidden formulas across every CASE branch. Separate preview dependencies from measured SQL work and catch changes to unsaved helpers.
+- Check a two-source Dataset when removing its lookup. Reject a remaining avatar, unbound direct field, stale formula or dependency on a removed field before dispatch.
 - Preserve the exact chart fetch error on HTTP 427 in standard reads, timing checks and Enterprise diagnostics. Warn when an Enterprise Wizard measure combines LAG with a date parameter used directly in a DATETRUNC condition.
 
 - On the verified Enterprise 26.10 create contract, turn off the automatic total for Wizard tables with only measures. Keep explicit settings and grouped tables. Flag missing field roles and possible repeated totals.
-- Preserve measures used only to sort or filter an Enterprise 26.10 flat table. Report a misplaced title or format on its own draft so the remaining charts can still be checked.
-- Keep a rank used only for filtering or sorting out of Enterprise 26.10 bar and column labels. Isolate Wizard SDK configuration errors by draft.
+- Keep hidden measures in filters and sorting without formatting them as visible series in Cloud and Enterprise v3. Report a misplaced title, unsupported sort or invalid format on its own Wizard draft.
 - Distinguish chart timings with and without parameters on Enterprise 26.10. The timer measures a client read, which may trigger multiple SQL queries.
+- Check selector readiness, applied widget values, Reset and state-link replay separately. Reject dashboard patches addressed at the wrong document level in both preview and save.
+- Verify reordered Dataset reference IDs on Enterprise 26.10 only when the dependency owners and unique references match. Recheck an eligible acknowledged create with its original revision without replaying it.
+- Clarify comparison intervals, narrow chart labels and shared targets in the dashboard guide. Extend Windows regression checks and update the supported test and build tools.
 
 ## 1.13.5
 

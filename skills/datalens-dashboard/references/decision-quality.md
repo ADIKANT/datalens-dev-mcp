@@ -4,7 +4,7 @@ Read the relevant section for a new visual or semantic change. A rename or spaci
 
 ## Question, metric and comparison
 
-For a multi-tab change use the [report decision examples](report-decisions.md). Keep the actual date range on marks and beside comparison values. Check short lists, long labels, four simultaneous lines, a single common target and both directions of improvement. Test a local selector in every offered metric, including reset.
+For a multi-tab change use the [report decision examples](report-decisions.md). Show [actual periods](report-decisions.md#check-a-clipped-week) on marks and beside comparison values. Check [short lists, long labels, four simultaneous lines and a common target](report-decisions.md#check-labels-at-the-available-width) for both directions of improvement. Test a local selector in every offered metric, including reset.
 
 Use a table for exact lookup; a time series for trends; ranked bar/dot for category magnitude; part-to-whole only for a valid whole; bins/quantiles for distributions; scatter for association without a causal claim. Use the [project-first technology and source order](../../datalens-inspect/SKILL.md#technology-and-source-selection). Bullet/target bars, small multiples and distribution views are options when needed, not a mandate to implement new families.
 

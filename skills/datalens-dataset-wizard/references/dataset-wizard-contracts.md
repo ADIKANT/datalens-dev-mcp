@@ -268,7 +268,7 @@ The compiler adds a field to the chart's source updates. It leaves the underlyin
 
 For a top ten by amount, first confirm the category grain and how to handle ties. [RANK_UNIQUE](https://yandex.cloud/en/docs/datalens/function-ref/RANK_UNIQUE) assigns different positions to equal amounts. If every category tied at the cutoff must appear, agree on a ranking rule that preserves ties.
 
-This Enterprise 26.10 example assumes a dimension with GUID `group` and a measure titled `Amount` with GUID `amount` and sum aggregation. Put the following settings inside `wizard` alongside the observed `dataset_id`.
+This Cloud v3 and Enterprise 26.10 v3 example assumes a dimension with GUID `group` and a measure titled `Amount` with GUID `amount` and sum aggregation. Put the following settings inside `wizard` alongside the observed `dataset_id`.
 
 ```json
 {
@@ -284,6 +284,8 @@ This Enterprise 26.10 example assumes a dimension with GUID `group` and a measur
 ```
 
 For a column chart, swap the two axes. To order by rank, set `sort` to `[{"field_guid":"rank","direction":"asc"}]`. Keep a hidden rank out of `roles.labels` and `formats`. If a rank is explicitly requested as a label, keep its formatting. When the sum is also chart-local, declare it before the rank.
+
+The same distinction applies to a line, a table and an indicator. A field can filter rows without becoming a plotted value or a column. An indicator has no category order. Omit its `sort` and check that the filter still reaches the request. Check the grouping and window calculation against independent values before presenting a filtered KPI.
 
 Check each `dl_editor_validate(drafts=[...])` item by `client_ref`. With current `dataset_fields`, a destination and an output directory, inspect `data.sources.updates`, `data.sources.filters`, `data.visualization.sort` and `data.visualization.labels` in its prepared request. Check the same fields after publication. Verify the returned categories and amounts separately, including a tie near tenth place, a smaller selection and a reset.
 

@@ -9,6 +9,13 @@ from test_native_wizard import draft
 from datalens_dev_mcp.authoring.artifacts import artifact_reference, write_private_json
 
 
+@pytest.fixture(params=["yacloud", "enterprise"])
+def rank_site(request, installation):
+    if request.param == "enterprise":
+        return request.getfixturevalue("enterprise_26_10")
+    return installation("yacloud")
+
+
 def _ranking(kind, sort, *, visible=False):
     category = {"guid": "group", "title": "Area", "calc_mode": "direct", "source": "area",
                 "type": "DIMENSION", "data_type": "string", "cast": "string", "valid": True}
@@ -35,8 +42,8 @@ def _data(item):
 
 @pytest.mark.parametrize("kind,axis,dimension", [("bar", "x", "y"), ("column", "y", "x")])
 @pytest.mark.parametrize("sort,direction", [("amount", "DESC"), ("rank", "ASC")])
-def test_hidden_rank_in_filter_and_sort(enterprise_26_10, tmp_path, kind, axis, dimension, sort, direction):
-    site = enterprise_26_10
+def test_hidden_rank_in_filter_and_sort(rank_site, tmp_path, kind, axis, dimension, sort, direction):
+    site = rank_site
     chart = _ranking(kind, sort)
     path = tmp_path / "areas.json"
     write_private_json(path, chart)
@@ -61,11 +68,11 @@ def test_hidden_rank_in_filter_and_sort(enterprise_26_10, tmp_path, kind, axis, 
     assert artifact_reference(str(path)) == ref
 
 
-def test_visible_rank_keeps_explicit_label_format(enterprise_26_10, tmp_path):
+def test_visible_rank_keeps_explicit_label_format(rank_site, tmp_path):
     chart = _ranking("bar", "rank", visible=True)
     chart["wizard"]["formats"]["rank"] = {"precision": 0}
-    result = enterprise_26_10.invoke("editor_validate", drafts=[chart], destination={"workbook_id": "book"},
-                                     output_dir=str(tmp_path))
+    result = rank_site.invoke("editor_validate", drafts=[chart], destination={"workbook_id": "book"},
+                              output_dir=str(tmp_path))
     assert result["ok"]
     data = _data(result["items"][0])
     labels = data["visualization"]["labels"]["items"]
@@ -92,8 +99,8 @@ def test_local_sum_precedes_rank_and_supplies_default_labels(enterprise_26_10, t
     assert data["visualization"]["sort"]["items"][0]["guid"] == "rank"
 
 
-def test_invalid_hidden_format_and_sdk_rejection_are_local_to_each_draft(enterprise_26_10, tmp_path):
-    site = enterprise_26_10
+def test_invalid_hidden_format_and_sdk_rejection_are_local_to_each_draft(rank_site, tmp_path):
+    site = rank_site
     bad_format = _ranking("column", "amount")
     bad_format["wizard"]["formats"]["rank"] = {"precision": 0}
     bad_palette = _ranking("bar", "rank", visible=True)
@@ -118,8 +125,9 @@ def test_invalid_hidden_format_and_sdk_rejection_are_local_to_each_draft(enterpr
     assert _data(sibling)["visualization"]["type"] == "metric"
 
 
-def test_validate_rank_before_schema_discovery_and_dataset_binding(installation):
-    site = installation("enterprise")
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_validate_rank_before_schema_discovery_and_dataset_binding(installation, edition):
+    site = installation(edition)
     chart = _ranking("column", "rank")
     assert site.invoke("editor_validate", drafts=[chart])["ok"]
     del chart["dataset_fields"]
@@ -128,3 +136,40 @@ def test_validate_rank_before_schema_discovery_and_dataset_binding(installation)
     result = site.invoke("editor_validate", drafts=[chart])
     assert not result["ok"] and "wizard/formats" in result["items"][0]["errors"][0]["message"]
     assert site.runtime.capabilities.status == "unverified" and not site.calls
+
+
+def test_filters_and_sorting_do_not_create_display_slots(rank_site, tmp_path):
+    drafts = []
+    for kind in ("flat_table", "line", "indicator"):
+        item = _ranking("column", "rank")
+        item["client_ref"] = kind
+        spec = item["wizard"]
+        spec["visualization"] = kind
+        if kind == "flat_table":
+            spec["roles"] = {"columns": ["amount"]}
+            del spec["filters"]
+        elif kind == "indicator":
+            spec["roles"] = {"measures": ["amount"]}
+            del spec["sort"]
+        drafts.append(item)
+    bad_title = deepcopy(drafts[0])
+    bad_title["client_ref"] = "title"
+    bad_title["wizard"]["column_titles"] = {"rank": "Position"}
+    bad_sort = deepcopy(drafts[-1])
+    bad_sort["client_ref"] = "sort"
+    bad_sort["wizard"]["sort"] = drafts[0]["wizard"]["sort"]
+    result = rank_site.invoke("editor_validate", drafts=[bad_title, bad_sort, *drafts],
+                              destination={"workbook_id": "book"}, output_dir=str(tmp_path))
+    assert not rank_site.calls and not result["ok"] and result["provider_writes"] == 0
+    title, sort, table, line, metric = result["items"]
+    assert "wizard/column_titles" in title["errors"][0]["message"]
+    assert "does not support add_sort" in sort["errors"][0]["message"]
+    view = _data(table)["visualization"]
+    assert [col["guid"] for col in view["columns"]["items"]] == ["amount"]
+    assert view["sort"]["items"] == [{"guid": "rank", "datasetId": "totals", "direction": "ASC"}]
+    assert view["chartSettings"]["totals"] == ("on" if rank_site.config.installation == "yacloud" else "off")
+    for item in (line, metric):
+        data = _data(item)
+        assert data["sources"]["filters"][0]["guid"] == "rank"
+        assert data["sources"]["updates"][0]["field"]["guid"] == "rank"
+    assert _data(line)["visualization"]["labels"]["items"][0]["guid"] == "amount"

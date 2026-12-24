@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 
+from datalens_dev_mcp.api.errors import InputContractError
 from datalens_dev_mcp.dataset.contracts import formula_references
 
 DATASET_SETTINGS = {"connection_id", "source", "sources", "relations", "fields", "parameters",
@@ -136,11 +137,38 @@ def join_intent(state: Mapping) -> dict:
     return result
 
 
-def check_join_edit(before: Mapping, after: Mapping) -> None:
-    """Atomic list patches must not strand a retained avatar, field or relation."""
-    from datalens_dev_mcp.api.errors import InputContractError
+def _check_removed_fields(previous: list, fields: list, auxiliary: Mapping | None) -> None:
+    """Check actual removals, including stale edges inherited from a partial patch."""
+    def values(rows, key):
+        return {f[key] for f in rows if _text(f.get(key))}
 
-    if not after.get("avatar_relations") or all(before.get(k) == after.get(k) for k in _BINDINGS):
+    removed = values(previous, "guid") - values(fields, "guid")
+    if not removed:
+        return
+    removed_titles = values(previous, "title") - values(fields, "title")
+    for field in fields:
+        formula = field.get("formula")
+        if isinstance(formula, str) and removed_titles.intersection(formula_references(formula)):
+            raise InputContractError("A Dataset formula still uses a removed field. Update it in the same patch")
+    if auxiliary is None:
+        return
+    graph = auxiliary.get("inter_dependencies", {}) if isinstance(auxiliary, Mapping) else None
+    deps = graph.get("deps", []) if isinstance(graph, Mapping) else None
+    if not isinstance(deps, list):
+        raise InputContractError("Check Dataset result_schema_aux.inter_dependencies.deps before removing fields")
+    for edge in deps:
+        refs = edge.get("ref_field_ids") if isinstance(edge, Mapping) else None
+        if (not isinstance(refs, list) or not _text(edge.get("dep_field_id"))
+                or not all(_text(ref) for ref in refs)):
+            raise InputContractError("Cannot verify Dataset field dependencies after removing fields")
+        if edge["dep_field_id"] in removed or removed.intersection(refs):
+            raise InputContractError("Dataset result_schema_aux.inter_dependencies.deps still references a removed "
+                                     "field. Update both dependency owners and references in the same patch")
+
+
+def check_join_edit(before: Mapping, after: Mapping) -> None:
+    """Check retained bindings even when the last relation is removed."""
+    if all(before.get(k) == after.get(k) for k in _BINDINGS):
         return
     if not join_intent(before):
         return
@@ -155,6 +183,8 @@ def check_join_edit(before: Mapping, after: Mapping) -> None:
 
     sources = index("sources")
     avatars = index("source_avatars")
+    if not sources or not avatars:
+        raise InputContractError("Retain the Dataset source and its avatar when removing a join")
     for avatar in avatars.values():
         key = avatar.get("source_id")
         if not _text(key) or key not in sources:
@@ -171,3 +201,5 @@ def check_join_edit(before: Mapping, after: Mapping) -> None:
             avatar_id = field.get("avatar_id")
             if not _text(avatar_id) or avatar_id not in avatars:
                 raise InputContractError("A joined Dataset direct field requires an existing source avatar")
+    if len(sources) == 1:
+        _check_removed_fields(before["result_schema"], fields, after.get("result_schema_aux"))

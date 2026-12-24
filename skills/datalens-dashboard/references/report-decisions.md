@@ -35,3 +35,15 @@ Use the relevant checks when creating, migrating or redesigning a report. Leave 
 - Keep a donut key adjacent to the ring. A readable treemap tile can carry name, amount, unit and share by itself. Keep an accessible list for small tiles. In a ranking, size the name column to the longest visible label within the available width. In Pareto, place the amount near the bar end and cumulative share in a separate aligned column. Two categories usually need a compact comparison. Wrap long names, keep the last row reachable and test narrow widths with a numeric category suffix.
 - On scatter and bubble charts label both axes and units. Explain area and category color, and separate the category from its number in hover. A short series can carry labels on every mark. For dense or four-line charts protect endpoints and informative extremes, stagger nearby labels and keep hover for all points. A click on an interactive legend must isolate and restore the intended series with its comparison. Recheck totals and export after reset.
 - Build synthetic examples that make the choices visible. Include ties, zero, missing data, small changes, both sides of a target, a large group and a tiny one. Check deliberate differences by hand. Run [checks by change](decision-quality.md#checks-by-change) on the actual surface and record the limits of each result.
+
+### Check a clipped week
+
+For a Monday calendar, the week starting 5 October 2026 covers 05–11.10.2026. A selection starting on Wednesday clips it to 07–11.10.2026. Use the same cutoff in the KPI, table, tooltip and export. Print the actual base dates beside the comparison. Test the preceding interval, prior year, custom dates, a missing base and reset. Show both years across New Year.
+
+Keep a machine date for ordering. In Wizard use a range label or paired bounds if a single truncated date would imply one day. A short tick works when the axis states the grain and hover gives both bounds. A daily observation keeps its date. Show a lone point with a marker and retain the trend when history returns.
+
+### Check labels at the available width
+
+- Try a short category, a two-line name and one long unbroken word at phone and desktop widths. Wrap first. Make the full name available on hover when clipping remains. Check the last row by scrolling. Keep the scale next to its caption.
+- Label a common target once and keep distinct targets separate. Use a neutral color for magnitude or a balance without an agreed favorable direction. Keep both amount and share legible, moving only labels that do not fit.
+- With four series, check important crossings as well as endpoints and extremes. Resolve actual collisions at each width. Keep labels that fit when a fourth series appears. Omit a legend that repeats a single labeled value. Isolate one series and then restore all of them.
