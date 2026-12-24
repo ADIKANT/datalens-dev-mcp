@@ -385,6 +385,8 @@ class ObjectMutationService:
                 draft = bind_object_references(draft, ids)
                 item["intent"] = _create_intent(draft, destination)
                 item["desired"] = _create_desired(draft)
+                if draft["object_type"] == "wizard_chart" and "expected_sources" in (draft.get("wizard") or {}):
+                    item["exact_wizard_sources"] = True
                 prepare = getattr(self.backend, "prepare_create", None)
                 prepared = prepare(draft, destination) if callable(prepare) else None
                 if prepared is not None:
@@ -1111,6 +1113,22 @@ class ObjectMutationService:
         complete = _usable_full_read(readback) or inline_created or (metadata_publish and readback.get("metadata_verified") is True)
         content_matches = not metric_differences and _readback_contains(actual_intent, desired_intent)
         differences = metric_differences + _readback_diff(_recordable(actual_intent), desired_intent)
+        if content_matches and item.get("exact_wizard_sources"):
+            # Subset matching alone would accept a reintroduced parameter when
+            # the original chart omitted updates, or an extra field setting.
+            expected_sources = desired_intent.get("data", {}).get("sources")
+            actual_sources = actual_intent.get("data", {}).get("sources")
+            if not isinstance(expected_sources, dict) or not _json_equal(actual_sources, expected_sources):
+                content_matches = False
+                path = "/data/sources"
+                if isinstance(expected_sources, dict) and isinstance(actual_sources, dict):
+                    for key in ("updates", "filters"):
+                        if key in actual_sources and (key not in expected_sources
+                                                      or not _json_equal(actual_sources[key], expected_sources[key])):
+                            path += "/" + key
+                            break
+                differences.append({"path": path, "classification": "content_mismatch",
+                                    "expected": "original_bindings", "observed": "unexpected_source_fields"})
         item["readback_diff"] = _compact_readback_diff(differences)
         item["readback_diff_complete"] = len(differences) <= 20
         item["normalizations"] = normalizations

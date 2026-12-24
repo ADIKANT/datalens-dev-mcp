@@ -486,6 +486,8 @@ class SdkAdapter:
                     check_create_policies(draft["snapshot"].get("dataset"))
                 if legacy_write_registry(self, kind, creating=True) and "snapshot" in draft:
                     raise InputContractError("Legacy creation requires a typed draft. Raw artifacts cannot be converted safely")
+                if kind == "wizard_chart" and "wizard" not in draft and isinstance(draft.get("snapshot"), dict):
+                    _validate_wizard_snapshot(_chart_entry(draft["snapshot"]), creating=True)
             except (DataLensApiError, InputContractError) as exc:
                 errors.append((index, exc))
                 continue
@@ -775,7 +777,7 @@ class SdkAdapter:
                     _validate_editor_changes(_chart_entry(snapshot), {"data": {}}, self._registry("createEditorChart"),
                                              method="createEditorChart")
                 if object_type == "wizard_chart":
-                    _validate_wizard_snapshot(_chart_entry(snapshot))
+                    _validate_wizard_snapshot(_chart_entry(snapshot), creating=True)
                 factory = getattr(client.raw.create, object_type)
                 builder = factory(response_snapshot=snapshot, name=name, location=location)
                 if object_type == "dataset":
@@ -1595,10 +1597,16 @@ def _validate_dashboard_snapshot(snapshot: dict[str, Any], *, from_artifact: boo
                 raise InputContractError("Dashboard V2 layout must fit its existing 36-column grid")
 
 
-def _validate_wizard_snapshot(snapshot: dict[str, Any]) -> None:
+def _validate_wizard_snapshot(snapshot: dict[str, Any], *, creating: bool = False) -> None:
     data = snapshot.get("data") or {}
+    if not isinstance(data, dict):
+        raise InputContractError("Wizard snapshot data must be an object")
     if snapshot.get("version", 1) != 1 or "datasetsPartialFields" in data or "datasetsIds" in data:
         raise InputContractError(
             "Legacy Wizard V2 artifact is incompatible with SDK 3.4.0 document V1. "
             "Re-export through API v3 or rebuild with the typed Wizard recipe using exact Dataset GUIDs."
         )
+    if creating:
+        from datalens_dev_mcp.wizard.roundtrip import validate_layer_ids
+
+        validate_layer_ids(data.get("visualization", {}))

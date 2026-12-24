@@ -250,6 +250,14 @@ Choose a [view for the comparison](../../datalens-dashboard/references/decision-
 
 On v3 a layer can refer to a chart-local `DIMENSION` with `data_type="geopoint"` and a formula such as `GEOPOINT(55.7, 37.6)`. Bind the local GUID in the layer. Check latitude and longitude order against a known location and verify the point count and total after filtering. A coordinate pair belongs to a dimension.
 
+### Copy a Wizard chart on API v3
+
+1. Read the exact source revision with `dl_object_get`. Keep the complete current Dataset schema in `dataset_fields`. Check the dataset ID and the GUIDs used in roles, filters and formulas. For an in-place edit, use the saved revision and a narrow patch.
+2. For a map or combined chart copy each `layerSettings.id` to the matching `wizard.layers[].id`. Keep the original order and explicit names. Copy `visualization.selectedLayerId` to `wizard.selected_layer_id`. IDs must be unique. A new layer without an ID gets a stable ID from its definition and occurrence. Editing a definition can change that ID. The last layer is selected by default. The SDK names unnamed layers by position.
+3. New charts use the current Dataset parameters. To reproduce an older chart on the same Dataset, copy its entire `data.sources` into `wizard.expected_sources`, preserving the order of `updates`, filters and the difference between an absent key and an empty list. For example, a chart with no bindings or filters can have `"expected_sources":{"datasetsIds":["dataset"]}`. Only use that form if the original actually has no bindings or filters.
+4. Run `dl_editor_validate` with the destination and a private `output_dir`. Compare the prepared request with the source. The SDK still resolves the full schema. The plugin can omit an automatically added parameter binding only if the chart does not depend on it. It checks filters and formula dependencies and takes every retained value from the SDK. Unresolved dependencies or a changed default stop the transfer. Check the reported `/data/sources/...` path. Keep all Dataset fields, defaults and chart-local formulas intact.
+5. For a native chart that the typed settings cannot express, review the complete v3 response snapshot, dataset references, custom defaults and destination rights. Use a `wizard_chart` draft with `snapshot` instead of `wizard` only for an authorized copy with verified references. Save once, read the returned revision and compare sources, layer order, IDs, selection and values. Publish only the verified saved revision when authorized. Repeat the comparison on the published revision. For an uncertain result use `dl_operation_reconcile` without repeating creation.
+
 ## Chart-local fields and styling
 
 For a [window measure with parameter dates](window-date-parameters.md), check the condition and the window together. `window_date_parameter_unverified` is an advisory. Keep the formula intact and compare both branches and reset.
