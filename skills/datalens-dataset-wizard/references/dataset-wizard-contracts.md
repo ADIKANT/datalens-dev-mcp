@@ -210,6 +210,8 @@ The compiler adds a field to the chart's source updates. It leaves the underlyin
 
 Before creating a Wizard `flat_table`, check `dl_capabilities(method="createWizardChart", refresh=true)` for the selected installation. Resolve each column, color and sort GUID against Dataset readback or `wizard.local_fields`. A numeric identifier can be a dimension. A date used only as a filter does not group rows.
 
+Keep filter and sort references even when they are absent from the displayed columns. For example, a table grouped by store can show revenue and use order count only as a filter. Use `wizard.formats` for measures in `roles.columns` or `roles.colors` and `wizard.column_titles` for columns. If a measure only filters or sorts the table, omit its formatting and title. Verify the filter and sort in the saved chart.
+
 - On the verified Enterprise 26.10 v3 create contract, a table with only confirmed `MEASURE` fields and no grouping defaults to `wizard.table.totals=false`. A second total can repeat the same row and cause another source query. Pagination, bars and frozen columns do not establish grouping.
 - An explicit boolean wins. A configured `table.total_position` in the presentation, project or user profile takes precedence over the family default. Review `flat_table_totals_redundant` before retaining an explicit total on a single aggregate row. Preserve deliberate totals and existing charts.
 - A grouping dimension keeps the configured table behavior. For `flat_table_totals_unverified`, read the missing field roles by GUID. Do not infer a measure from a numeric type, a formula or a short result. For a confirmed single aggregate row that needs no separate total, set `wizard.table.totals=false`. Pivot subtotals have their own settings.
