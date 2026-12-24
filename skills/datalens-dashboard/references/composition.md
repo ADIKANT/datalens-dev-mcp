@@ -82,15 +82,6 @@ Verify Params → defaults → impactTabsIds/aliases → actual Editor.getParams
 query → data → rendered result. See the explicit date input contract in
 [Editor authoring](../../datalens-editor/references/editor-authoring.md#native-calendar-inputs).
 
-Generic `patch` also exists, but arrays are atomic. Mirror the exact full readback
-wrapper: if tabs live at `object.entry.data.tabs`, use `patch: {entry: {data: {tabs: [...]}}}`,
-not root `patch.data`. To remove cancelled whole tabs when no native-ID tab-removal
-operation exists, retain the complete current records of only the authorized
-remaining tabs in that array, including their items/columns, layout and unknown
-fields. Use the fresh revision and verify all carried fields. A stale tabs array
-is never the default for two keys. A typed-helper gap is not absence of API support.
-Browser remains read-only unless UI editing is explicitly requested.
-
 Dashboard lazy/visible-widget loading and concurrency are existing settings to
 inspect when relevant to a load problem. Change them only for the requested
 dashboard; they neither replace purpose-specific Sources nor impose a global cap.
@@ -153,6 +144,23 @@ remove or reorder tabs. Do not combine it with `patch`, `artifact_path` or
 `remove_global_params` in the same change. `dl_object_diff` accepts the same
 `dashboard_patch` for a compact read-only preview. Save/readback and publication
 remain separate steps with their existing revision and unknown-outcome guards.
+
+### Raw dashboard patches
+
+For tab items and selector groups, use `dashboard_patch` with the native IDs. To change a group's Reset button, address the group and set its item-level `patch.data.buttonReset`. This inner patch is relative to the item.
+
+When a raw `patch` is needed, inspect the full saved `object` first. Match its document level in both `dl_object_diff` and `dl_object_update`. Omit the outer `object` key.
+
+| Saved data | Raw data patch | Description patch |
+| --- | --- | --- |
+| `object.entry.data` | `patch.entry.data` | `patch.entry.annotation.description` |
+| `object.data` | `patch.data` | `patch.annotation.description` |
+
+Keep `data`, `meta` and `annotation` together on that level. Use `patch.name` for a supported rename. For example, `object.entry.data.tabs` maps to `patch.entry.data.tabs`. Public API v2 requires `dashboard_patch` for tab edits.
+
+Supplying both levels fails even with equal values. `dl_object_diff` returns `code=input_error` without a proposal. `dl_object_update` reports `code=input_error`, `dispatch_state=not_dispatched` and `effect_outcome=not_applied` on the affected item. Check each batch result. Correct the failed item and preview it again without repeating successful neighbors. For inline previews omit `expected_revision`. For the update use the fresh saved revision.
+
+Raw patches replace entire arrays. To remove authorized tabs when no native tab-removal operation is available, retain all other current tab records, including items, columns, layout and unknown fields. Verify those fields after saving. A gap in a typed helper alone does not establish an API limitation. Keep Browser read-only unless UI editing is explicitly requested.
 
 ## Effective presentation and native selectors
 

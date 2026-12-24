@@ -41,6 +41,8 @@ The direct HTTP reader bounds response bytes and read time, closes responses, an
 
 `dl_object_diff` compares the complete target locally and returns up to 50 paths; large values are represented by byte counts and hashes. `changed_field_count` and `diff_complete` describe coverage. Request `include_proposed=true` only when full local state is actually needed, and select model-facing evidence before emitting it. Server writes still compare and verify the complete state.
 
+For a dashboard, [match the raw patch to the saved document](../../datalens-dashboard/references/composition.md#raw-dashboard-patches). Check the path under `object` before previewing changes. A wrapped dashboard uses `patch.entry.data` and a root document uses `patch.data`. Prefer `dashboard_patch` for records with native IDs.
+
 ## Rate limits
 
 A confirmed HTTP 429 is `rate_limited`, not a request/formula defect. Keep the payload unchanged and reduce request intensity. `retry_after_sec` appears only for a valid observed Retry-After; missing/invalid is unknown, not zero. Respect the full known wait. Continue only the same safe read within the remaining task/call budget; defer when the wait or attempts do not fit. Do not immediately repeat an exhausted call or multiply transport attempts with SDK/service/model loops. Read-only RPC may use POST: the operation contract determines effects.
