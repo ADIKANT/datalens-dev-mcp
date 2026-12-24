@@ -37,6 +37,25 @@ def test_wizard_import_reconciles_destination_without_repeating_create(tmp_path,
     assert chart["entryId"] == "source" and chart["workbookId"] == "archive"
 
 
+def test_minimal_wizard_import_still_requires_destination_workbook(tmp_path):
+    chart = {"entryId": "source", "type": "table_wizard_node", "version": 1,
+             "data": {"visualization": {"type": "flatTable"}}}
+    draft = {"object_type": "wizard_chart", "client_ref": "table", "name": "Table", "snapshot": chart}
+    target = dict(chart, entryId="new", name="Table")
+    reader = FakeReader({("wizard_chart", "new", "saved"): [
+        rb("wizard_chart", "new", "r1", target),
+        rb("wizard_chart", "new", "r1", dict(target, workbookId="current")),
+    ]})
+    backend = FakeBackend([{"object_id": "new"}])
+    writer = service(tmp_path, reader, backend)
+    created = writer.create_objects([draft], {"workbook_id": "current"}, operation_id="minimal-import")
+    assert created["results"][0]["status"] == "uncertain"
+    checked = writer.reconcile("minimal-import")
+    assert checked["results"][0]["write_verified"] is True
+    assert checked["write_replayed"] is False and len(backend.calls) == 1
+    assert "workbookId" not in chart and chart["entryId"] == "source"
+
+
 def test_create_interrupted_inside_transport_is_not_replayed(tmp_path: Path):
     class Interrupted(FakeBackend):
         def create(self, draft, destination):
