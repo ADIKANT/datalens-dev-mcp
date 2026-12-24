@@ -9,6 +9,8 @@
 
 ## Join keys and query cost
 
+For an optional Dataset join, compare the [direct field and the parameterized CASE](../../datalens-dataset-wizard/references/conditional-join.md#compare-source-work) under the same filters. A reference through a hidden formula can keep the right read and JOIN even when the selected value comes from the left. Use the executed SQL and plan for each choice and reset.
+
 Treat `sql_multiple_join_using` as an advisory. On a ClickHouse connection, inspect each SELECT with two or more JOIN clauses using USING. A compound key in one USING counts once. A separate SELECT inside a CTE, a subquery or another UNION branch starts its own group. In literal Editor SQL and QL drafts the connector can be unknown. Confirm it from the actual binding. A question about a draft never requires execution.
 
 In ClickHouse 25.8 the [older analysis path](https://github.com/ClickHouse/ClickHouse/blob/25.8/src/Interpreters/CrossToInnerJoinVisitor.cpp#L142-L184) can reject a second USING. The same request can succeed with another analyzer. Keep the installation settings unchanged. Static review does not prove that SQL runs. In `timing_only`, a specific source rejection may yield `source_issue=join_using_unsupported`. Error number 48 alone cannot identify this issue.

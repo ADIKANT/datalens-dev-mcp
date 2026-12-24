@@ -7,7 +7,12 @@ from typing import Any, Protocol
 
 from datalens_dev_mcp.api.errors import DataLensApiError
 from datalens_dev_mcp.api.private import check_query_output
-from datalens_dev_mcp.dataset.contracts import TECHNICAL_MEASURES, validate_dataset_fields
+from datalens_dev_mcp.dataset.contracts import (
+    TECHNICAL_MEASURES,
+    field_dependencies,
+    optional_sql_joins,
+    validate_dataset_fields,
+)
 
 
 class PreviewApi(Protocol):
@@ -137,6 +142,43 @@ def compile_preview_request(
     }
 
 
+def _join_advice(
+    links: list[tuple[str, Mapping]], saved: Mapping[str, Mapping], selected: set[str], used: set[str], resolved: bool,
+) -> list[dict[str, Any]]:
+    """The metadata describes dependencies. Only the actual SQL can establish execution."""
+    warnings = []
+    direct = {}
+    for guid in used:
+        field = saved.get(guid, {})
+        if field.get("calc_mode") == "direct":
+            direct[guid] = field.get("avatar_id")
+        elif field.get("calc_mode") not in ("formula", "parameter"):
+            resolved = False
+        if field.get("valid") is False:
+            resolved = False
+    for path, link in links:
+        right = link.get("right_avatar_id")
+        left = link.get("left_avatar_id")
+        if (not resolved or not isinstance(right, str) or not right or not isinstance(left, str) or not left
+                or left == right or any(avatar not in (left, right) for avatar in direct.values())):
+            usage = "unknown"
+            message = "По метаданным не удалось определить все зависимости от правой таблицы."
+        elif any(avatar == right and guid in selected for guid, avatar in direct.items()):
+            usage = "direct"
+            message = "В колонках, фильтрах или сортировке есть поле правой таблицы."
+        elif right in direct.values():
+            usage = "via_formula"
+            message = ("Формула зависит от правой таблицы. Даже если поле нужно одной ветке CASE, "
+                       "запрос может читать обе таблицы и выполнять JOIN при любом значении параметра.")
+        else:
+            usage = "not_detected"
+            message = "В выбранных полях и их формулах нет явной ссылки на правую таблицу. JOIN все равно возможен."
+        warnings.append({"code": "optional_join_unverified", "path": "dataset/" + path,
+                         "right_reference": usage, "sql_verified": False,
+                         "message": message + " Сверьте фактический SQL для каждого варианта."})
+    return warnings
+
+
 class DatasetPreviewService:
     def __init__(self, api: PreviewApi, *, dataset_query: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
                  saved_fields: Callable[[str], list[dict[str, Any]]] | None = None) -> None:
@@ -144,17 +186,25 @@ class DatasetPreviewService:
         self.dataset_query = dataset_query
         self.saved_fields = saved_fields
 
-    def preview(self, **kwargs: Any) -> dict[str, Any]:
+    def preview(self, *, saved_dataset: Mapping | None = None, **kwargs: Any) -> dict[str, Any]:
         compiled = compile_preview_request(**kwargs)
         if not compiled["ok"]:
             return compiled
         fields = kwargs["fields"]
-        used = set(compiled["request"]["columns"]) | {
-            item.get("guid") for key in ("filters", "params", "sort") for item in compiled["request"].get(key, [])}
-        calculated = [(index, field) for index, field in enumerate(fields) if field.get("guid") in used
-                      and (field.get("formula") or field.get("calc_mode") == "formula")]
-        if calculated:
-            saved = {field["guid"]: field for field in self.saved_fields(kwargs["dataset_id"])} if self.saved_fields else {}
+        selected = set(compiled["request"]["columns"]) | {
+            item["guid"] for key in ("filters", "sort") for item in compiled["request"].get(key, [])}
+        links = list(optional_sql_joins(saved_dataset or {}))
+        advice = []
+        calculated = [(index, field) for index, field in enumerate(fields)
+                      if field.get("formula") or field.get("calc_mode") == "formula"]
+        if calculated or links:
+            metadata = self.saved_fields(kwargs["dataset_id"]) if self.saved_fields else []
+            saved = {field["guid"]: field for field in metadata if isinstance(field.get("guid"), str)}
+            used, resolved = field_dependencies(saved, selected)
+            advice = _join_advice(links, saved, selected, used, resolved)
+            # A supplied hidden helper can differ even when the selected CASE itself matches.
+            used.update(p["guid"] for p in compiled["request"].get("params", []))
+            calculated = [(i, field) for i, field in calculated if field["guid"] in used]
             issues = [{"code": "unsaved_calculated_field", "path": f"fields/{index}/guid",
                        "message": "Preview queries saved provider GUIDs; supplied fields are not saved. "
                                   "Save the calculated field explicitly, then read its current GUID/formula."}
@@ -217,7 +267,7 @@ class DatasetPreviewService:
             "page_count": pages,
             "complete": not warnings and len(page_rows) < limit,
             "next_offset": request["offset"] + len(page_rows) if len(page_rows) == limit else None,
-            "warnings": warnings,
+            "warnings": warnings + advice,
             "snapshot_consistency": "not_guaranteed" if pages > 1 else "single_page",
             "evidence": "dataset_query_only",
         }

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError, dataset_error_code, error_response
@@ -45,21 +45,45 @@ def dataset_sql_warnings(dataset: Mapping, *, prefix: str = "dataset/", previous
         if isinstance(key, str) and before.get(key) == (source.get("connection_id"), source["source_type"], sql):
             continue
         warnings.extend(join_using_warnings(sql, prefix + path + "/parameters/subsql"))
-    relation_key = "relations" if "relations" in dataset else "avatar_relations"
-    links = dataset.get(relation_key, (previous or {}).get(relation_key))
-    sources = dataset.get("sources", (previous or {}).get("sources"))
-    if (isinstance(links, list) and ("sources" in dataset or relation_key in dataset)
-            and isinstance(sources, list) and any(isinstance(s, Mapping) and str(s.get("source_type")).upper() == "CH_SUBSELECT"
-                                                  for s in sources)):
-        for index, link in enumerate(links):
-            if isinstance(link, Mapping) and link.get("join_type") == "left" and link.get("required") is False:
-                warnings.append({
-                    "code": "optional_join_unverified", "path": f"{prefix}{relation_key}/{index}/required",
-                    "message": "Проверьте уникальность ключа справа и сумму с разбивкой и без нее. "
-                               "Для SQL-источников отключение обязательной связи не гарантирует исключение JOIN. "
-                               "Сверьте фактические запросы при одинаковых параметрах.",
-                })
+    components = {"sources", "source_avatars", "avatar_relations", "relations", "result_schema"}
+    if any(dataset[key] != (previous or {}).get(key) for key in dataset.keys() & components):
+        # A formula-only edit can introduce a lookup dependency without changing the SQL sources.
+        state = {**(previous or {}), **dataset}
+        for path, _ in optional_sql_joins(state):
+            warnings.append({
+                "code": "optional_join_unverified", "path": prefix + path,
+                "message": "Проверьте уникальность ключа справа и суммы с разбивкой и без нее. "
+                           "Необязательная связь не гарантирует исключения JOIN. Даже если правая таблица "
+                           "нужна лишь в одной ветке CASE, запрос может читать ее при любом значении параметра. "
+                           "Сверьте фактический SQL для каждого варианта.",
+            })
     return warnings
+
+
+def optional_sql_joins(dataset: Mapping) -> Iterator[tuple[str, Mapping]]:
+    """Match typed aliases or saved avatar IDs to the SQL endpoint of each optional LEFT join."""
+    typed = "relations" in dataset
+    relation_key = "relations" if typed else "avatar_relations"
+    links, sources = dataset.get(relation_key), dataset.get("sources")
+    if not isinstance(links, list) or not links or not isinstance(sources, list):
+        return
+    key = "alias" if typed else "id"
+    sql = {s[key] for s in sources if isinstance(s, Mapping) and isinstance(s.get(key), str)
+           and str(s.get("source_type")).upper() == "CH_SUBSELECT"}
+    if not sql:
+        return
+    if not typed:
+        avatars = dataset.get("source_avatars")
+        if not isinstance(avatars, list):
+            return
+        sql = {a["id"] for a in avatars if isinstance(a, Mapping) and isinstance(a.get("id"), str)
+               and isinstance(a.get("source_id"), str) and a["source_id"] in sql}
+    endpoints = ("left", "right") if typed else ("left_avatar_id", "right_avatar_id")
+    for index, link in enumerate(links):
+        if not isinstance(link, Mapping) or link.get("join_type") != "left" or link.get("required") is not False:
+            continue
+        if any(isinstance(link.get(k), str) and link[k] in sql for k in endpoints):
+            yield f"{relation_key}/{index}/required", link
 
 
 def dataset_validation_summary(dataset: Mapping[str, Any]) -> dict[str, Any]:
@@ -259,6 +283,47 @@ def validate_dataset_fields(fields: list[dict[str, Any]], *, require_unique_titl
     }
 
 
+def field_dependencies(by_guid: Mapping[str, Mapping], selected: set[str]) -> tuple[set[str], bool]:
+    """Follow every named reference without evaluating CASE or substituting parameter defaults."""
+    by_title: dict[str, list[str]] = {}
+    for guid, field in by_guid.items():
+        title = field.get("title") or field.get("name")
+        if isinstance(title, str) and title:
+            by_title.setdefault(title, []).append(guid)
+    pending = [(guid, False) for guid in selected]
+    active: set[str] = set()
+    visited: set[str] = set()
+    resolved = True
+    while pending:
+        guid, leaving = pending.pop()
+        if leaving:
+            active.remove(guid)
+            continue
+        if guid in active:
+            resolved = False
+        if guid in visited:
+            continue
+        visited.add(guid)
+        field = by_guid.get(guid)
+        if field is None:
+            resolved = False
+            continue
+        formula = field.get("formula")
+        if field.get("calc_mode") == "formula" and not str(formula or "").strip():
+            resolved = False
+        if not formula:
+            continue
+        active.add(guid)
+        pending.append((guid, True))
+        for title in formula_references(str(formula)):
+            matches = by_title.get(title, [])
+            if len(matches) != 1:
+                resolved = False
+                continue
+            pending.append((matches[0], False))
+    return visited, resolved
+
+
 def validate_visualization_fields(fields: list[dict[str, Any]], field_guids: list[str]) -> dict[str, Any]:
     """Apply cross-field restrictions to used fields and their named dependencies.
 
@@ -266,9 +331,7 @@ def validate_visualization_fields(fields: list[dict[str, Any]], field_guids: lis
     Unused Dataset fields cannot make an otherwise independent chart invalid.
     """
     by_guid = {str(field.get("guid")): field for field in fields}
-    by_title = {str(field.get("title") or field.get("name")): str(field.get("guid")) for field in fields}
-    pending, visited = list(field_guids), set()
-    selected = []
+    visited, _ = field_dependencies(by_guid, set(field_guids))
     issues = []
     for guid in dict.fromkeys(field_guids):
         if guid not in by_guid:
@@ -279,18 +342,7 @@ def validate_visualization_fields(fields: list[dict[str, Any]], field_guids: lis
                     "message": f"field GUID is absent from Dataset readback: {guid}",
                 }
             )
-    while pending:
-        guid = pending.pop()
-        if guid in visited:
-            continue
-        visited.add(guid)
-        field = by_guid.get(guid)
-        if field is None:
-            continue
-        selected.append(field)
-        for title in formula_references(str(field.get("formula") or "")):
-            if title in by_title:
-                pending.append(by_title[title])
+    selected = [by_guid[guid] for guid in visited if guid in by_guid]
     formulas = [_formula_code(str(field.get("formula") or "")) for field in selected]
     if any(_LOD_RE.search(formula) for formula in formulas) and any(_TIME_RE.search(formula) for formula in formulas):
         issues.append(

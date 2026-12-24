@@ -623,6 +623,7 @@ def dl_dataset_preview(
     registry = evidence.contracts_for(runtime, "getDatasetData")
     selection = evidence.revision_fields(registry, "getDatasetData", branch, revision_id, workbook_id)
     metadata = None
+    saved_dataset = None
     if selection or fields is None or any(field.get("formula") or field.get("calc_mode") == "formula"
                                           for field in fields):
         current = _read_service().object_get("dataset", dataset_id, branch=branch or ("saved" if revision_id else "published"),
@@ -631,6 +632,7 @@ def dl_dataset_preview(
         if revision_id and metadata != revision_id:
             raise InputContractError("Metadata does not identify the requested dataset revision")
         resolved = extract_dataset_fields(current["object"])
+        saved_dataset = current["object"].get("dataset")
         if workbook_id and any(current["object"].get(key) not in (None, workbook_id)
                                for key in ("workbook_id", "workbookId")):
             raise InputContractError("Dataset is outside the requested workbook")
@@ -652,6 +654,7 @@ def dl_dataset_preview(
                 {"code": "unknown_dataset_guid", "path": f"fields/{i}/guid",
                  "message": "Field is absent in the selected revision."} for i in missing]}
     result = DatasetPreviewService(runtime.api, dataset_query=query, saved_fields=lambda _: resolved).preview(
+        saved_dataset=saved_dataset,
         dataset_id=dataset_id,
         fields=fields if fields is not None else resolved,
         columns=columns,
@@ -1130,7 +1133,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_dataset_preview",
-        "description": "Run a bounded Dataset query by exact field GUIDs. Check dl_capabilities(method='getDatasetData') for revision_selectors. Without one the provider selects the revision. metadata_revision identifies the field schema only. Check chart revisions separately.",
+        "description": "Run a bounded Dataset query by exact field GUIDs. Check dl_capabilities(method='getDatasetData') for revision_selectors. Without one the provider selects the revision. metadata_revision identifies the field schema only. Check chart revisions separately. Omit fields to read Dataset metadata. In optional_join_unverified warnings, right_reference tracks direct and formula dependencies across CASE branches. Verify joins with actual SQL.",
         "inputSchema": {
             "type": "object",
             "properties": {
