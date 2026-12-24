@@ -44,6 +44,17 @@ def _check_actions(actions: list, state: dict, *, exact_fields: bool = False) ->
         raise InputContractError("validateDataset changed the set of requested field GUIDs")
     if set(sources) != {op["source"]["id"] for op in actions if op["action"] == "add_source"}:
         raise InputContractError("validateDataset changed the set of requested sources")
+    joined = [op["avatar_relation"] for op in actions if op["action"] == "add_avatar_relation"]
+    if joined:
+        relations = _index(state, "avatar_relations", "id")
+        avatar_ids = {op["source_avatar"]["id"] for op in actions if op["action"] == "add_source_avatar"}
+        if set(relations) != {row["id"] for row in joined} or set(avatars) != avatar_ids:
+            raise InputContractError("validateDataset changed the requested source avatars or relations")
+        for relation in joined:
+            actual = relations[relation["id"]]
+            if (actual.get("required") is not relation["required"]
+                    or any(actual.get(k) != relation[k] for k in ("join_type", "left_avatar_id", "right_avatar_id", "conditions"))):
+                raise InputContractError("validateDataset changed the authored join or its required flag")
     settings = {op["setting"]["name"]: op["setting"]["value"] for op in actions if op["action"] == "update_setting"}
     if state.get("template_enabled", False) is not settings.get("template_enabled", False):
         raise InputContractError("validateDataset changed Dataset source templating")
@@ -56,24 +67,32 @@ def _check_actions(actions: list, state: dict, *, exact_fields: bool = False) ->
             actual = sources[expected["id"]]
             if any(actual.get(key) != expected[key] for key in ("connection_id", "source_type")):
                 raise InputContractError("validateDataset changed the connection or source type")
+            if joined and actual.get("title") != expected["title"]:
+                raise InputContractError("validateDataset changed a source alias")
             params = actual.get("parameters") or {}
             if any(params.get(k) != v for k, v in expected.get("parameters", {}).items()):
                 raise InputContractError("validateDataset changed source parameters")
         if op["action"] == "add_source_avatar":
             expected = op["source_avatar"]
-            if avatars.get(expected["id"], {}).get("source_id") != expected["source_id"]:
+            actual = avatars.get(expected["id"], {})
+            if actual.get("source_id") != expected["source_id"]:
                 raise InputContractError("validateDataset lost a source avatar or changed its binding")
-        if op["action"] == "add_field":
+            if joined and (actual.get("is_root") is not expected["is_root"] or actual.get("title") != expected["title"]):
+                raise InputContractError("validateDataset changed the root or title of a source avatar")
+        if op["action"] in ("add_field", "update_field"):
             expected = op["field"]
             actual = fields.get(expected["guid"])
             if actual is None:
                 raise InputContractError("validateDataset omitted an authored field GUID")
+            if "hidden" in expected and actual.get("hidden", False) is not expected["hidden"]:
+                raise InputContractError("validateDataset changed an authored field's visibility")
             if expected.get("calc_mode") == "parameter":
                 check_parameter_result(expected, actual)
             elif "default_value" in expected and expected["default_value"] != actual.get("default_value"):
                 raise InputContractError("validateDataset changed an authored field default")
             for key in (
                 "title",
+                "description",
                 "calc_mode",
                 "source",
                 "avatar_id",
@@ -104,10 +123,19 @@ def validated_dataset_builder(client, builder, api, validation_registry, create_
         sources=spec.sources,
         relations=spec.relations,
         existing_state=None,
-        refresh_sources=True,
+        refresh_sources=not spec.relations,
         actions=spec.actions,
     )
     actions = payload["data"]["updates"]
+    if spec.relations:
+        # SDK 3.4 marks every avatar as a root. Use the declared LEFT endpoint,
+        # and let only the authored fields claim names shared by the two sources.
+        relation, = spec.relations
+        for op in actions:
+            if op["action"] == "add_source_avatar":
+                avatar = op["source_avatar"]
+                avatar["is_root"] = avatar["id"] == relation["left_avatar_id"]
+                op["disable_fields_update"] = True
     bind_parameter_actions(actions, parameters)
     workbook_id = spec.location.value if spec.location.kind == "workbook" else None
     payload.update(dataset_workbook_context(validation_registry, "validateDataset", workbook_id))
@@ -118,7 +146,7 @@ def validated_dataset_builder(client, builder, api, validation_registry, create_
     reply = api.read("validateDataset", payload)
     validation_registry.validate_response("validateDataset", reply, request=payload)
     state = deepcopy(reply["dataset"])
-    _check_actions(actions, state, exact_fields=native_parameters)
+    _check_actions(actions, state, exact_fields=native_parameters or bool(spec.relations))
     state["description"] = spec.description
     check_create_policies(state)
     state = DatasetConverter.apply_rls2_changes(state, spec.rls2_changes)
@@ -129,6 +157,9 @@ def validated_dataset_builder(client, builder, api, validation_registry, create_
     body = DatasetConverter.from_raw_create(RawCreateSpec(**args)).to_payload()
     if body.get("workbook_id") != workbook_id:
         raise InputContractError("Validated and created Dataset destinations must match")
+    if spec.relations and any(body["dataset"].get(k) != state.get(k)
+                              for k in ("sources", "source_avatars", "avatar_relations", "result_schema")):
+        raise InputContractError("The Dataset converter changed the validated join or its fields")
     if parameters and (body["dataset"].get("template_enabled") != state.get("template_enabled")
                        or body["dataset"].get("result_schema") != state.get("result_schema")):
         raise InputContractError("The Dataset converter changed the validated parameter contract")

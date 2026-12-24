@@ -45,6 +45,20 @@ def dataset_sql_warnings(dataset: Mapping, *, prefix: str = "dataset/", previous
         if isinstance(key, str) and before.get(key) == (source.get("connection_id"), source["source_type"], sql):
             continue
         warnings.extend(join_using_warnings(sql, prefix + path + "/parameters/subsql"))
+    relation_key = "relations" if "relations" in dataset else "avatar_relations"
+    links = dataset.get(relation_key, (previous or {}).get(relation_key))
+    sources = dataset.get("sources", (previous or {}).get("sources"))
+    if (isinstance(links, list) and ("sources" in dataset or relation_key in dataset)
+            and isinstance(sources, list) and any(isinstance(s, Mapping) and str(s.get("source_type")).upper() == "CH_SUBSELECT"
+                                                  for s in sources)):
+        for index, link in enumerate(links):
+            if isinstance(link, Mapping) and link.get("join_type") == "left" and link.get("required") is False:
+                warnings.append({
+                    "code": "optional_join_unverified", "path": f"{prefix}{relation_key}/{index}/required",
+                    "message": "Проверьте уникальность ключа справа и сумму с разбивкой и без нее. "
+                               "Для SQL-источников отключение обязательной связи не гарантирует исключение JOIN. "
+                               "Сверьте фактические запросы при одинаковых параметрах.",
+                })
     return warnings
 
 
@@ -150,7 +164,14 @@ def validate_provider_dataset(api: Any, readback: dict[str, Any], *, refresh_sou
     if not isinstance(state, dict):
         raise DataLensApiError("validateDataset response.dataset must be an object", method="validateDataset",
                                remote_code="invalid_response", stage="response_validation")
+    from datalens_dev_mcp.dataset.sources import join_intent
+
     validation = dataset_validation_summary(state)
+    if validation["status"] == "valid" and (intent := join_intent(dataset)) and join_intent(state) != intent:
+        return {"ok": False, "identity": identity, "status": "dataset_validation_unverified",
+                "code": "dataset_join_changed", "validation": {**validation, "status": "unverified"},
+                "proof_level": "provider_validation_only", "persisted": False, "provider_writes": 0,
+                "next_action": "Check source IDs, avatars, joins, fields and parameters against the saved Dataset."}
     result = {"ok": validation["status"] == "valid", "identity": identity, "validation": validation,
               "proof_level": "provider_validation_only", "persisted": False, "provider_writes": 0}
     if validation["status"] == "invalid":

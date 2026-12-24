@@ -16,7 +16,7 @@ A minimal manual Wizard draft uses this shape (replace synthetic GUIDs with read
 
 `flat_table` is the authoring value; provider serialization `flatTable` and a guessed `table` are not authoring values. `roles.columns` contains GUID strings, not field objects or root `columns`. On a validation error, repair the returned field path using its allowed settings/visualizations before retrying the single draft. `dl_method_schema` returns method metadata, not this complete authoring schema.
 
-- A new typed Dataset draft has exactly this ownership shape (values below are synthetic):
+- A single-source Dataset uses this typed draft. For a [LEFT join on one connection](#two-sql-sources-in-one-dataset), use the two-source example below.
 
   ```json
   {
@@ -69,6 +69,52 @@ A minimal manual Wizard draft uses this shape (replace synthetic GUIDs with read
 - Summarize changes with paths, counts and source references; return complete source arrays only when requested. API-only source changes need update/readback checks, not a Browser render check. Read applicable local `reference_files` when a visual component is requested; those paths are not automatically interpreted as visual settings.
 
 Before changing a formula or relative-date filter, read the exact field GUIDs and provider data types, validate the expression and preview the relevant values. A load-date-like name does not establish time semantics: `date` and `timestamp` are different. Resolve the supported relative-date syntax before saving, not afterward.
+
+## Two SQL sources in one Dataset
+
+Use this shape for one LEFT join between two `CH_SUBSELECT` sources on the same confirmed ClickHouse connection. Check Dataset usage and SQL permissions first. Keep one `dataset.connection_id`. Choose either `source` or `sources` with `relations`. Retain the native snapshot for other join types, formula keys and larger graphs.
+
+Each direct field uses a physical `source` column and an exact `source_alias`. The relation uses aliases as endpoints and physical columns as equality keys. The left alias identifies the root regardless of list order. Give the two keys distinct titles and stable GUIDs. Formulas use the resulting titles, including hidden helpers. Declare any [period parameters](#constrained-source-parameters) once on the Dataset.
+
+```json
+{
+  "object_type": "dataset",
+  "client_ref": "areas_example",
+  "name": "Area totals",
+  "dataset": {
+    "connection_id": "existing-connection-id",
+    "sources": [
+      {"alias": "facts", "source_type": "CH_SUBSELECT",
+       "parameters": {"manual": true, "subsql": "SELECT 'a' AS area_key, 7 AS amount UNION ALL SELECT 'z', 5"}},
+      {"alias": "areas", "source_type": "CH_SUBSELECT",
+       "parameters": {"manual": true, "subsql": "SELECT 'a' AS area_key, 'North' AS label"}}
+    ],
+    "relations": [
+      {"left": "facts", "right": "areas", "join_type": "left", "required": false,
+       "conditions": [{"left": "area_key", "operator": "eq", "right": "area_key"}]}
+    ],
+    "fields": [
+      {"guid": "fk", "title": "Fact key", "kind": "dimension", "cast": "string",
+       "source_alias": "facts", "source": "area_key", "hidden": true},
+      {"guid": "pk", "title": "Area key", "kind": "dimension", "cast": "string",
+       "source_alias": "areas", "source": "area_key", "hidden": true},
+      {"guid": "label", "title": "Area label", "kind": "dimension", "cast": "string",
+       "source_alias": "areas", "source": "label", "hidden": true},
+      {"guid": "amount", "title": "Amount", "kind": "measure", "cast": "integer",
+       "source_alias": "facts", "source": "amount", "aggregation": "sum"},
+      {"guid": "area", "title": "Area", "kind": "dimension", "cast": "string",
+       "formula": "IFNULL([Area label], \"Unknown\")"}
+    ]
+  }
+}
+```
+
+Set `required` explicitly. Use `true` when the join must participate in every query. With `false`, review `optional_join_unverified`. [DataLens documents limits for SQL sources](https://datalens.ru/cloud/docs/ru/datalens/concepts/data-join). Keep the relation separate from the two SQL statements. Do not promise that the engine will skip a join. For a facts-only view, check all chart roles, hidden filters, sorts, formulas and selector dependencies for references to the lookup. Preserve any required business restrictions.
+
+1. Validate with `dl_editor_validate`. Check uniqueness on the full right key and the count of unmatched left rows. With NULL for a missing label, this example gives 12 overall, 7 for North and 5 for Unknown. An empty string does not trigger `IFNULL`. Verify actual null handling. A second match for key `a` would raise the joined total to 19.
+2. After authorized creation, read the exact revision with `dl_object_get`. Match each `sources[].id` to `source_avatars[].source_id`, then match the avatar ID to each direct field and both `avatar_relations` endpoints. Check the root, keys, `required`, hidden flags, formula, parameter defaults and constraints. Run `dl_dataset_validate(provider=true)`. If it returns `dataset_join_changed`, compare the saved bindings before editing.
+3. Compare bounded `dl_dataset_preview` requests for `columns=["amount"]` and `columns=["area","amount"]` with identical periods and filters. Check the default and an explicit period, then reset. Only use revision selectors offered by `getDatasetData`. Verify the published Dataset separately. Use authorized query evidence to check whether each actual chart read touched the lookup. Timing or matching totals alone cannot establish this.
+4. For an edit, start with a fresh saved read. Find the source by its stable ID. Copy the complete `sources` array and change only that source's `parameters.subsql`. Omitting an entry from a list removes it from the proposed state. Check the single changed path with `dl_object_diff(include_proposed=true)`. Retain both revisions, all GUIDs, row policies and the other source. Use `dl_object_update` with the observed `expected_revision`. Verify the save and, when authorized, publish the reviewed Dataset content as a new revision with `dl_object_update(delivery_mode="publish")`. Reopen the published revision and repeat the checks.
 
 ## Constrained source parameters
 

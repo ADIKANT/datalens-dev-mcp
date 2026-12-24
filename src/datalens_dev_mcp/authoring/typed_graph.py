@@ -86,56 +86,54 @@ class _DashboardCreateWithPlacement:
         ).build()
 
 
-def dataset_builder(client: Any, connection: Any, specification: Mapping[str, Any], *, name: str, location: Any,
-                    registry: OperationRegistry | None = None) -> Any:
-    """Build one Dataset from a known connection through the installed SDK builders.
+def _dataset_source(client, connection, row, registry):
+    from datalens_dev_mcp.api.connections import validate_dataset_source
 
-    This function only configures a builder. Its caller owns the single external
-    ``build()`` mutation and the subsequent readback.
-    """
-    from datalens_dev_mcp.dataset.parameters import typed_parameters
-
-    allowed = {"connection_id", "source", "fields", "parameters", "description", "template_enabled"}
-    if set(specification) - allowed:
-        raise ValueError(f"unsupported Dataset settings: {sorted(set(specification) - allowed)}")
-    connection_id = specification.get("connection_id")
-    if not isinstance(connection_id, str) or not connection_id or str(getattr(connection, "id", "")) != connection_id:
-        raise ValueError("Dataset connection_id must match the fetched connection")
-    raw_source = specification.get("source")
-    if not isinstance(raw_source, Mapping):
-        raise TypeError("Dataset source must be an object")
-    if set(raw_source) - {"alias", "source_type", "parameters"}:
-        raise ValueError(
-            f"unsupported Dataset source settings: {sorted(set(raw_source) - {'alias', 'source_type', 'parameters'})}"
-        )
-    alias, source_type = raw_source.get("alias"), raw_source.get("source_type")
-    parameters = raw_source.get("parameters") or {}
-    if not isinstance(alias, str) or not alias or not isinstance(source_type, str) or not source_type:
-        raise ValueError("Dataset source requires alias and source_type")
-    if not isinstance(parameters, Mapping):
-        raise TypeError("Dataset source parameters must be an object")
-    source_type = source_type.upper()
+    alias, source_type = row["alias"], row["source_type"].upper()
+    parameters = dict(row.get("parameters", {}))
+    if registry:
+        validate_dataset_source(connection, source_type, registry)
     if source_type in {"STARROCKS_TABLE", "STARROCKS_SUBSELECT"}:
         from uuid import uuid4
 
         from datalens_sdk import Source
 
-        from datalens_dev_mcp.api.connections import validate_dataset_source
-
         if (not registry or not registry.metadata.get("installation_verified")
                 or connection.installation != "enterprise" or connection.type != "starrocks"):
             raise ValueError("StarRocks requires a matching Enterprise connection and installation Swagger")
-        validate_dataset_source(connection, source_type, registry)
         # SDK 3.4.0 has the public Source type but its builder predates these two variants.
-        source = Source(id=str(uuid4()), source_type=source_type, title=alias,
-                        connection_id=connection_id, connection_type=connection.type, parameters=dict(parameters))
+        return Source(id=str(uuid4()), source_type=source_type, title=alias,
+                      connection_id=connection.id, connection_type=connection.type, parameters=parameters)
+    return client.create.source(using=connection).raw(alias=alias, source_type=source_type, parameters=parameters)
+
+
+def dataset_builder(client: Any, connection: Any, specification: Mapping[str, Any], *, name: str, location: Any,
+                    registry: OperationRegistry | None = None) -> Any:
+    """Configure the SDK builder. The caller owns the single mutation and readback."""
+    from datalens_sdk import JoinCondition
+
+    from datalens_dev_mcp.dataset.parameters import typed_parameters
+    from datalens_dev_mcp.dataset.sources import DATASET_SETTINGS, source_issues
+
+    if set(specification) - DATASET_SETTINGS:
+        raise ValueError(f"unsupported Dataset settings: {sorted(set(specification) - DATASET_SETTINGS)}")
+    connection_id = specification.get("connection_id")
+    if not isinstance(connection_id, str) or not connection_id or str(getattr(connection, "id", "")) != connection_id:
+        raise ValueError("Dataset connection_id must match the fetched connection")
+    if errors := source_issues(specification):
+        raise ValueError(f"{errors[0]['path']}: {errors[0]['message']}")
+    rows = specification["sources"] if "sources" in specification else [specification["source"]]
+    sources = {row["alias"]: _dataset_source(client, connection, row, registry) for row in rows}
+    builder = client.create.dataset(name=name, location=location)
+    if "relations" in specification:
+        relation, = specification["relations"]
+        left, right = sources[relation["left"]], sources[relation["right"]]
+        builder.add_source(left).add_source(right)
+        # SDK 3.4 serializes drop_duplicates as AvatarRelation.required, without inversion.
+        builder.add_relation(type=relation["join_type"], conditions=[JoinCondition(**c) for c in relation["conditions"]],
+                             left_source=left, right_source=right, drop_duplicates=relation["required"])
     else:
-        source = client.create.source(using=connection).raw(
-            alias=alias,
-            source_type=source_type,
-            parameters=dict(parameters),
-        )
-    builder = client.create.dataset(name=name, location=location).add_source(source)
+        builder.add_source(sources[specification["source"]["alias"]])
     if specification.get("description") is not None:
         builder.description(str(specification["description"]))
     fields = specification.get("fields") or []
@@ -168,15 +166,18 @@ def dataset_builder(client: Any, connection: Any, specification: Mapping[str, An
             if field.get("cast"):
                 kwargs["cast"] = field["cast"]
             builder.add_calculation(**kwargs)
+            if "hidden" in field or "description" in field:
+                builder.update_field(field=guid, hidden=field.get("hidden"), description=field.get("description"))
             continue
         source_name = field.get("source")
         if not isinstance(source_name, str) or not source_name:
             raise ValueError(f"Dataset direct field {guid} requires source")
+        alias = field["source_alias"] if "sources" in specification else specification["source"]["alias"]
         kwargs = {
             "title": title,
             "source": source_name,
             "kind": kind,
-            "avatar_id": source.id,
+            "avatar_id": sources[alias].id,
             "guid": guid,
         }
         for key in ("aggregation", "cast", "description", "hidden"):

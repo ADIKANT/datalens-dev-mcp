@@ -542,9 +542,6 @@ def _validate_supported_draft(draft: Mapping[str, Any], object_type: str, *, ins
         snapshot = draft.get("snapshot")
         if isinstance(specification, Mapping):
             errors.extend(_validate_typed_dataset(specification))
-            fields = specification.get("fields")
-            if isinstance(fields, list) and fields:
-                errors.extend(validate_dataset_fields(fields)["issues"])
         elif isinstance(snapshot, Mapping):
             fields = extract_dataset_fields(snapshot)
             if not fields:
@@ -690,9 +687,9 @@ def _validate_wizard(draft: Mapping[str, Any], *, installation: str = "yacloud",
 def _validate_typed_dataset(specification: Mapping[str, Any]) -> list[dict[str, str]]:
     errors: list[dict[str, str]] = []
     from datalens_dev_mcp.dataset.parameters import typed_parameters
+    from datalens_dev_mcp.dataset.sources import DATASET_SETTINGS, source_issues
 
-    supported = {"connection_id", "source", "fields", "parameters", "description", "template_enabled"}
-    for setting in sorted(set(specification) - supported):
+    for setting in sorted(set(specification) - DATASET_SETTINGS):
         errors.append(
             _error(
                 "dataset_setting_unsupported",
@@ -709,39 +706,7 @@ def _validate_typed_dataset(specification: Mapping[str, Any]) -> list[dict[str, 
                 "typed Dataset requires a nonempty connection_id",
             )
         )
-    source = specification.get("source")
-    if not isinstance(source, Mapping):
-        errors.append(_error("dataset_source_missing", "dataset/source", "typed Dataset requires a source object"))
-    else:
-        for setting in sorted(set(source) - {"alias", "source_type", "parameters"}):
-            errors.append(
-                _error(
-                    "dataset_source_setting_unsupported",
-                    f"dataset/source/{setting}",
-                    f"unsupported Dataset source setting: {setting}",
-                )
-            )
-        if not isinstance(source.get("alias"), str) or not source.get("alias"):
-            errors.append(
-                _error("dataset_source_alias_missing", "dataset/source/alias", "Dataset source requires an alias")
-            )
-        if not isinstance(source.get("source_type"), str) or not source.get("source_type"):
-            errors.append(
-                _error(
-                    "dataset_source_type_missing",
-                    "dataset/source/source_type",
-                    "Dataset source requires a source_type",
-                )
-            )
-        parameters = source.get("parameters", {})
-        if not isinstance(parameters, Mapping):
-            errors.append(
-                _error(
-                    "dataset_source_parameters_invalid",
-                    "dataset/source/parameters",
-                    "Dataset source parameters must be an object",
-                )
-            )
+    errors.extend(source_issues(specification))
     fields = specification.get("fields")
     if not isinstance(fields, list) or not fields:
         errors.append(
@@ -750,7 +715,8 @@ def _validate_typed_dataset(specification: Mapping[str, Any]) -> list[dict[str, 
     else:
         for issue in validate_dataset_fields(fields)["issues"]:
             if issue["code"] == "field_title_duplicate":
-                errors.append(_error(issue["code"], "dataset/" + issue["path"], issue["message"]))
+                issue = {**issue, "path": "dataset/" + issue["path"]}
+            errors.append(issue)
         for index, field in enumerate(fields):
             if not isinstance(field, Mapping):
                 continue

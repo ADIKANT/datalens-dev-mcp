@@ -1112,7 +1112,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_dataset_validate",
-        "description": "Check fields locally or set provider=true to validate the saved Dataset without saving. Read validation.status, counts and recognized codes. Review SQL warnings separately from execution. A rejection leaves validation unverified. Optional refresh_source_ids refresh exact sources without forcing field replacement. Use include_provider_state=true only for a full candidate before a separate revision-guarded save.",
+        "description": "Check fields locally or set provider=true to validate the saved Dataset without saving. Read validation.status, counts and recognized codes. On dataset_join_changed compare both sources, the relation, field bindings and parameters with saved state. Review SQL warnings separately from execution. A rejection leaves validation unverified. Optional refresh_source_ids refresh exact sources without forcing field replacement. Use include_provider_state=true only for a full candidate before a separate revision-guarded save.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1199,7 +1199,8 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                        "for Wizard previews (static_validity_only, zero provider calls). For Enterprise 26.10 bar and column "
                        "charts, keep filter-only ranks out of labels and formats. An Editor draft uses the observed variant "
                        "and filename-keyed tabs (meta.json, params.js, etc.). Raw provider keys are invalid here. "
-                       "Required tabs depend on subtype. Check warnings "
+                       "Required tabs depend on subtype. For a joined Dataset use two CH_SUBSELECT sources, one LEFT "
+                       "relation in relations and explicit source_alias on every direct field. Check warnings "
                        "for query compatibility and row limits. Keep the full saved snapshot for edits.",
         "inputSchema": {
             "type": "object",
@@ -1217,7 +1218,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_object_diff",
-        "description": "Preview one saved object by object_type and object_id. For inline patch or dashboard_patch omit expected_revision. For a custom Editor artifact supply artifact_path, artifact_sha256 and expected_revision. Set include_proposed=true for the full snapshot and precise paths within stable dashboard views.",
+        "description": "Preview one saved object by object_type and object_id. For inline patch or dashboard_patch omit expected_revision. For a custom Editor artifact supply artifact_path, artifact_sha256 and expected_revision. Set include_proposed=true for the full snapshot and precise paths within stable dashboard views and Dataset components with stable IDs.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1244,7 +1245,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_object_create",
-        "description": "Create typed DataLens drafts or local JSON artifact references ({artifact_path: absolute path}) in dependency order, save, and read back. A typed Dataset uses top-level object_type/name/client_ref and nested dataset.connection_id/source/fields. For source parameters enable template_enabled on dataset and each opted-in dataset.parameters entry. Use a native date with a YYYY-MM-DD default and no constraint, or a string with an anchored ASCII code list in value_constraint and a listed default. Preserve native snapshots for existing localized lists. References may override client_ref/depends_on only.",
+        "description": "Create typed DataLens drafts or local JSON artifact references ({artifact_path: absolute path}) in dependency order, save, and read back. A single-source Dataset uses top-level object_type/name/client_ref and nested dataset.connection_id/source/fields. For two CH_SUBSELECT sources use dataset.sources and dataset.relations with one explicit LEFT join. Set source_alias on each direct field. For source parameters enable template_enabled on dataset and each opted-in dataset.parameters entry. Use a native date with a YYYY-MM-DD default and no constraint, or a string with an anchored ASCII code list in value_constraint and a listed default. Preserve native snapshots for existing localized lists. References may override client_ref/depends_on only.",
         "inputSchema": {
             "type": "object",
             "properties": {
