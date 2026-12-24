@@ -72,11 +72,16 @@ connection provisioning cannot use this route. `include_detail=true` exposes
 retained transition history. The default result keeps diagnostics compact.
 
 For a workbook Dataset create on Enterprise v3, a prior reconciliation may have
-reported `applied_history_unverified` solely because the unscoped read returned
-`ERR.DS_API.REFERENCED_ENTRY_ACCESS_DENIED`. Call `dl_operation_reconcile` again
-with the original ID in the same profile. It checks the retained `typed_v2`
-receipt, workbook, provider result revision and complete saved Dataset without
-writing. Read the operation and the affected item separately.
+reported `applied_history_unverified` for either of two isolated differences.
+The unscoped read may have returned `ERR.DS_API.REFERENCED_ENTRY_ACCESS_DENIED`,
+or DataLens may have changed only the [order of direct field references](../../datalens-dataset-wizard/references/dataset-wizard-contracts.md#dataset-reference-order).
+
+Call `dl_operation_reconcile` with the original `operation_id` in the same
+profile. The server checks the retained `typed_v2` receipt, workbook, original
+result revision and complete saved Dataset without writing to DataLens. For
+reordered references both retained comparisons must reproduce the exact
+positional differences. A truncated diff cannot support this recovery.
+Read the operation and the affected item separately.
 
 - A fully completed operation has top-level `status=completed` and `write_replayed=false`.
 - For a newly verified item, check `results[i].code=reconciled_applied`, `write_verified=true`, the same result revision and empty `readback_diff`.

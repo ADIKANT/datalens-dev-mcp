@@ -38,6 +38,24 @@ Evidence levels remain distinct: offline tests, installed stdio, native host,
 provider read, authorized write and browser rendering. A version change alone
 proves none of the latter levels.
 
+## Dashboard patches and Dataset receipts
+
+Include both regressions in each server release. The full offline suite and
+the Windows job run both test files. For a focused run use the [synthetic cases and expected results](behavior-checks.md#правка-дашборда-и-повторная-сверка-датасета).
+
+- [ ] **Dashboard patch level** (`84fe4c2`). Reject wrong and mixed levels in
+  preview and update before any write. On separate copies, save the same Reset
+  change with `patch.entry.data` and `dashboard_patch`. Compare the final group,
+  warnings and published pointer. Applying the equivalent edit again must cause
+  no second write. Check a flat document and the v2 tab restriction too.
+- [ ] **Dataset receipt after upgrade** (`645dc4a` to `0662735`). Reconcile the
+  original operation when only the order of direct reference IDs changed.
+  Check the same Dataset ID, workbook and result revision, overall `completed`,
+  item `reconciled_applied`, `write_verified=true`, empty `readback_diff` and
+  `write_replayed=false`. Reconcile again and check that no mutation ran.
+  Loss, duplicates, substitutions, formula edits or revision drift must keep
+  the hold. Report whether the upgrade also ran across two stdio processes.
+
 ## Exact-source delivery
 
 Complete feature-branch commit/push, PR checks and required review before merging main. Wait for fetch/merge commands to finish with exit code 0; a returned process/session handle is not completion. Verify the intended merge SHA belongs to fetched `origin/main`, then build from a clean checkout of that exact SHA. Do not build or install while a dependent Git command is running. Record source SHA → archive SHA256 → installed package/content digest and plugin assets. Preserve a delivered merge SHA if main later advances with unrelated work; do not restart delivery indefinitely. Unknown native `source_commit` remains null.

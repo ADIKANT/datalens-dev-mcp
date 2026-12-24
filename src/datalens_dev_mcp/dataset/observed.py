@@ -86,6 +86,55 @@ def source_warnings(payload: dict, definitions: dict) -> list[dict]:
     ]
 
 
+def reference_result(snapshot: dict, object_id: str, revision: str, branch: str, registry) -> bool:
+    """A permutation cannot explain a different target, an unknown source or a provider error."""
+    content = snapshot.get("dataset")
+    sources = content.get("sources") if isinstance(content, dict) else None
+    pointer = "savedId" if branch == "saved" else "publishedId"
+    return (bool(revision) and snapshot.get("id") == object_id and snapshot.get("revId") == revision
+            and snapshot.get(pointer) == revision and isinstance(sources, list) and bool(sources)
+            and not source_warnings(snapshot, registry.schemas)
+            and all(isinstance(s, dict) and s.get("error") is None for s in sources))
+
+
+def align_reference_order(actual: dict, expected: dict) -> list[dict]:
+    """Align only comparison copies. FieldInterDependencyItem stores references as a set."""
+    def dependencies(document):
+        node = document
+        for key in ("dataset", "result_schema_aux", "inter_dependencies", "deps"):
+            node = node.get(key) if isinstance(node, dict) else None
+        return node
+
+    observed, desired = dependencies(actual), dependencies(expected)
+    if not isinstance(observed, list) or not isinstance(desired, list) or len(observed) != len(desired):
+        return []
+    owners = set()
+    changed = []
+    for index, (left, right) in enumerate(zip(observed, desired)):
+        if not isinstance(left, dict) or not isinstance(right, dict):
+            return []
+        owner = right.get("dep_field_id")
+        if not isinstance(owner, str) or not owner.strip() or owner in owners or left.get("dep_field_id") != owner:
+            return []
+        owners.add(owner)
+        seen, wanted = left.get("ref_field_ids"), right.get("ref_field_ids")
+        if (not isinstance(seen, list) or not isinstance(wanted, list) or len(seen) != len(wanted)
+                or any(not isinstance(key, str) or not key.strip() for ids in (seen, wanted) for key in ids)):
+            return []
+        references = set(wanted)
+        if len(references) != len(wanted) or set(seen) != references:
+            return []
+        if seen != wanted:
+            changed.append(index)
+
+    # Validate the entire ordered dependency list before touching a single edge.
+    for index in changed:
+        observed[index]["ref_field_ids"] = list(desired[index]["ref_field_ids"])
+    return [{"path": f"/dataset/result_schema_aux/inter_dependencies/deps/{index}/ref_field_ids",
+             "classification": "dataset_reference_order", "count": len(desired[index]["ref_field_ids"])}
+            for index in changed]
+
+
 def _read_error(code: str, reason: str) -> DataLensApiError:
     return DataLensApiError(reason, method="getDataset", remote_code=code, http_status=200,
                             response_received=True, dispatch_state="dispatched", stage="response_validation")
@@ -99,9 +148,8 @@ def _denied(source: dict) -> bool:
 _retained_target: ContextVar[tuple[str, str, str] | None] = ContextVar("retained_dataset_target", default=None)
 
 
-@contextmanager
-def retained_access_target(snapshot: dict, object_id: str, workbook: str, revision: str, diff: list, registry):
-    """Pin any scoped retry to the same verified identity as the retained ACK."""
+def check_retained_access(snapshot: dict, object_id: str, workbook: str, revision: str, diff: list, registry) -> None:
+    """Recognize only the original, isolated missing workbook context error."""
     sources = snapshot["dataset"]["sources"]
     paths = {f"/dataset/sources/{i}/error" for i, source in enumerate(sources) if _denied(source)}
     if (snapshot.get("workbook_id") != workbook or snapshot.get("revId") != revision
@@ -110,6 +158,11 @@ def retained_access_target(snapshot: dict, object_id: str, workbook: str, revisi
             or any(row["expected"] is not None for row in diff)
             or not access_recheck(snapshot, object_id, registry)):
         raise _read_error("identity_mismatch", "Retained Dataset evidence does not isolate a source access error")
+
+
+@contextmanager
+def retained_dataset_target(object_id: str, workbook: str, revision: str):
+    """Pin any scoped retry to the same verified identity as the retained ACK."""
     token = _retained_target.set((object_id, workbook, revision))
     try:
         yield

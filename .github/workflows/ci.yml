@@ -85,6 +85,8 @@ jobs:
           tests/replacement/test_enterprise_indicator.py
           tests/replacement/test_dataset_workbook.py
           tests/replacement/test_dataset_parent_read.py
+          tests/replacement/test_dataset_reference_order.py
+          tests/replacement/test_dashboard_patch_level.py
           tests/replacement/test_enterprise_api_v3.py
           tests/replacement/test_enterprise_permissions.py
           tests/replacement/test_enterprise_connection_read.py

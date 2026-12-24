@@ -801,9 +801,14 @@ class ObjectMutationService:
         return result
 
     def _reverify_dataset_create(self, item: dict) -> bool:
-        """Promote only a fully retained, acknowledged Dataset with the old source context error."""
+        """Recheck only a retained, acknowledged Dataset with a proven historical mismatch."""
         from datalens_dev_mcp.api.discovery import verified_enterprise_v3
-        from datalens_dev_mcp.dataset.observed import confirm_access_recheck, retained_access_target
+        from datalens_dev_mcp.dataset.observed import (
+            align_reference_order,
+            check_retained_access,
+            confirm_access_recheck,
+            retained_dataset_target,
+        )
 
         if (item.get("code") != "applied_history_unverified" or item.get("write_returned") is not True
                 or item.get("write_verified") is not False or item.get("effect_outcome") != "applied"
@@ -837,15 +842,26 @@ class ObjectMutationService:
         old = read["object"]
         caps.registry.validate("createDataset", {**item["desired"], "workbook_id": book})
         caps.registry.validate_response("getDataset", old, request={"datasetId": target["object_id"]})
+        references = item["readback_diff"][0]["path"].startswith("/dataset/result_schema_aux/")
+        if references:
+            old = _retained_reference_order(item, previous, caps.registry)
+            if old is None:
+                return False
+        else:
+            check_retained_access(old, target["object_id"], book, revision, item["readback_diff"], caps.registry)
         candidate = {k: deepcopy(v) for k, v in item.items() if k != "history"}
-        with retained_access_target(old, target["object_id"], book, revision, item["readback_diff"], caps.registry):
+        with retained_dataset_target(target["object_id"], book, revision):
             self._verify_readback(candidate, branch="saved")
         if (candidate.get("write_verified") is not True or candidate["observed_revision"] != revision
                 or candidate["readback_diff"] or candidate["dataset_validation"]["status"] == "invalid"):
             return False
         # The ordinary readback checks all authored fields. Also require the
         # retained full provider state, including non-authored fields and RLS.
-        confirm_access_recheck(old, candidate["readback"]["object"])
+        fresh = candidate["readback"]["object"]
+        if references:
+            fresh = deepcopy(fresh)
+            align_reference_order(fresh, item["desired"])
+        confirm_access_recheck(old, fresh)
         history = item.pop("history")
         history.append(dict(item))
         candidate.update(history=history, code="reconciled_applied")
@@ -1032,12 +1048,23 @@ class ObjectMutationService:
         desired = item.get("desired") or {}
         actual_intent = _readback_intent(target["object_type"], _recordable(payload, target["object_type"]))
         desired_intent = _readback_intent(target["object_type"], desired)
+        normalizations = _dashboard_normalizations(desired) if target["object_type"] == "dashboard" else []
         if target["object_type"] == "dataset":
+            from datalens_dev_mcp.api.discovery import verified_enterprise_v3
+            from datalens_dev_mcp.dataset.observed import align_reference_order, reference_result
+
             caps = getattr(self.backend, "capabilities", None)
             _compare_dataset_policies(actual_intent, desired_intent, item.get("dataset_policy_digests", {}),
                                       omit_empty=bool(caps and caps.registry.omits_legacy_dataset_rls))
+            if (isinstance(desired_intent.get("dataset"), dict) and "result_schema_aux" in desired_intent["dataset"]
+                    and verified_enterprise_v3(caps) and caps.state("getDataset") == "available"
+                    and item.get("write_returned") is True and item.get("response_revision_role") == "result"
+                    and item.get("response_revision") == item.get("returned_revision") == identity.get("revision_id")
+                    and correct_identity and _usable_full_read(readback)
+                    and item.get("dataset_validation", {}).get("status") != "invalid"
+                    and reference_result(payload, target["object_id"], item.get("response_revision"), branch, caps.registry)):
+                normalizations = align_reference_order(actual_intent, desired_intent)
         metric_differences = []
-        normalizations = _dashboard_normalizations(desired) if target["object_type"] == "dashboard" else []
         if target["object_type"] == "wizard_chart" and item.get("write_returned"):
             imported = _wizard_workbook_import(desired_intent, item.get("intent") or {}, target["object_id"])
             if imported is not None:
@@ -1481,6 +1508,43 @@ def _readback_intent(object_type: str, desired: dict[str, Any]) -> dict[str, Any
                 if isinstance(source, dict):
                     source.pop("parameter_hash", None)
     return intent
+
+
+def _retained_reference_order(item: dict, previous: dict, registry) -> dict | None:
+    """Replay only the comparison on retained copies. Both historical diffs must be exact permutations."""
+    from datalens_dev_mcp.dataset.observed import align_reference_order, confirm_access_recheck, reference_result
+
+    if previous.get("status") != "uncertain" or previous.get("code") != "readback_mismatch":
+        return None
+    expected = item["desired"]
+    revision = item["returned_revision"]
+    workbook = item["intent"]["destination"]["workbook_id"]
+    target_id = item["target"]["object_id"]
+    checks = {"full_read": True, "identity": True, "revision": True, "content": False}
+    proof = None
+    for evidence in (previous, item):
+        read = evidence["readback"]
+        snapshot = read["object"]
+        if (not _usable_full_read(read) or read["identity"] != item["readback"]["identity"]
+                or evidence.get("readback_diff_complete") is not True or evidence.get("write_returned") is not True
+                or evidence.get("response_revision_role") != "result" or evidence.get("response_revision") != revision
+                or evidence.get("effect_outcome") != "applied" or evidence.get("dispatch_state") != "dispatched"
+                or not _json_equal(evidence.get("verification_checks"), checks) or snapshot.get("workbook_id") != workbook
+                or not reference_result(snapshot, target_id, revision, "saved", registry)):
+            return None
+        aligned = deepcopy(snapshot)
+        if not align_reference_order(aligned, expected):
+            return None
+        # Reconstruct the old positional mismatches, including both sides.
+        # Never decide from a path prefix or from equal reference counts.
+        delta = _readback_diff(snapshot, aligned)
+        if (not delta or len(delta) > 20 or not _json_equal(_compact_readback_diff(delta), evidence["readback_diff"])
+                or not _readback_contains(_readback_intent("dataset", aligned), _readback_intent("dataset", expected))):
+            return None
+        if proof is not None:
+            confirm_access_recheck(proof, aligned)
+        proof = aligned
+    return proof
 
 
 def _compare_dataset_policies(actual: dict, desired: dict, policies: dict, *, omit_empty: bool) -> None:

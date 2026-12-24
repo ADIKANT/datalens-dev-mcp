@@ -70,6 +70,14 @@ A minimal manual Wizard draft uses this shape (replace synthetic GUIDs with read
 
 Before changing a formula or relative-date filter, read the exact field GUIDs and provider data types, validate the expression and preview the relevant values. A load-date-like name does not establish time semantics: `date` and `timestamp` are different. Resolve the supported relative-date syntax before saving, not afterward.
 
+## Dataset reference order
+
+In the [DataLens backend](https://github.com/datalens-tech/datalens-backend/tree/23a1304eadbb97cdf7ffa7640412128eaaa1def4), `FieldInterDependencyItem` stores direct references as a set. The API returns them as an array. For example, `[Revenue] - [Charge]` can reference the same two GUIDs in either order. Reversing the operands in the formula changes the calculation.
+
+On verified Enterprise v3, check `results[i].normalizations` after an acknowledged Dataset write. The classification `dataset_reference_order` identifies the exact path `/dataset/result_schema_aux/inter_dependencies/deps/<index>/ref_field_ids` and the number of references. The same unique, nonempty IDs must belong to the same `dep_field_id` at the same index. A duplicate, missing or substituted ID fails this comparison. Preserve the original snapshot, formulas, field order, source bindings and the ordered `deps` list. The server compares copies and keeps the provider's order in readback.
+
+For a historical `readback_mismatch` or `applied_history_unverified`, [reconcile the original operation without replay](../../datalens-inspect/references/direct-reads.md#reconcile-without-replay). Check Dataset validity separately. A successful comparison alone cannot prove a formula's business meaning.
+
 ## Two SQL sources in one Dataset
 
 Use this shape for one LEFT join between two `CH_SUBSELECT` sources on the same confirmed ClickHouse connection. Check Dataset usage and SQL permissions first. Keep one `dataset.connection_id`. Choose either `source` or `sources` with `relations`. Retain the native snapshot for other join types, formula keys and larger graphs.
