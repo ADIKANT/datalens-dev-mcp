@@ -21,7 +21,7 @@ For new elements, use the effective authoring profile: current explicit requirem
 
 ## Read and apply the smallest change
 
-For a version-sensitive placement, check the [active contract](../datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract) for `createDashboard` or `updateDashboard` as appropriate. Inspect the existing tab's native layout and selector targets. Check what survives serialization, then verify the affected view after selection and reset.
+For a version-sensitive placement, check the [active contract](../datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract) for `createDashboard` or `updateDashboard` as appropriate. Inspect the existing tab's native layout and selector targets. Verify the serialized settings. For a selector change, [check each group, Apply, Reset and link replay](references/decision-quality.md#apply-reset-and-shared-links). A selected label alone leaves the applied result unverified.
 
 If the dashboard is known, confirm its current identity, parent and affected bindings through addressed reads; a supplied workbook URL does not add a full inventory step. Establish the workbook card and complete inventory when the target or requested group must be discovered, or completeness/absence must be proved. Reuse sufficient current evidence. Route dependencies by actual subtype/renderer; keep unknown types explicit. Project examples and browser tabs supply context, never a replacement target.
 

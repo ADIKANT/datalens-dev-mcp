@@ -85,8 +85,10 @@ EVIDENCE_TOOLS = [
                       "properties": {"allow_upload": {"const": True}, "inline_base64": {"const": False}}},
              "else": {"not": {"required": ["operation_id"]}},
          }),
-    tool("dl_entry_state_get", "Read the exact dashboard state and verify its entry and hash.",
+    tool("dl_entry_state_get", "Verify a stored state by entry and hash. Check the current selection and linked "
+         "widgets separately in a fresh view.",
          {"entry_id": STR, "state_hash": STR}, ("entry_id", "state_hash")),
-    tool("dl_entry_state_create", "Create a requested dashboard state and read it back.",
+    tool("dl_entry_state_create", "Save and read back a state only when requested. Use dl_entry_state_get to check "
+         "an existing link with a state hash.",
          {"entry_id": STR, "data": OBJ, "operation_id": STR}, ("entry_id", "data"), read=False),
 ]

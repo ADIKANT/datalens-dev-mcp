@@ -450,3 +450,63 @@ def test_hint_edit_preserves_existing_title_separator():
     assert [w["path"] for w in advice(obj, current=before)] == [
         "dashboard/data/tabs/0/items/0/data/tabs/0/hint"
     ]
+
+
+@pytest.mark.parametrize("section", ["items", "globalItems"])
+def test_apply_review_tracks_group_settings_and_defaults_by_id(section):
+    data = {"buttonApply": True, "buttonReset": True, "updateControlsOnChange": False,
+            "group": [{"id": name, "defaults": {name: ["North"]}} for name in ("origin", "destination")]}
+    selector = {"id": "area", "type": "group_control", "data": data}
+    tab = {"id": "one", section: [selector, {"id": "other", "type": "group_control",
+                                            "data": {"buttonApply": False, "group": [{"id": "day"}]}}]}
+    snap = {"data": {"tabs": [tab]}}
+    previous = deepcopy(snap)
+
+    def reviews():
+        return [w["path"] for w in advice(snap, current=previous) if w["code"] == "selector_apply_unverified"]
+
+    tab[section].reverse()
+    data["group"].reverse()
+    data["group"][0]["title"] = "Area"
+    data["group"][0]["source"] = {"showHint": True, "hint": "Region of delivery"}
+    assert not reviews()
+    expected = [f"dashboard/data/tabs/0/{section}/1/data/buttonApply"]
+    data["group"][0]["source"]["fieldName"] = "shipping_area"
+    assert reviews() == expected
+    del data["group"][0]["source"]["fieldName"]
+    data["buttonReset"] = False
+    assert reviews() == expected
+    data["buttonReset"] = True
+    data["group"][0]["defaults"] = {"destination": ["South"]}
+    assert reviews() == expected
+    data["buttonApply"] = False
+    assert not reviews()
+
+
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_applying_group_review_survives_diff_and_save_without_replaying_a_write(installation, monkeypatch, edition):
+    from test_authoring_standards import _item
+
+    site, doc, tab = _document(installation, monkeypatch, edition, "dashboard")
+    data = _item({"kind": "selector_group", "item_id": "filters", "at": [0, 8, 36, 2], "reset_button": True,
+                  "members": [{"item_id": "area", "param_name": "area", "title": "Area", "element": "select",
+                               "options": ["North", "South"], "default_value": "North", "width_percent": 70}]})
+    tab["items"].append({"id": "filters", "type": "group_control", "namespace": "default", "data": data})
+    tab["layout"].append({"i": "filters", "x": 0, "y": 8, "w": 36, "h": 2})
+    before = deepcopy(tab)
+    update = {"id": "filters", "patch": {"data": {"buttonApply": True}}}
+    args = {"object_type": "dashboard", "object_id": "dashboard",
+            "dashboard_patch": {"tabs": [{"id": "page", "items": {"update": [update]}}]}}
+    diff = site.invoke("object_diff", **args)
+    assert diff["ok"] and diff["changed_field_count"] == 1 and tab == before, diff
+    saved = site.invoke("object_update", changes=[{**args, "expected_revision": doc["savedId"]}],
+                        operation_id="change-apply")
+    assert saved["ok"], saved
+    path = "dashboard/data/tabs/0/items/2/data/buttonApply"
+    for result, prefix in [(diff, ""), (saved, "changes/0/")]:
+        assert [w["path"] for w in result["warnings"] if w["code"] == "selector_apply_unverified"] == [prefix + path]
+    before["items"][2]["data"]["buttonApply"] = True
+    assert doc["data"]["tabs"][0] == before
+    same = site.invoke("object_diff", **args)
+    assert same["ok"] and same["changed_field_count"] == 0 and not same["warnings"]
+    assert [method for method, _ in site.calls if method != "getDashboard"] == ["updateDashboard"]

@@ -1,4 +1,4 @@
-"""Exercise the shipped Editor templates locally, isolated from DataLens and user profiles."""
+"""Check Editor templates and selector examples locally without DataLens or user profiles."""
 
 import argparse
 import json
@@ -12,6 +12,11 @@ from playwright.sync_api import sync_playwright
 from datalens_dev_mcp.assets.recipes import expand_fragments
 from datalens_dev_mcp.authoring.recipes import compile_recipe, list_recipes
 from datalens_dev_mcp.authoring.template_bindings import editor_examples
+
+if __package__:
+    from .check_selector_apply import verify_selector_apply
+else:
+    from check_selector_apply import verify_selector_apply
 
 
 def gallery(root: Path, *, palette_only=False):
@@ -624,13 +629,11 @@ def inspect(page, rows, output, width, skin, palette):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", help="Optional local Chromium executable")
+    parser.add_argument("--selectors-only", action="store_true", help="Run only the synthetic group interactions")
     parser.add_argument("--output", type=Path, help="New directory for synthetic screenshots")
     args = parser.parse_args()
     if args.output:
         args.output.mkdir(parents=True, exist_ok=False)
-    with tempfile.TemporaryDirectory() as tmp:
-        rows = gallery(Path(tmp))
-        palette = gallery(Path(tmp), palette_only=True)
     with sync_playwright() as api:
         browser = api.chromium.launch(
             headless=True,
@@ -639,6 +642,13 @@ def main():
             args=["--disable-background-networking", "--no-first-run"],
         )
         try:
+            for edition in ("yacloud", "enterprise"):
+                verify_selector_apply(browser, edition)
+            if args.selectors_only:
+                return
+            with tempfile.TemporaryDirectory() as tmp:
+                rows = gallery(Path(tmp))
+                palette = gallery(Path(tmp), palette_only=True)
             for width in [420, 1440, 1920]:
                 for skin in ("light", "dark"):
                     page = browser.new_page(

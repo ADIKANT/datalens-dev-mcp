@@ -15,7 +15,7 @@ For a known target confirmed by the current project and API, read that object an
 
 Use [direct reads](references/direct-reads.md) for tool selection, compact projections, pagination and completeness. Distinguish saved and published branches, target and reference, source/static validation and live data or Browser evidence. For a rendered-result request use read-only Browser inspection after scoped API and applicable data checks. Match each [requested behavior](../datalens-dashboard/references/decision-quality.md#checks-by-change) to the evidence that can confirm it. Report a timeout separately from a successful source preview.
 
-For slow dashboards, [measure chart and selector readiness separately](references/direct-reads.md#chart-and-selector-readiness). Include default and explicit parameter states.
+For slow dashboards, [measure chart and selector readiness separately](references/direct-reads.md#chart-and-selector-readiness). Include default and explicit parameter states. Verify [what actually applied and what the link restores](../datalens-dashboard/references/decision-quality.md#apply-reset-and-shared-links) separately.
 
 For HTTP 429 follow [rate-limit recovery](references/direct-reads.md#rate-limits), retaining the same payload and bounded read scope.
 

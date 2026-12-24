@@ -64,6 +64,8 @@ For a rechecked create, read the overall `status=completed` separately from the 
 
 `dl_compile_recipe` saves each build in a separate directory under `output_dir`. You can use the same parent for several charts. Give each chart its own `client_ref`. Pass the complete `draft_reference`, including the path and digest, to `dl_editor_validate` and `dl_object_create`. If the bytes change, review the difference and recompile. An update also needs the target ID, type and fresh saved revision.
 
+A successful `dl_entry_state_get` confirms the dashboard and hash of a stored snapshot. The response marks `visual_verified=false` and `interactive_verified=false`. Verify every affected widget after applying a filter. Reopen the current link separately and follow the [selector checks](../skills/datalens-dashboard/references/decision-quality.md#apply-reset-and-shared-links).
+
 Pass the dashboard ID, `data` and a unique `operation_id` to `dl_entry_state_create` for a requested filter state. The server checks the returned hash, object and complete state including value types. If the hash arrived but the read failed, use `dl_operation_reconcile` with that operation ID. If the response was lost before the hash arrived, inspect `dl_operation_get`. Do not create another state to verify the first.
 
 For an offline Wizard v3 preview, supply top-level `dataset_fields` in the draft. Call `dl_editor_validate` with a `destination` containing `workbook_id` and a private `output_dir`. The `prepared_request` contains the local path and digest. Test the actual data separately after save. See [local calculations](../skills/datalens-dataset-wizard/references/dataset-wizard-contracts.md#chart-local-fields-and-styling).

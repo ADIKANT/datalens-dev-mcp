@@ -265,7 +265,7 @@ def entry_state_get(runtime: Any, entry_id: str, state_hash: str) -> dict:
         raise _invalid(method, "state belongs to a different entry or hash")
     check_query_output(method, response)
     return {"ok": True, "entry_id": entry_id, "state_hash": state_hash, "data": response["data"],
-            "created_at": response["createdAt"]}
+            "created_at": response["createdAt"], "visual_verified": False, "interactive_verified": False}
 
 
 def _check_state(runtime: Any, store: OperationStore, record: dict, *, return_data: bool = False) -> dict:
