@@ -14,11 +14,13 @@ from datalens_dev_mcp.api.budget import check_dispatch, current_budget
 from datalens_dev_mcp.api.discovery import InstallationCapabilities
 from datalens_dev_mcp.api.enterprise import EnterpriseCredential
 from datalens_dev_mcp.api.errors import (
+    CHART_FETCH_ERROR,
     CHART_QUERY_RESTRICTIONS,
     DATA_LIMIT_CODES,
     DataLensApiError,
     InputContractError,
     UncertainWriteError,
+    chart_fetch_rejection,
     data_source_issue,
     dataset_error_code,
     public_source_code,
@@ -63,19 +65,24 @@ def _data_failure(value: Any, method: str, status: int, diagnostics: dict) -> Da
     """Retain positions and machine codes only. Source messages may contain SQL and credentials."""
     if method not in {"getChartData", "getDatasetData"} or not isinstance(value, dict) or "results" in value:
         return None
-    if status in {400, 422} and not value.get("code") and "details" not in value and isinstance(value.get("error"), dict):
+    if (status in {400, 422, 427} and not value.get("code") and "details" not in value
+            and isinstance(value.get("error"), dict)):
         value = value["error"]
+    raw_code = value.get("code")
+    fetch_failed = chart_fetch_rejection(method, status, raw_code)
+    if status == 427 and ("results" in value or not fetch_failed):
+        return None
     details = value.get("details")
     reported = details.get("sources", []) if isinstance(details, dict) else []
     sources = reported if isinstance(reported, list) else []
 
-    raw_code = value.get("code")
-    code = public_source_code(raw_code)
+    code = CHART_FETCH_ERROR if fetch_failed else public_source_code(raw_code)
     if method == "getChartData" and status == 422 and code in CHART_QUERY_RESTRICTIONS and reported == []:
         return DataLensApiError(CHART_QUERY_RESTRICTIONS[code], method=method, http_status=status,
                                 response_received=True, dispatch_state="dispatched", remote_code=code,
                                 stage="provider_response", **diagnostics)
-    issue = data_source_issue(value)
+    # A generic chart fetch failure identifies no underlying source. Keep explicit nested evidence.
+    issue = None if fetch_failed else data_source_issue(value)
     if not sources and status in {400, 422} and raw_code in ("BAD_REQUEST", "INVALID_ARGUMENT", "VALIDATION_ERROR"):
         return None
     if not sources and not (isinstance(raw_code, str) and raw_code) and not (issue and status in {400, 422}):
@@ -194,9 +201,12 @@ class HttpJsonTransport:
             retry_after = _retry_after(exc.headers.get("Retry-After") if exc.headers else None)
             diagnostics = response_diagnostics(exc.headers)
             code = None
-            if method in {"getChartData", "getDatasetData", "validateDataset"} and exc.code in {400, 422}:
+            if ((method in {"getChartData", "getDatasetData", "validateDataset"} and exc.code in {400, 422})
+                    or (method == "getChartData" and exc.code == 427)):
                 try:
-                    document = json.loads(exc.read(min(65536, self.max_response_bytes)))
+                    limit = min(65536, self.max_response_bytes)
+                    body = exc.read(limit + 1)
+                    document = json.loads(body) if len(body) <= limit else None
                     if method == "validateDataset" and isinstance(document, dict):
                         code = dataset_error_code(document.get("code"))
                     elif failure := _data_failure(document, method, exc.code, diagnostics):

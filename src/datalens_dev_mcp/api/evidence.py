@@ -18,6 +18,7 @@ from datalens_dev_mcp.api.errors import (
     DataLensSafetyError,
     InputContractError,
     UnsupportedRevisionSelector,
+    chart_fetch_rejection,
     error_response,
     safe_diagnostic_id,
 )
@@ -94,7 +95,11 @@ def chart_timing_failure(exc: Exception) -> dict:
               "http_status", "retry_after_sec", "request_id", "trace_id", "source_issue")
     if isinstance(exc, UnsupportedRevisionSelector):
         fields += ("method", "compatibility")
-    if failure["code"] == "chart_data_unsupported":
+    if failure["code"] == "chart_data_unsupported" or (
+        failure["code"] == "source_error" and chart_fetch_rejection(
+            failure.get("method"), failure.get("http_status"), failure.get("provider_code")
+        )
+    ):
         fields += ("method", "provider_code", "visual_verified", "values_verified")
     return {key: failure[key] for key in fields if key in failure}
 

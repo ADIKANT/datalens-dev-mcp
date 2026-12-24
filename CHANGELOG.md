@@ -4,6 +4,7 @@
 
 - Create a typed Dataset with two ClickHouse SQL sources on one connection. Bind fields by source alias, preserve an explicit LEFT relation, and check the join, hidden fields, formulas and parameters after a one-source edit.
 - Trace optional Dataset joins through filters and hidden formulas across every CASE branch. Separate preview dependencies from measured SQL work and catch changes to unsaved helpers.
+- Preserve the exact chart fetch error on HTTP 427 in standard reads, timing checks and Enterprise diagnostics. Warn when an Enterprise Wizard measure combines LAG with a date parameter used directly in a DATETRUNC condition.
 
 - On the verified Enterprise 26.10 create contract, turn off the automatic total for Wizard tables with only measures. Keep explicit settings and grouped tables. Flag missing field roles and possible repeated totals.
 - Preserve measures used only to sort or filter an Enterprise 26.10 flat table. Report a misplaced title or format on its own draft so the remaining charts can still be checked.
