@@ -5,6 +5,7 @@
 - Keep the trend visible below both period labels in short Editor calendar cards. Fit long amounts and wrapped changes within the available widget body.
 - Return a suggested height in grid rows for a new calendar KPI. Account for the comparison and sparkline, honor supplied heights and leave existing dashboard positions unchanged.
 - Check that a link reopens the applied selection even when the card finishes updating before the URL. Verify a staged reset after Apply.
+- Separate first-screen, chart and selector timings. Require trace evidence for query attribution and explicit measurements for queue time.
 
 ## 1.14.0
 
