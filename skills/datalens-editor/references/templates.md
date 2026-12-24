@@ -12,7 +12,8 @@ Use these defaults after selecting Editor for a new chart. A small edit to an ex
 ## Check the rendered result
 
 - In a time chart, keep the first legend key on the same line immediately after any local mode switch. Let individual keys wrap as needed. A change from a time series to a ranking deserves its own widget.
-- The first and last sparkline samples span the content width even in short cards. Check both end points, including the last tooltip, and keep genuine gaps.
+- For a new calendar KPI use the compiled `placement.suggested_height` in grid rows. The base layout uses five rows for the title, date and value. Comparison and trend each add one row. A supplied height takes precedence. The recommendation leaves dashboard coordinates unchanged.
+- Check the usable body after the widget title renders. With both dates visible, try a long amount and a change that wraps. Verify the dates, signs, units and both amounts. A trend can be present in the markup with zero visible height. Check the painted line, both end points and the last tooltip. Preserve gaps and the marker for a single observation. If text or the trend still clips, adjust the new placement and check adjacent widgets.
 - Pass a precise `hint` on each derived table column. In a custom comparison matrix use `columns[].hint` for leaf headers. A weekly header uses its observed dates or a supplied `weeks[].hint`. Check the tooltip after sorting. Give ratios a denominator and name the period for both values.
 
 ## Data slots
