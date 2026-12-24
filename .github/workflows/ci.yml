@@ -82,6 +82,8 @@ jobs:
           python -m pytest -q tests/replacement/test_enterprise_swagger.py
           tests/replacement/test_v3_variants.py
           tests/replacement/test_enterprise_26_10.py
+          tests/replacement/test_enterprise_dataset_join.py
+          tests/replacement/test_enterprise_table_totals.py
           tests/replacement/test_enterprise_indicator.py
           tests/replacement/test_dataset_workbook.py
           tests/replacement/test_dataset_parent_read.py
@@ -114,6 +116,8 @@ jobs:
           tests/replacement/test_tool_contracts.py::test_build_stamp_binds_checkout_and_survives_source_archive
           tests/replacement/test_validate_drafts.py
           tests/replacement/test_wizard_local_metrics.py
+          tests/replacement/test_wizard_hidden_rank.py
+          tests/replacement/test_write_interruption.py::test_minimal_wizard_import_still_requires_destination_workbook
           tests/replacement/test_workbook_transfer.py
           tests/replacement/test_mutation_admission_contract.py::test_public_multiprocess_admission
           tests/replacement/test_mutation_admission_contract.py::test_process_crash_keeps_durable_claim

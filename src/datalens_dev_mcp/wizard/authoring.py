@@ -117,9 +117,10 @@ def _style_builder(builder, spec, lookup):
 
 
 def _format_roles_only(visualization, registry) -> bool:
-    # Sort and filter references participate in field validation but cannot own SDK formatting.
-    return (visualization in {"flat_table", "bar", "column"} and registry is not None
-            and registry.enterprise_wizard_v3_draft)
+    # The v3 SDK decorates display slots. A filter or sort still needs field validation.
+    # Layers can own visible fields outside roles and have their own projection.
+    return (visualization not in {"combined_chart", "geolayer"} and registry is not None
+            and registry.metadata.get("api_version") == "3")
 
 
 def _configure_wizard(client, dataset, specification, profile, *, name, location, registry=None):
@@ -212,7 +213,7 @@ def _configure_wizard(client, dataset, specification, profile, *, name, location
     for order in specification.get("sort", []):
         if order.get("direction") not in {"asc", "desc"}:
             raise ValueError("sort direction must be asc or desc")
-        builder.add_sort(lookup(order["field_guid"]), direction=order["direction"])
+        _setter(builder, "add_sort")(lookup(order["field_guid"]), direction=order["direction"])
     table = specification.get("table")
     if table is not None:
         if visualization not in {"flat_table", "pivot_table"} or not isinstance(table, dict):
@@ -386,12 +387,13 @@ def resolve_wizard_presentation(
                 raise ValueError("wizard/row_count: nonnegative integer required")
             settings["pagination"] = count > table.get("page_size", 100)
         if visualization == "flat_table":
-            if registry is not None and registry.enterprise_wizard_26_10:
+            if _format_roles_only(visualization, registry):
                 roles = specification["roles"]
                 columns = set(roles.get("columns", []))
                 titles = specification.get("column_titles", {})
                 if not isinstance(titles, Mapping) or set(titles) - columns:
                     raise ValueError("wizard/column_titles: use a GUID from roles.columns")
+            if registry is not None and registry.enterprise_wizard_26_10:
                 settings["totals"], _ = flat_table_totals(specification, dataset_fields, profile)
             else:
                 settings["totals"] = table.get("total_position") == "bottom"
