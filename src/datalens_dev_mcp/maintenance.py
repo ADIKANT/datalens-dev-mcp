@@ -12,7 +12,7 @@ from datalens_dev_mcp.api.errors import DataLensApiError
 HTML_MAX_BYTES = 5 * 1024 * 1024
 
 
-def read_html_preview(url: str) -> str:
+def read_html_preview(url: str, *, verify=True) -> str:
     """Consume only a just-issued SDK URL; use a separate credential-free client."""
     from urllib.parse import urlsplit
 
@@ -22,7 +22,7 @@ def read_html_preview(url: str) -> str:
     remaining = check_dispatch(readonly=True)
     try:
         with (
-            httpx.Client(trust_env=False, follow_redirects=False, timeout=min(remaining or 30, 30)) as client,
+            httpx.Client(verify=verify, trust_env=False, follow_redirects=False, timeout=min(remaining or 30, 30)) as client,
             client.stream("GET", url, headers={"Accept": "text/html"}) as response,
         ):
             if response.status_code != 200:
@@ -112,6 +112,7 @@ def admin_capabilities() -> dict[str, Any]:
         "license_assignment": True,
         "license_revoke": False,
         "workbook_lifecycle": "official_sdk",
+        "report": {"backend": "public_api_adapter", "read": "exact_revision", "edits": "slide_group_item_tab"},
         "html_page": {"backend": "official_sdk_and_public_api", "content": "exact_revision_preview", "content_authoring": "save_with_content_readback",
                       "publish": "existing_saved_revision_only", "browser_fallback": False},
     }

@@ -14,6 +14,23 @@ import zipfile
 from email.parser import Parser
 from pathlib import Path
 
+REQUIRED_RUNTIME = ("server.py", "api/sdk_adapter.py", "assets/recipes/registry.json",
+                    "assets/recipes/templates.json", "authoring/template_bindings.py",
+                    "assets/recipes/iso_week.js", "assets/recipes/calendar_window.js",
+                    "assets/recipes/project_day.js", "assets/recipes/bar_columns.js", "assets/recipes/legend_focus.js",
+                    "assets/recipes/row_model.js", "assets/recipes/row_view.js", "assets/recipes/series_colors.js",
+                    "assets/recipes/heatmap_prepare.js", "assets/recipes/category_chart_renderer.js",
+                    "assets/recipes/distribution_renderer.js", "assets/recipes/part_to_whole_renderer.js",
+                    "assets/recipes/editor_table_renderer.js", "assets/recipes/sankey_renderer.js",
+                    "assets/recipes/selector_group_renderer.js", "assets/recipes/source_status_renderer.js",
+                    "assets/recipes/temporal_prepare.js", "assets/recipes/number_format.js",
+                    "assets/recipes/comparison_format.js",
+                    "assets/recipes/raw_data.js", "assets/recipes/data_status.js", "schemas/capability-coverage.json",
+                    "schemas/supported-operations.json", "schemas/enterprise-schemas.json",
+                    "schemas/yacloud-schemas.json", "schemas/yacloud-v2.json", "schemas/enterprise-v2.json",
+                    "schemas/yacloud-pages.json", "schemas/enterprise-pages.json",
+                    "_build_provenance.json")
+
 
 def audit(path: Path) -> None:
     if path.suffix == ".whl":
@@ -32,9 +49,7 @@ def audit(path: Path) -> None:
     ]
     if bad:
         raise ValueError(f"{path.name}: forbidden archive members: {bad}")
-    for required in ("server.py", "api/sdk_adapter.py", "assets/recipes/registry.json",
-                     "assets/recipes/temporal_prepare.js", "schemas/capability-coverage.json",
-                     "_build_provenance.json"):
+    for required in REQUIRED_RUNTIME:
         if not any(name.endswith("datalens_dev_mcp/" + required) for name in names):
             raise ValueError(f"{path.name}: missing {required}")
     runtime_paths = [name for name in contents if name.endswith("datalens_dev_mcp/__init__.py")]

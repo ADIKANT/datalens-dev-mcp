@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from private_files import assert_private
+
 from datalens_dev_mcp import server
 from datalens_dev_mcp.authoring.recipes import compile_recipe
 from datalens_dev_mcp.editor.validation import validate_editor_draft
@@ -256,6 +258,39 @@ def test_validate_drafts_requires_selector_parameter_in_every_declared_consumer(
     }
 
 
+def test_selector_checks_raw_params_for_all_consumers_without_running_javascript():
+    selector = compile_recipe("selector", {
+        "parameter": {"name": "item", "default": []}, "options": ["A"],
+        "consumers": ["first", "second"],
+    })["draft"]
+    selector.update(client_ref="selector", name="Selector")
+
+    def chart(ref, params):
+        return {**VALID_EDITOR, "client_ref": ref,
+                "tabs": {**VALID_EDITOR["tabs"], "params.js": params}}
+
+    first = chart("first", "module.exports = {item: []};")
+    bad = chart("second", "module.exports = {region: []};")
+    checked = validate_drafts([first, bad, selector])
+    assert [(e["code"], e["path"]) for e in checked["items"][2]["errors"]] == [
+        ("selector_consumer_parameter_unbound", "drafts/2/bindings/consumers/1")]
+    good = chart("second", "module.exports = {item: ['A']};")
+    first["tabs"]["prepare.js"] = "module.exports = Editor.getParams().item;"
+    good["tabs"]["sources.js"] = "// Editor.getParams().item\nmodule.exports = Editor.getParam('other');"
+    result = validate_drafts([first, good, selector])
+    assert result["ok"]
+    assert [w["path"] for w in result["items"][2]["warnings"] if w["code"] == "selector_consumer_read_missing"] == [
+        "drafts/2/bindings/consumers/1"]
+    for expr in ("Editor.getParam('item')", "Editor.getParams()?.['item']", "Editor.getParams()"):
+        good["tabs"]["sources.js"] = "module.exports = " + expr + ";"
+        warnings = validate_drafts([first, good, selector])["items"][2]["warnings"]
+        assert "selector_consumer_read_missing" not in {w["code"] for w in warnings}
+    dynamic = chart("second", "module.exports = makeParams();")
+    uncertain = validate_drafts([first, dynamic, selector])["items"][2]
+    assert "js_dynamic_params_unverified" in {w["code"] for w in uncertain["warnings"]}
+    assert "selector_consumer_parameter_unbound" not in {e["code"] for e in uncertain["errors"]}
+
+
 def test_validate_drafts_accepts_dataset_source_consumer_with_matching_parameter() -> None:
     matrix = compile_recipe(
         "comparison_matrix",
@@ -390,7 +425,7 @@ def test_dashboard_wire_preparation_uses_actual_sdk_without_dispatch(tmp_path, m
     prepared = result["items"][0]["prepared_request"]
     artifact = Path(prepared["artifact_path"])
     wire = artifact.read_bytes()
-    assert artifact.stat().st_mode & 0o777 == 0o600
+    assert_private(artifact)
     assert hashlib.sha256(wire).hexdigest() == prepared["request_sha256"]
     group = json.loads(wire)["entry"]["data"]["tabs"][0]["items"][0]["data"]["group"]
     assert [m["source"]["defaultValue"] for m in group] == ["50", "10", "100"]

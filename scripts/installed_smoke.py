@@ -32,6 +32,8 @@ assert info['active_sdk_matches_installed'] is True
 assert info['capability_revision']
 assert len(info['build']['package_content_sha256']) == 64
 assert info['build']['commit_status'] == 'clean'
+assert info['skills_match_build'] is True
+assert info['skills_version'] == info['version']
 assert info['build']['source_commit']
 assert info['build']['sdk_pin'] == info['runtime']['sdk_version']
 print(json.dumps({"version": datalens_dev_mcp.__version__, "tools": names, 'active': info}))
@@ -39,8 +41,12 @@ print(json.dumps({"version": datalens_dev_mcp.__version__, "tools": names, 'acti
 
 
 def main() -> None:
-    env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith("DATALENS_") and key not in {"PYTHONPATH", "CODEX_PLUGIN_ROOT", "YC_IAM_TOKEN"}}
+    env["DATALENS_PLUGIN_ROOT"] = str(Path(__file__).resolve().parents[1])
     with tempfile.TemporaryDirectory(prefix="datalens-installed-") as directory:
+        env["XDG_CONFIG_HOME"] = str(Path(directory) / "config")
+        env["XDG_STATE_HOME"] = str(Path(directory) / "state")
         probe = subprocess.run([sys.executable, "-I", "-c", PROBE], cwd=directory, env=env,
                                check=True, capture_output=True, text=True, timeout=20)
         installed = json.loads(probe.stdout)

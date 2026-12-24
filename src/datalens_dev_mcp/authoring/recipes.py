@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from copy import deepcopy
+from functools import lru_cache
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -10,8 +12,31 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from datalens_dev_mcp.api.errors import InputContractError
+from datalens_dev_mcp.authoring.colors import wizard_colors
 from datalens_dev_mcp.authoring.models import DraftBundle
 from datalens_dev_mcp.authoring.profiles import _deep_merge, get_authoring_defaults
+from datalens_dev_mcp.authoring.template_bindings import (
+    SOURCE_STEPS,
+    check_template_inputs,
+    control_params,
+    editor_examples,
+    select_template,
+    template_layouts,
+    template_params,
+)
+
+
+@lru_cache(maxsize=32)
+def _packaged_js(name: str) -> str:
+    """Only registry-owned, complete JS statements. Never retain bindings or project source."""
+    from datalens_dev_mcp.assets.recipes import expand_fragments, renderer_source
+    from datalens_dev_mcp.editor.formatting import format_editor_source
+
+    if name in {"raw_data.js", "temporal_prepare.js", "calendar_window.js", "project_day.js", "heatmap_prepare.js"}:
+        source = expand_fragments(files("datalens_dev_mcp.assets.recipes").joinpath(name).read_text(encoding="utf-8"))
+    else:
+        source = renderer_source(name)
+    return format_editor_source(source)
 
 
 def _registry() -> dict[str, Any]:
@@ -58,35 +83,92 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
                        "value_mode": {"enum": ["last", "sum", "aggregate"]}},
     }
     schema["properties"].update(deepcopy(recipe.get("binding_properties", {})))
+    if recipe_id in {"kpi_sparkline", "period_series"}:
+        schema["properties"]["date"]["properties"] = {
+            "time_zone": {"type": "string", "minLength": 1, "pattern": "\\S",
+                          "description": "Optional IANA time zone for calendar days. Plain dates stay unchanged."}
+        }
+    templates = editor_examples()[recipe_id] if recipe.get("renderer") else {}
+    if templates:
+        schema["properties"]["template"] = {
+            "enum": list(templates), "description": "Choose a named layout without copying sample bindings.",
+        }
+        if "view" in schema["required"]:
+            schema["required"] = [key for key in schema["required"] if key != "view"]
+            schema["anyOf"] = [{"required": ["view"]}, {"required": ["template"]}]
+        if recipe_id == "heatmap":
+            schema["required"] = ["metric"]
+            schema["anyOf"] = [{"required": ["rows", "columns"]}, {"required": ["template"]}]
+        if recipe_id == "period_series":
+            schema["properties"]["date"]["properties"]["source_grain"] = {
+                "enum": list(SOURCE_STEPS),
+                "description": "One source value per calendar period starting on its first day. "
+                               "Supply currentRanges and comparisonRanges for partial periods. "
+                               "Omit for dated observations.",
+            }
+            schema["required"] = ["metric"]
+            schema["anyOf"] = [{"required": ["date", "comparison"]}, {"required": ["template"]}]
+        if recipe_id == "selector":
+            schema["required"] = ["consumers"]
+            schema["anyOf"] = [{"required": ["parameter"]}, {"required": ["template"],
+                "properties": {"template": {"const": "time-step-selector"}}}]
+        if recipe_id == "kpi_sparkline":
+            del schema["properties"]["calendar_window"]["required"]
+            schema["anyOf"] = [{"properties": {"calendar_window": {"required": ["window"]}}},
+                               {"required": ["template"]}]
+    if recipe["technology"] == "wizard":
+        from datalens_dev_mcp.wizard.native import NATIVE_SETTINGS
+
+        schema["properties"]["native"] = {
+            "type": "object", "additionalProperties": False,
+            "properties": {key: {} for key in sorted(NATIVE_SETTINGS)},
+        }
+        if recipe_id in {"native_detail_table", "cross_tab_totals"}:
+            schema["properties"]["row_count"] = {"type": "integer", "minimum": 0}
     schema["properties"].update({
         "selectors": {"type": "array", "items": {"$ref": "#/$defs/dataset_selector"}},
         "periods": {"type": "object", "required": ["current"], "additionalProperties": False,
                     "properties": {period: {"$ref": "#/$defs/period_selector"} for period in ("current", "previous")}},
     })
     dataset_recipes = {"kpi_sparkline", "comparison_matrix", "weekly_totals_table"}
+    supports_rows = bool(recipe.get("row_shapes") or recipe_id in {"period_series", "kpi_sparkline", "heatmap"})
+    if supports_rows or recipe_id in dataset_recipes:
+        schema["properties"]["source_limit"] = {
+            "type": "integer", "minimum": 1, "maximum": 100000,
+            "description": "Output row budget for a Dataset binding. Inspect summary.source_plan for the extra coverage row.",
+        }
+    if supports_rows:
+        schema["properties"]["row_fields"] = {
+            "type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "minLength": 1},
+            "description": "Map output roles to saved Dataset GUIDs. KPI requires calendar_window. One record per output row.",
+        }
+        schema["allOf"] = [{"if": {"required": ["row_fields"]},
+                            "then": {"required": ["fields", "dataset_id"]}}]
     if recipe["technology"] == "wizard":
         schema["required"] = [*schema["required"], "dataset_id"]
     elif recipe_id in dataset_recipes:
-        schema["allOf"] = [{
+        schema.setdefault("allOf", []).append({
             "if": {"required": ["dataset_id"], "not": {"anyOf": [
                 {"required": ["source"]}, {"required": ["direct_source"]}, {"required": ["prepared_data"]},
-                {"required": ["dataset_source"]}]}},
+                {"required": ["dataset_source"]}, {"required": ["row_fields"]}]}},
             "then": _deep_merge({"required": ["fields", "date"] if recipe_id == "kpi_sparkline" else ["fields"], "properties": {
                 "metric": {"type": "object", "required": ["field_guid"]},
                 "date": {"type": "object", "required": ["field_guid"]},
             }}, recipe.get("dataset_bindings_schema", {})),
-        }]
+        })
     if recipe.get("name_binding") and not ((values or {}).get("object_name") or {}).get("value"):
         schema.setdefault("allOf", []).append(deepcopy(recipe["name_binding"]))
-    if recipe.get("renderer") and recipe["technology"] != "selector":
+    if recipe.get("renderer") and recipe_id != "selector":
         schema.setdefault("allOf", []).append({
             "if": {"required": ["dataset_source"]}, "then": {"required": ["dataset_id", "fields"],
                 "not": {"anyOf": [{"required": [key]} for key in ("source", "direct_source", "prepared_data")]}}
         })
     sources = (["dataset_id"] if recipe["technology"] == "wizard" else
-               ["options"] if recipe["technology"] == "selector" else
+               ["options"] if recipe_id == "selector" else
                ["source", "direct_source", "prepared_data", "dataset_source"] + (["dataset_id"] if recipe_id in dataset_recipes else []))
-    if recipe_id == "comparison_matrix":
+    if supports_rows:
+        sources.append("row_fields")
+    if recipe_id == "comparison_matrix" or recipe.get("row_shapes"):
         schema.setdefault("allOf", []).append({
             "anyOf": [{"required": [route]} for route in sources],
             "description": "Provide an explicit source route: " + ", ".join(sources),
@@ -95,17 +177,30 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
             "object_type": recipe["object_type"], "bindings_schema": schema,
             "example": deepcopy(recipe["example"]),
             "source_routes": sources,
-            "prepared_data": ({"required": ["value"],
-                               "conditional": "previous when comparison is enabled; points when sparkline is enabled",
+            **({"templates": templates, "template_layouts": template_layouts(recipe_id),
+                "template_policy": {
+                    "use": "Set bindings.template to a name from templates. Supply real data, bindings and labels. Samples are synthetic.",
+                    "fixed": "Packaged renderer, tooltip, layout, export and runtime tabs. Validate the returned artifact.",
+                    "data": "Choose one source route. source.prepare_js exports data only. Keep the selected renderer.",
+                    "redesign": "Only change the visual structure at the user's request. Preserve existing custom tabs."
+                }} if recipe.get("renderer") else {}),
+            **({"row_shapes": recipe["row_shapes"]} if recipe.get("row_shapes") else {}),
+            "prepared_data": ({"required": ["rows"], "rows": "Records keyed by view roles. Use columns[].key for tables or controls[].field for dynamic options."}
+                              if recipe.get("row_shapes") else
+                              {"rows": "One record per row,column,value. Alternatively supply row_labels, column_labels and aligned values."}
+                              if recipe_id == "heatmap" else
+                              {"required": ["value"],
+                               "conditional": "previous when comparison is enabled; points when sparkline is enabled. With calendar_window supply rows of date,value at complete daily grain instead.",
                                "points": "Array of date/value objects; preserve null and meaningful zero"}
                               if recipe_id == "kpi_sparkline" else
                               {"required": ["categories", "series"],
                                "series": "Array of {name, type: line|bar, values}; optional comparisonValues, color, format",
+                               "rows": "Alternatively map date,value and optional series,previous or a paired target for combo-time-series. A shared date.step_parameter requires date.aggregation.",
                                "comparison": "comparisonCategories or explicit ranges; source owns period boundaries"}
                               if recipe_id == "period_series" else
                               {"required": ["rows"],
                                "rows": "Prepared objects with current/previous values or cells:[{value, status?}]; label is optional. An empty array is valid. Not Dataset field bindings.",
-                               "columns": "Optional version/status columns: [{key, headers:[...]}]; see the renderer contract for the six header levels."}
+                               "columns": "Optional version/status columns with key and ordered headers for the actual levels."}
                               if recipe_id == "comparison_matrix" else
                               {"validation": "Selected recipe's prepared-data validation applies before materialization"}),
             "dataset_binding": {"fields": "Saved Dataset field readback, including every selected/filter GUID",
@@ -113,10 +208,10 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
                                 "kpi_value_mode": "last or additive sum; periods requires aggregate and current selector; previous only when effective comparison is enabled",
                                 "kpi_needs": "Effective user/project/explicit presentation controls Sources: current total always, trend only for sparkline, previous total only for comparison. Date remains required for period filters."},
             "artifact_inputs": {
-                "create": {"tool": "dl_object_create", "input": "drafts: typed objects or {artifact_path}; client_ref and depends_on bind batch references"},
-                "static_editor": {"tool": "dl_editor_validate", "input": "draft: {variant, tabs: {filename: source}}; e.g. meta.json, sources.js, prepare.js. For a typed create/compiled artifact use drafts: [{artifact_path}]."},
-                "compiled_update": {"tool": "dl_object_update", "input": "changes: [{object_type, object_id, expected_revision, artifact_path}]",
-                                    "artifact": "Use dl_compile_recipe files.draft.json unchanged; recipe_id, bindings, effective config and tabs are validated together. Raw tabs are not a compiled artifact."},
+                "create": {"tool": "dl_object_create", "input": "Supply typed drafts or unchanged draft_reference objects in drafts. Assign each client_ref once and bind dependencies with depends_on."},
+                "static_editor": {"tool": "dl_editor_validate", "input": "Use draft for a variant with filename-keyed tabs. Send compiled draft_reference objects together in drafts."},
+                "compiled_update": {"tool": "dl_object_update", "input": "changes: [{object_type, object_id, expected_revision, artifact_path, artifact_sha256}]",
+                                    "artifact": "Reuse both fields of draft_reference from dl_compile_recipe. The recipe, bindings, effective config and tabs are checked together."},
             }}
 
 
@@ -140,16 +235,58 @@ def compile_recipe(
         reference=reference, user_config_path=user_config_path,
     )
     values = defaults["values"]
+    bindings, layout = select_template(recipe_id, bindings, values["locale"])
     contract = _apply_profile(recipe["visual_contract"], values)
+    if "presentation" in layout:
+        for section, options in layout["presentation"].items():
+            for key, value in options.items():
+                if key not in defaults["overrides"].get(section, {}):
+                    contract[section][key] = value
+    if "searchable" in layout:
+        contract["selector"]["searchable"] = layout["searchable"]
     contract = _bind_contract(contract, bindings, defaults["overrides"])
+    metric = bindings.get("metric")
+    if (recipe_id == "category_chart" and bindings.get("view") in {"horizontal_bar", "bullet", "pareto"}
+            and isinstance(bindings.get("prepared_data"), Mapping)
+            and "height" not in defaults["overrides"].get("geometry", {})):
+        rows = bindings["prepared_data"].get("rows")
+        if isinstance(rows, list) and 0 < len(rows) <= 3:
+            contract["geometry"]["height"] = 5 if len(rows) < 3 else 6
+    if (recipe_id in {"category_chart", "part_to_whole"}
+            and bindings.get("view") in {"pareto", "stacked_100", "waterfall", "donut", "pie", "treemap",
+                                         "share_bars", "share_column"}
+            and not contract["table"]["totals_additive"]):
+        raise InputContractError("/bindings/metric: this view needs additive amounts, not rates or unit prices")
+    if (recipe_id == "period_series" and isinstance(metric, Mapping) and metric.get("direction")
+            and "direction" not in defaults["overrides"].get("comparison", {})):
+        contract["comparison"]["direction"] = metric["direction"]
     if recipe_id == "kpi_sparkline":
         contract = _kpi_semantics(contract, bindings, defaults["overrides"])
-    _validate_prepared_data(recipe_id, bindings, contract)
+    color_plan = values.get("color_plan") or {}
+    if color_plan and recipe_id == "kpi_sparkline":
+        contract["color_plan"] = {"signals": color_plan["signals"]}
+    if color_plan and (recipe_id == "period_series" or recipe.get("row_shapes")):
+        # A draft can be validated later without access to the project profile.
+        key = color_plan.get("series_dimension")
+        contract["color_plan"] = (
+            {"series_dimension": key, "dimensions": {key: color_plan["dimensions"][key]}}
+            if key else {"measures": color_plan["measures"]}
+        )
+    if color_plan and recipe_id in {"kpi_sparkline", "heatmap"}:
+        metric = bindings.get("metric")
+        guid = metric.get("field_guid") if isinstance(metric, Mapping) else None
+        section, key = ("kpi", "accent") if recipe_id == "kpi_sparkline" else ("heatmap", "color")
+        if (isinstance(guid, str) and guid in color_plan["measures"]
+                and key not in defaults["overrides"].get(section, {})):
+            contract[section][key] = color_plan["measures"][guid]
+    if color_plan and recipe.get("row_shapes"):
+        contract["color_plan"]["signals"] = color_plan["signals"]
     input_bindings = deepcopy(dict(bindings))
     if recipe_id == "kpi_sparkline" and contract["comparison"]["enabled"] is False:
         bindings = {key: value for key, value in bindings.items() if key != "comparison"}
         if isinstance(bindings.get("periods"), Mapping):
             bindings["periods"] = {key: value for key, value in bindings["periods"].items() if key != "previous"}
+    _validate_prepared_data(recipe_id, input_bindings, contract)
     schema = defaults["recipe_contract"]["bindings_schema"]
     invalid = next(Draft202012Validator(schema).iter_errors(bindings), None)
     if invalid is not None:
@@ -164,12 +301,18 @@ def compile_recipe(
                     invalid.schema.get("description") or
                     "expected " + str(invalid.validator) + ": " + str(invalid.validator_value))
         raise InputContractError(f"{path}: {expected}; dl_authoring_defaults(family={recipe_id}) returns bindings_schema")
+    if recipe.get("renderer"):
+        check_template_inputs(recipe, bindings, layout, contract)
+    if "row_fields" in bindings:
+        from datalens_dev_mcp.authoring.dataset_source import row_dataset_source
+
+        bindings = {**bindings, "source": row_dataset_source(bindings, selector=recipe_id == "selector_group")}
     # Retain the input contract, not generated Sources, so validation recompiles
     # owned queries after a presentation change instead of trusting stale code.
     if "dataset_source" in bindings:
         from datalens_dev_mcp.authoring.dataset_source import named_dataset_source
 
-        if not recipe.get("renderer") or recipe["technology"] == "selector":
+        if not recipe.get("renderer") or recipe_id == "selector":
             raise ValueError("dataset_source requires an Editor renderer recipe")
         bindings = {**bindings, "source": named_dataset_source(bindings)}
     if bindings.get("direct_source") and "source" not in bindings:
@@ -232,6 +375,13 @@ def compile_recipe(
     if recipe_id == "time_comparison" and technology == "wizard":
         draft.update(_time_comparison_draft(bindings, contract))
     if "wizard" in draft:
+        if color_plan:
+            wizard = draft["wizard"]
+            previous = wizard.pop("measure_colors", None)
+            wizard_colors(wizard, color_plan)
+            if previous and not wizard.get("dimension_colors"):
+                wizard.setdefault("measure_colors", previous)
+        _wizard_options(draft["wizard"], bindings, contract)
         draft["wizard"]["family"] = recipe_id
         draft["wizard"]["presentation"] = deepcopy(contract)
         if project_root is not None:
@@ -241,9 +391,7 @@ def compile_recipe(
     renderer_name = recipe.get("renderer")
     renderer_text = ""
     if renderer_name:
-        renderer_text = (
-            files("datalens_dev_mcp.assets.recipes").joinpath(str(renderer_name)).read_text(encoding="utf-8")
-        )
+        renderer_text = _packaged_js(str(renderer_name))
         variant = draft["object_type"]
         draft["variant"] = variant
         renderer_contract = contract
@@ -252,36 +400,40 @@ def compile_recipe(
             renderer_contract["hint"]["enabled"] = (
                 bool(contract["hint"].get("enabled")) and contract["hint"].get("owner") == "body"
             )
-        from datalens_dev_mcp.editor.formatting import format_editor_payload, format_editor_source
+        from datalens_dev_mcp.editor.formatting import format_editor_payload
 
-        draft["tabs"] = _editor_tabs(str(variant), renderer_text, renderer_contract, bindings, recipe_id=recipe_id)
+        draft["tabs"], helpers = _binding_tabs(str(variant), renderer_contract, bindings, recipe_id=recipe_id)
         draft = format_editor_payload(draft, str(variant))
-        renderer_text = format_editor_source(renderer_text)
+        # The renderer ends in a semicolon, the exporter in a function declaration.
+        # Only the following complete statements contain per-chart data or JavaScript.
+        main = "controls.js" if variant == "control_node" else "prepare.js"
+        prefix = [renderer_text] if main == "controls.js" else [renderer_text, _packaged_js("raw_data.js")]
+        draft["tabs"][main] = "\n".join([*prefix, *helpers, draft["tabs"][main]])
         draft["name"] = contract["object_name"]["value"] or str(
             (bindings.get("parameter") or {}).get("name") or recipe_id
         )
         draft["client_ref"] = str(bindings.get("client_ref") or recipe_id)
+    from datalens_dev_mcp.authoring.advice import advice
+
     file_map: dict[str, str] = {}
     if output_dir is not None:
-        destination = Path(output_dir).expanduser().resolve()
-        destination.mkdir(parents=True, exist_ok=True)
-        bundle_path = destination / "draft.json"
-        bundle_path.write_text(json.dumps(draft, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        file_map["draft.json"] = str(bundle_path)
-        if renderer_text:
-            renderer_path = destination / "renderer.js"
-            renderer_path.write_text(renderer_text, encoding="utf-8")
-            file_map["renderer.js"] = str(renderer_path)
+        from datalens_dev_mcp.authoring.artifacts import write_recipe_bundle
+        from datalens_dev_mcp.config import DataLensConfig
+
+        draft["provider_scope"] = DataLensConfig.from_env().scope_id()
+        file_map = write_recipe_bundle(Path(output_dir), recipe_id, draft, renderer_text)
     return {
         "ok": True,
         "recipe_id": recipe_id,
         "draft": draft,
+        "warnings": [*defaults.get("warnings", []), *advice(draft)],
         "files": file_map,
         "summary": {
             "technology": technology,
             "object_type": draft["object_type"],
             "visual_contract": contract,
             "renderer_reused": bool(renderer_name),
+            **({"template": bindings["template"]} if bindings.get("template") else {}),
             "source_plan": (bindings.get("source") or {}).get("source_plan", {
                 "kind": ((bindings.get("source") or {}).get("source_kind", "custom")
                          if bindings.get("source") else "prepared" if "prepared_data" in bindings else "native"),
@@ -292,6 +444,65 @@ def compile_recipe(
         },
         "defaults": defaults,
     }
+
+
+_NON_ADDITIVE = frozenset({
+    "ratio", "share", "average", "avg", "count_distinct", "countd", "distinct", "unique", "uniq", "uniqexact",
+    "percent", "median", "quantile", "percentile", "nonadditive",
+})
+
+
+def _can_total(metric: Mapping) -> bool:
+    aggregation = str(metric.get("aggregation") or metric.get("role") or "sum").lower()
+    return (aggregation not in _NON_ADDITIVE and metric.get("additive") is not False and metric.get("unit") != "%"
+            and not metric.get("value_scale") and metric.get("number_kind") != "unit_price")
+
+
+def _number_kind(metric: Mapping) -> str | None:
+    kind = metric.get("number_kind")
+    if kind is None and str(metric.get("aggregation", "")).lower() in (
+        "count", "count_distinct", "countd", "distinct", "unique", "uniq", "uniqexact"
+    ):
+        return "count"
+    if kind is not None and kind not in ("count", "volume", "unit_price"):
+        raise ValueError("metric/number_kind must be count, volume or unit_price")
+    return kind
+
+
+def _wizard_options(wizard: dict, bindings: Mapping, contract: Mapping) -> None:
+    """Propagate only declared native options and explicit measure semantics."""
+    wizard.update(deepcopy(bindings.get("native", {})))
+    fields = [bindings.get("metric"), bindings.get("comparison"), *bindings.get("measures", []),
+              *bindings.get("columns", [])]
+    additive = True
+    for item in fields:
+        if not isinstance(item, Mapping) or not item.get("field_guid"):
+            continue
+        if not _can_total(item):
+            additive = False
+        scale = item.get("value_scale")
+        if scale is None and item is bindings.get("comparison"):
+            scale = (bindings.get("metric") or {}).get("value_scale")
+        if scale is not None:
+            if scale not in {"fraction", "percent"}:
+                raise ValueError("value_scale must identify fraction or percent")
+            fmt = {"format": "percent"} if scale == "fraction" else {"postfix": "%"}
+            fmt["precision"] = item.get("precision", contract["labels"].get("percent_precision", 1))
+            wizard.setdefault("formats", {}).setdefault(item["field_guid"], fmt)
+            additive = False
+        elif kind := _number_kind(item):
+            # Wizard has one fixed precision per field, including its tooltip.
+            digits = item.get("precision", 2 if kind == "unit_price" else 0)
+            wizard.setdefault("formats", {}).setdefault(item["field_guid"], {"precision": digits})
+    if "table" in wizard:
+        if "row_count" in bindings:
+            wizard["row_count"] = bindings["row_count"]
+            wizard["table"]["pagination"] = bindings["row_count"] > wizard["table"]["page_size"]
+        if not additive:
+            if "totals" in wizard["table"]:
+                wizard["table"]["totals"] = False
+            if "subtotals" in wizard:
+                wizard["subtotals"] = []
 
 
 def _time_comparison_draft(bindings: Mapping[str, Any], contract: Mapping[str, Any]) -> dict[str, Any]:
@@ -394,7 +605,7 @@ def _categorical_bar_draft(bindings: Mapping[str, Any], contract: Mapping[str, A
             "title": str(title.get("text") or name),
             "title_mode": "show" if title.get("visible") and title.get("owner") == "chart" else "hide",
             "grid": {"x": contract["axes_gridlines"]["x_grid"], "y": contract["axes_gridlines"]["y_grid"]},
-            "legend": "hide" if contract["legend"]["mode"] == "hidden" else "show",
+            "legend": "hide" if contract["legend"]["mode"] in {"hidden", "dynamic_series"} else "show",
             **({"labels_position": contract["labels"].get("position", "outside")} if contract["labels"]["visible"] else {}),
             "sort": deepcopy(bindings.get("sort") or []),
         },
@@ -448,6 +659,7 @@ def _apply_profile(contract: Mapping[str, Any], values: Mapping[str, Any]) -> di
         result["visible_title"] = _deep_merge(result["visible_title"], values["visible_title"])
     if isinstance(values.get("hint"), Mapping):
         result["hint"] = _deep_merge(result["hint"], values["hint"])
+    result["locale"] = values["locale"]
     if values.get("theme"):
         result["states_theme"]["theme"] = values["theme"]
     if values.get("spacing") is not None:
@@ -493,23 +705,50 @@ def _bind_contract(contract: Mapping[str, Any], bindings: Mapping[str, Any],
         if "unit" not in overrides.get("labels", {}):
             result["labels"]["unit"] = metric.get("unit") or result["labels"].get("unit")
         result["tooltip"]["unit"] = metric.get("unit") or True
-    if isinstance(metric.get("precision"), int) and "precision" not in overrides.get("labels", {}):
-        result["labels"]["precision"] = max(0, min(10, metric["precision"]))
+    if (result["labels"].get("compact_millions") and "precision" not in overrides.get("labels", {})
+            and re.fullmatch(r"млн\s*(?:₽|руб\.?|рублей|RUB|USD|EUR|\$|€)|(?:USD|EUR|RUB)\s+million",
+                             str(result["labels"].get("unit")).strip(), re.IGNORECASE)):
+        result["labels"]["precision"] = 1
+    labels = result["labels"]
+    configured = overrides.get("labels", {})
+    kind = _number_kind(metric)
+    scale = metric.get("value_scale")
+    if scale not in (None, "fraction", "percent"):
+        raise ValueError("metric/value_scale must be fraction or percent")
+    if kind and scale:
+        raise ValueError("Use either metric/number_kind or metric/value_scale")
+    if kind and "precision" not in configured and type(metric.get("precision")) is not int:
+        labels["precision"] = 0 if kind == "count" else 2
+        if kind == "volume":
+            labels["compact_volume"] = True
+    if scale or metric.get("unit") == "%":
+        labels["value_scale"] = scale or "percent"
+        labels["unit"] = "%"
+        result["tooltip"]["unit"] = "%"
+        if "percent_precision" not in configured:
+            labels["percent_precision"] = 1
+            labels["adaptive_percent"] = type(metric.get("precision")) is not int
+        if "small_percent" not in configured:
+            labels["small_percent"] = False
+    if type(metric.get("precision")) is int:
+        if "precision" not in overrides.get("labels", {}):
+            result["labels"]["precision"] = max(0, min(10, metric["precision"]))
+        if "percent_precision" in result["labels"] and "percent_precision" not in overrides.get("labels", {}):
+            result["labels"]["percent_precision"] = max(0, min(6, metric["precision"]))
     if isinstance(bindings.get("hint"), str) and not result["hint"].get("text"):
         result["hint"]["text"] = bindings["hint"]
     group = bindings.get("group")
     if isinstance(group, Mapping) and group.get("label") and "first_column_label" not in overrides.get("table", {}):
         result["table"]["first_column_label"] = str(group["label"])
-    semantics = str(metric.get("aggregation") or metric.get("role") or "sum").lower()
-    result["table"]["totals_additive"] = semantics not in {
-        "ratio", "average", "avg", "count_distinct", "unique", "uniq", "uniqexact"
-    }
+    result["table"]["totals_additive"] = _can_total(metric)
     comparison = bindings.get("comparison") if isinstance(bindings.get("comparison"), Mapping) else {}
     if comparison:
         result["comparison"] = _deep_merge(result["comparison"], comparison)
         result["comparison"] = _deep_merge(result["comparison"], overrides.get("comparison", {}))
     parameter = bindings.get("parameter") if isinstance(bindings.get("parameter"), Mapping) else {}
     if parameter:
+        if not result["visible_title"].get("text"):
+            result["visible_title"]["text"] = str(parameter.get("label") or parameter.get("title") or "")
         result["selector"] = _deep_merge(
             result["selector"],
             {
@@ -539,24 +778,29 @@ def _object_type_for(recipe: Mapping[str, Any], technology: str) -> str:
     return str(recipe["object_type"])
 
 
-def _editor_tabs(
+def _binding_tabs(
     variant: str,
-    renderer: str,
     contract: Mapping[str, Any],
     bindings: Mapping[str, Any],
     *,
     recipe_id: str | None = None,
-) -> dict[str, str]:
+) -> tuple[dict[str, str], list[str]]:
+    helpers: list[str] = []
     tabs = {
         "meta.json": json.dumps({"variant": variant}, sort_keys=True),
         "params.js": "module.exports = {};\n",
     }
-    if variant == "control_node":
+    if variant == "control_node" and recipe_id == "selector":
         parameter = bindings.get("parameter") or {}
         name = parameter.get("name")
         if not isinstance(name, str) or not name:
             raise ValueError("selector requires a parameter name")
+        switch = parameter.get("type") == "switch"
         options = bindings.get("options")
+        if switch:
+            if options is not None or contract["selector"]["mode"] == "multi":
+                raise ValueError("selector switch requires two boolean states without options or multi")
+            options = ["true", "false"]
         if not isinstance(options, list):
             raise ValueError("selector requires explicit options; dynamic sources need a source-backed draft")
         normalized = []
@@ -573,7 +817,13 @@ def _editor_tabs(
             raise ValueError("selector option values must be unique")
         default = parameter.get("default")
         defaults = default if isinstance(default, list) else ([] if default is None else [default])
-        defaults = [str(value) for value in defaults]
+        if switch:
+            defaults = defaults or [False]
+            if any(type(value) is not bool and value not in ("true", "false") for value in defaults):
+                raise ValueError("selector switch requires a boolean default")
+            defaults = [str(value).lower() for value in defaults]
+        else:
+            defaults = [str(value) for value in defaults]
         if any(value not in {option["value"] for option in normalized} for value in defaults):
             raise ValueError("selector default must be present in options")
         if contract["selector"]["mode"] != "multi" and len(defaults) > 1:
@@ -581,18 +831,20 @@ def _editor_tabs(
         if not contract["selector"]["clear"] and not defaults:
             raise ValueError("required selector needs a default")
         tabs["meta.json"] = "{}"
-        tabs["params.js"] = "module.exports = " + json.dumps({name: defaults}, ensure_ascii=False, sort_keys=True) + ";\n"
+        tabs["params.js"] = "// Начальное значение селектора до выбора на дашборде.\nmodule.exports = " + json.dumps({name: defaults}, ensure_ascii=False, sort_keys=True) + ";\n"
         tabs["controls.js"] = (
-            renderer
-            + "\nmodule.exports = module.exports("
+            "module.exports = module.exports("
             + json.dumps(normalized, ensure_ascii=False, sort_keys=True)
             + ", "
             + json.dumps(contract, ensure_ascii=False, sort_keys=True)
             + ");\n"
         )
-        return tabs
+        return tabs, helpers
     else:
         source = bindings.get("source")
+        params = template_params(bindings) if recipe_id in {"kpi_sparkline", "period_series"} else {}
+        if recipe_id == "selector_group":
+            params = control_params(bindings["controls"])
         if isinstance(source, Mapping):
             if (
                 not isinstance(source.get("meta"), Mapping)
@@ -600,11 +852,14 @@ def _editor_tabs(
                 or not isinstance(source.get("prepare_js"), str)
             ):
                 raise TypeError("source requires meta object, sources_js and prepare_js strings")
-            tabs["meta.json"] = json.dumps(source["meta"], ensure_ascii=False, sort_keys=True)
+            tabs["meta.json"] = json.dumps(source["meta"], ensure_ascii=False, sort_keys=True, indent=2)
             source_params = source.get("params") or {}
             if not isinstance(source_params, Mapping):
                 raise TypeError("source params must be an object")
-            tabs["params.js"] = "module.exports = " + json.dumps(dict(source_params), ensure_ascii=False, sort_keys=True) + ";\n"
+            for key, value in source_params.items():
+                if key in params and value != params[key]:
+                    raise InputContractError(f"/bindings/source/params/{key}: conflicting defaults")
+                params[key] = value
             tabs["sources.js"] = source["sources_js"]
             prepared = (
                 "(() => { const module = {exports: {}};\n" + source["prepare_js"] + "\nreturn module.exports; })()"
@@ -617,34 +872,72 @@ def _editor_tabs(
             raise ValueError(
                 "Advanced recipe requires explicit source or prepared_data; no placeholder source is generated"
             )
+        if params:
+            tabs["params.js"] = ("// Начальные значения параметров. Общий селектор меняет их на дашборде.\n"
+                                 "module.exports = " + json.dumps(params, ensure_ascii=False, sort_keys=True) + ";\n")
+        date = dict(bindings["date"]) if isinstance(bindings.get("date"), Mapping) else {}
+        zone = date.get("time_zone")
+        if zone and recipe_id in {"period_series", "kpi_sparkline"}:
+            helpers.append(_packaged_js("project_day.js"))
+        if recipe_id == "heatmap":
+            helpers.append(_packaged_js("heatmap_prepare.js"))
+            prepared = "prepareMatrix(" + prepared + ")"
+        if recipe_id == "kpi_sparkline" and "calendar_window" in bindings:
+            helpers.append(_packaged_js("calendar_window.js"))
+            prepared = ("calendarWindow(" + prepared + ", " + json.dumps(bindings["calendar_window"], sort_keys=True)
+                        + ", " + json.dumps(contract["locale"]) + ", " + json.dumps(zone) + ")")
         if recipe_id == "period_series" or (recipe_id == "kpi_sparkline" and contract["kpi"]["sparkline"]):
-            temporal = files("datalens_dev_mcp.assets.recipes").joinpath("temporal_prepare.js").read_text(encoding="utf-8")
-            date = dict(bindings["date"]) if isinstance(bindings.get("date"), Mapping) else {}
+            helpers.append(_packaged_js("temporal_prepare.js"))
+            if recipe_id == "period_series":
+                if "source_grain" in date:
+                    date["source_steps"] = SOURCE_STEPS[date["source_grain"]]
+                date["template"] = bindings.get("template")
+                date["series_label"] = contract["visible_title"]["text"]
+                date["series_unit"] = contract["labels"]["unit"]
+                date["series_precision"] = contract["labels"]["precision"]
+                date["locale"] = contract["locale"]
             if (bindings.get("comparison") or {}).get("alignment") == "ordinal":
                 date.setdefault("mode", "ordinal")
-            prepared = (
-                "(() => { const module = {exports: {}};\n" + temporal
-                + "\nreturn module.exports(" + prepared + ", " + json.dumps(date, sort_keys=True)
-                + ", " + json.dumps(recipe_id) + "); })()"
+            prepared = ("prepareTime(" + prepared + ", " + json.dumps(date, sort_keys=True)
+                        + ", " + json.dumps(recipe_id) + ")")
+        if recipe_id == "selector_group":
+            tabs["controls.js"] = (
+                "const data = " + prepared + ";\nmodule.exports = module.exports(data, "
+                + json.dumps(bindings["controls"], ensure_ascii=False, sort_keys=True) + ", "
+                + json.dumps(contract, ensure_ascii=False, sort_keys=True) + ");\n"
             )
+            return tabs, helpers
+        metric = bindings.get("metric")
+        layout = {key: bindings[key] for key in ("view", "x_label", "y_label", "size_label") if key in bindings}
+        if isinstance(metric, Mapping):
+            layout["direction"] = metric.get("direction", "neutral")
+            layout["measure"] = metric.get("field_guid", "")
+        extra = ", " + json.dumps(layout, ensure_ascii=False, sort_keys=True) if recipe_id in {
+            "category_chart", "part_to_whole", "distribution", "sankey"
+        } else ""
         tabs["prepare.js"] = (
-            renderer
-            + "\nmodule.exports = module.exports("
-            + prepared
-            + ", "
-            + json.dumps(contract, ensure_ascii=False, sort_keys=True)
-            + ");\n"
+            "// Одну и ту же выборку используем для проверки данных и для визуализации.\n"
+            + "const chartData = " + prepared + ";\n"
+            + "const presentation = " + json.dumps(contract, ensure_ascii=False, sort_keys=True) + ";\n"
+            + "publishChartData(chartData, presentation, " + json.dumps(recipe_id) + ");\n"
+            + "module.exports = module.exports(chartData, presentation" + extra + ");\n"
         )
-        tabs["controls.js"] = "module.exports = {controls: []};\n"
-    return tabs
+        if variant == "table_node":
+            options = {"paginator": {"enabled": contract["table"]["pagination"]}, "size": contract["table"]["size"]}
+            tabs["config.js"] = "module.exports = " + json.dumps(options, sort_keys=True) + ";\n"
+        else:
+            tabs["controls.js"] = "module.exports = {controls: []};\n"
+    return tabs, helpers
 
 
 def _validate_prepared_data(recipe_id: str, bindings: Mapping[str, Any],
                             contract: Mapping[str, Any] | None = None) -> None:
     prepared = bindings.get("prepared_data")
-    if not isinstance(prepared, Mapping) or not prepared:
+    if not isinstance(prepared, Mapping) or not prepared or bindings.get("calendar_window"):
         return
     if recipe_id == "heatmap":
+        if "rows" in prepared and bindings.get("template"):
+            return
         rows, columns, values = (prepared.get(key) for key in ("row_labels", "column_labels", "values"))
         if (not isinstance(rows, list) or not isinstance(columns, list) or not isinstance(values, list)
                 or len(values) != len(rows) or len(rows) * len(columns) > 10000
@@ -653,8 +946,7 @@ def _validate_prepared_data(recipe_id: str, bindings: Mapping[str, Any],
         return
     if recipe_id == "weekly_totals_table":
         metric = bindings.get("metric") or {}
-        semantics = str(metric.get("aggregation") or metric.get("role") or "sum").lower()
-        if semantics in {"ratio", "average", "avg", "count_distinct", "unique", "uniq", "uniqexact"} and (
+        if not _can_total(metric) and (
             "total_values" not in prepared or "grand_total" not in prepared or any(
                 "total" not in row for row in prepared.get("rows", [])
             )
@@ -662,6 +954,10 @@ def _validate_prepared_data(recipe_id: str, bindings: Mapping[str, Any],
             raise ValueError("non-additive weekly measures require source-computed totals")
         return
     if recipe_id == "period_series":
+        if "rows" in prepared:
+            if not isinstance(prepared["rows"], list):
+                raise ValueError("period_series rows must be an array")
+            return
         categories, series = prepared.get("categories"), prepared.get("series")
         if not isinstance(categories, list) or not isinstance(series, list):
             raise ValueError("period_series requires aligned categories and series")

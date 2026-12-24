@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from importlib.resources import files
 from typing import Any
+
+from datalens_dev_mcp.editor.analysis import comment_value, sql_literal
 
 _FILTER_OPERATIONS = frozenset({"IN", "NIN", "EQ", "NE", "BETWEEN", "GT", "GTE", "LT", "LTE"})
 
@@ -68,8 +71,14 @@ def _dataset_query(
             raise ValueError(f"unsupported Dataset filter operation: {operation}")
         window = selector.get("window")
         date_input = selector.get("date_input")
-        if date_input is not None and date_input not in {"utc_calendar_date", "iso_datetime"}:
-            raise ValueError("date_input must be utc_calendar_date or iso_datetime")
+        if date_input is not None and date_input not in {"utc_calendar_date", "iso_datetime", "project_calendar_date"}:
+            raise ValueError("date_input must be utc_calendar_date, project_calendar_date or iso_datetime")
+        zone = selector.get("time_zone")
+        if date_input == "project_calendar_date":
+            if not isinstance(zone, str) or not zone.strip():
+                raise ValueError("project_calendar_date requires time_zone")
+        elif zone is not None:
+            raise ValueError("time_zone requires date_input=project_calendar_date")
         if window is not None and date_input == "iso_datetime":
             raise ValueError("rolling windows require UTC calendar dates; use date_input=utc_calendar_date")
         if window is not None and (not isinstance(window, Mapping) or operation != "BETWEEN" or empty != "error"
@@ -89,6 +98,7 @@ def _dataset_query(
                 "empty_selection": empty,
                 **({"window": dict(window)} if window is not None else {}),
                 **({"date_input": date_input} if date_input is not None else {}),
+                **({"time_zone": zone} if zone is not None else {}),
             }
         )
     dataset_parameters = bindings.get("dataset_parameters") or []
@@ -109,11 +119,23 @@ def _dataset_query(
             raise ValueError(f"Dataset parameter requires one default value: {name}")
         params[name] = [str(value).lower() if isinstance(value, bool) else str(value) for value in values]
         parameter_contracts.append({"id": identifier, "param_name": name})
-    sources = "const {buildSource} = require('libs/dataset/v2');\n"
+    sources = "// Из связанного датасета dataset выбираем только поля для этого представления.\n"
+    for fixed in filters:
+        sources += f"// Фильтр {comment_value(fixed['column'])} ограничивает исходные строки до агрегации.\n"
+    for selector in selector_contracts:
+        label = comment_value(selector["param_name"])
+        column = comment_value(selector["column"])
+        empty = {"all": "без ограничения", "none": "нет строк", "error": "нужен выбор"}[selector["empty_selection"]]
+        sources += f"// Фильтр {label} по полю {column}. Пустой выбор — {empty}.\n"
+    sources += "const {buildSource} = require('libs/dataset/v2');\n"
     sources += "const params = Editor.getParams();\nconst where = " + json.dumps(filters, ensure_ascii=False) + ";\n"
     sources += "const selectorContracts = " + json.dumps(selector_contracts, ensure_ascii=False) + ";\n"
+    if any(selector.get("time_zone") for selector in selector_contracts):
+        sources += files("datalens_dev_mcp.assets.recipes").joinpath("project_day.js").read_text(encoding="utf-8")
     if any(selector.get("date_input") for selector in selector_contracts):
-        sources += r"""const normalizeDateInput = (values, selector) => {
+        sources += r"""// Приводим обе границы к выбранному календарю и проверяем порядок дат.
+const normalizeDateInput = (values, selector) => {
+  const localDay = selector.time_zone ? projectDay(selector.time_zone) : null;
   const fail = () => { throw new Error('Date control ' + selector.param_name +
     ' expects YYYY-MM-DD, ISO datetime with timezone, or one native __interval_ value; mode=' + selector.date_input); };
   if (values.length === 1 && values[0].startsWith('__interval_')) {
@@ -130,6 +152,7 @@ def _dataset_query(
     if ((!day && !instant) || !Number.isFinite(Date.parse(value))) fail();
     const datePart = value.slice(0, 10);
     if (new Date(datePart).toISOString().slice(0, 10) !== datePart) fail();
+    if (localDay) return localDay(value);
     return selector.date_input === 'utc_calendar_date' ? new Date(value).toISOString().slice(0, 10) : value;
   });
   if (selector.operation === 'BETWEEN' && values.length &&
@@ -137,6 +160,7 @@ def _dataset_query(
   return values;
 };
 """
+    sources += "// Передаем фильтры только после очистки пустых значений.\n"
     sources += "for (const selector of selectorContracts) {\n"
     sources += "  const rawValue = params[selector.param_name];\n"
     sources += (
@@ -172,7 +196,8 @@ def _dataset_query(
     if order_by:
         sources += ", order_by: " + json.dumps(order_by, ensure_ascii=False)
     sources += "})};\n"
-    prelude = "const loaded = Editor.getLoadedData();\n"
+    prelude = "// Ошибка источника и пустая выборка требуют разных состояний виджета.\n"
+    prelude += "const loaded = Editor.getLoadedData();\n"
     prelude += "if (!loaded || !Object.prototype.hasOwnProperty.call(loaded, " + alias + ")) throw new Error('source alias is missing: ' + " + alias + ");\n"
     prelude += "const sourceEvents = loaded[" + alias + "];\n"
     prelude += "if (Array.isArray(sourceEvents) && sourceEvents.some(item => item && item.event === 'error')) throw new Error('source failed: ' + " + alias + ");\n"
@@ -196,6 +221,17 @@ def _dataset_query(
                 "output_limit": limit} if coverage_probe else {}),
         }]},
     }
+
+
+def _row_overflow(bindings: Mapping, variable: str) -> str:
+    """Match the extra row requested by coverage_probe. At the cap we cannot prove completeness."""
+    limit = bindings.get("source_limit", 1000)
+    return f"{variable}.length {'>=' if limit == 100000 else '>'} {limit}"
+
+
+def _incomplete_guard(bindings: Mapping, variable: str, empty: str) -> str:
+    return (f"if ({_row_overflow(bindings, variable)}) {{ module.exports = {{{empty}, state: 'incomplete', "
+            "coverage: {complete: false, reason: 'source_row_limit'}}; } else {\n")
 
 
 def matrix_dataset_source(bindings: Mapping[str, Any]) -> dict[str, Any]:
@@ -224,7 +260,9 @@ def matrix_dataset_source(bindings: Mapping[str, Any]) -> dict[str, Any]:
         + json.dumps(titles, ensure_ascii=False)
         + ";\n"
     )
-    prepare += """const rows = Dataset.getDatasetRows({datasetName: 'source'});
+    prepare += "const rows = Dataset.getDatasetRows({datasetName: 'source'});\n"
+    prepare += _incomplete_guard(bindings, "rows", "rows: []")
+    prepare += """// Пропуски и нечисловые значения остаются пустыми. Ноль участвует в сравнении.
 const number = value => value === null || value === undefined || value === '' ? null :
   (Number.isFinite(Number(value)) ? Number(value) : null);
 const preparedRows = rows.map(row => ({
@@ -234,10 +272,7 @@ const preparedRows = rows.map(row => ({
 }));
 module.exports = {rows: preparedRows, state: preparedRows.length ? 'ready' : 'no_data'};
 """
-    limit = bindings.get("source_limit", 1000)
-    guard = f"rows.length {'>=' if limit == 100000 else '>'} {limit}"
-    prepare = prepare.replace("const number =", "if (" + guard + ") { module.exports = {rows: [], state: 'incomplete', "
-                              "coverage: {complete: false, reason: 'source_row_limit'}}; } else {\nconst number =") + "}\n"
+    prepare += "}\n"
     return {"meta": query["meta"], "sources_js": query["sources_js"], "params": query["params"],
             "prepare_js": prepare, "source_plan": query["source_plan"]}
 
@@ -263,18 +298,19 @@ def kpi_dataset_source(bindings: Mapping[str, Any], presentation: Mapping[str, A
     titles = [by_guid[guid].get("title") for guid in guids]
     if any(not isinstance(title, str) or not title for title in titles) or len(set(titles)) != len(titles):
         raise ValueError("KPI requires distinct Dataset titles")
-    query = _dataset_query(bindings, guids, titles)
+    query = _dataset_query(bindings, guids, titles, coverage_probe=True)
     source = {key: query[key] for key in ("meta", "sources_js", "params", "source_plan")}
     source["prepare_js"] = query["prepare_prelude"] + "const Dataset = require('libs/dataset/v2');\n"
     source["prepare_js"] += "const names = " + json.dumps(titles, ensure_ascii=False) + ";\n"
-    source["prepare_js"] += """const number = value => {
+    source["prepare_js"] += """// Пустое значение пропускаем. Ошибочный формат числа прерывает расчет.
+const number = value => {
   if (value === null || value === undefined || value === '') return null;
   if (!Number.isFinite(Number(value))) throw new Error('KPI metric must be numeric');
   return Number(value);
 };
 const sourceRows = Dataset.getDatasetRows({datasetName: 'source'});
 """
-    source["prepare_js"] += "if (sourceRows.length >= " + str(bindings.get("source_limit", 1000)) + ") throw new Error('KPI rows may be truncated; increase source_limit');\n"
+    source["prepare_js"] += _incomplete_guard(bindings, "sourceRows", "value: null, points: []")
     source["prepare_js"] += "const rows = sourceRows.map(row => ({label: row[names[0]], timestamp: Date.parse(row[names[0]]), current: number(row[names[1]])"
     if comparison:
         source["prepare_js"] += ", previous: number(row[names[2]])"
@@ -283,6 +319,7 @@ const sourceRows = Dataset.getDatasetRows({datasetName: 'source'});
     source["prepare_js"] += """if (rows.some(row => !Number.isFinite(row.timestamp))) throw new Error('KPI dates must be parseable dates');
 rows.sort((a, b) => a.timestamp - b.timestamp);
 if (new Set(rows.map(row => row.timestamp)).size !== rows.length) throw new Error('KPI requires one row per date');
+// В режиме last берем последнее наблюдение. Для суммы нужны значения во всех полученных строках.
 const summary = key => {
   if (!rows.length) return null;
   if (mode === 'last') return rows[rows.length - 1][key];
@@ -295,7 +332,7 @@ const summary = key => {
         source["prepare_js"] += "previous: summary('previous'), previous_period: rows.length ? rows[rows.length - 1].label : '', "
     if sparkline:
         source["prepare_js"] += "points: rows.map(row => ({date: row.label, value: row.current})), "
-    source["prepare_js"] += "current_period: rows.length ? rows[rows.length - 1].label : '', state: value === null ? 'no_data' : 'ready'};\n"
+    source["prepare_js"] += "current_period: rows.length ? rows[rows.length - 1].label : '', state: value === null ? 'no_data' : 'ready'};\n}\n"
     return source
 
 
@@ -342,8 +379,11 @@ def _period_kpi_source(bindings: Mapping[str, Any], presentation: Mapping[str, A
     if comparison:
         needs.append(("previous_total", "previous", [metric_guid], [titles[1]]))
     for alias, period, guids, columns in needs:
+        # The independent period total must contain at most one row. Request a second to detect drift.
+        limit = bindings.get("source_limit", 1000) if alias == "source" else 1
         queries[alias] = _dataset_query(
-            {**bindings, "selectors": [*common_selectors, selectors[period]]}, guids, columns, source_alias=alias,
+            {**bindings, "source_limit": limit, "selectors": [*common_selectors, selectors[period]]},
+            guids, columns, source_alias=alias, coverage_probe=True,
         )
     params = {key: value for query in queries.values() for key, value in query["params"].items()}
     if any(len(params[period["param_name"]]) != 2 for period in selectors.values()):
@@ -356,11 +396,13 @@ def _period_kpi_source(bindings: Mapping[str, Any], presentation: Mapping[str, A
     prepare += "const Dataset = require('libs/dataset/v2');\n"
     prepare += "const names = " + json.dumps(titles, ensure_ascii=False) + ";\n"
     prepare += "const periodParams = " + json.dumps([selectors[key]["param_name"] for key in required_periods]) + ";\n"
-    prepare += """const number = value => {
+    prepare += """// Пустое значение пропускаем. Ошибочный формат числа прерывает расчет.
+const number = value => {
   if (value === null || value === undefined || value === '') return null;
   if (!Number.isFinite(Number(value))) throw new Error('KPI metric must be numeric');
   return Number(value);
 };
+// Итог запрошен без группировки. Несколько строк означают, что источник вернул другой уровень детализации.
 const total = alias => {
   const rows = Dataset.getDatasetRows({datasetName: alias});
   if (rows.length > 1) throw new Error('KPI period total requires one aggregate row: ' + alias);
@@ -368,16 +410,16 @@ const total = alias => {
 };
 """
     if sparkline:
-        prepare += "const limit = " + str(bindings.get("source_limit", 1000)) + ";\n"
-        prepare += """const rows = Dataset.getDatasetRows({datasetName: 'source'});
-if (rows.length >= limit) throw new Error('KPI trend may be truncated; increase source_limit');
-const points = rows.map(row => ({date: row[names[0]], value: number(row[names[1]])}));
+        prepare += "const rows = Dataset.getDatasetRows({datasetName: 'source'});\n"
+        prepare += f"const trendIncomplete = {_row_overflow(bindings, 'rows')};\n"
+        prepare += """const points = trendIncomplete ? [] : rows.map(row => ({date: row[names[0]], value: number(row[names[1]])}));
 points.sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
 if (points.some(point => !Number.isFinite(Date.parse(point.date))) ||
     new Set(points.map(point => Date.parse(point.date))).size !== points.length)
   throw new Error('KPI requires one row per parseable date');
 """
     prepare += """const params = Editor.getParams();
+// В подпись попадает сам выбор периода, включая обе границы диапазона.
 const periodLabel = name => (Array.isArray(params[name]) ? params[name] : [params[name]]).join(' — ');
 const value = total('current_total');
 """
@@ -385,8 +427,10 @@ const value = total('current_total');
     if comparison:
         prepare += "previous: total('previous_total'), previous_period: periodLabel(periodParams[1]), "
     if sparkline:
-        prepare += "points, "
-    prepare += "state: value === null ? 'no_data' : 'ready'};\n"
+        # Non-ready states prevent a raw export from silently switching from a series to a total.
+        prepare += "points, state: value === null ? 'no_data' : trendIncomplete ? 'trend_incomplete' : 'ready'};\n"
+    else:
+        prepare += "state: value === null ? 'no_data' : 'ready'};\n"
     plan = {**queries["current_total"]["source_plan"], "queries": []}
     for alias, period, _, _ in needs:
         item = queries[alias]["source_plan"]["queries"][0]
@@ -474,11 +518,13 @@ def weekly_dataset_source(bindings: Mapping[str, Any]) -> dict[str, Any]:
     prepare = query["prepare_prelude"] + "const Dataset = require('libs/dataset/v2');\n"
     prepare += "const missingValue = " + ("0" if missing == "zero" else "null") + ";\n"
     prepare += "const names = " + json.dumps(titles, ensure_ascii=False) + ";\n"
-    prepare += """const sourceRows = Dataset.getDatasetRows({datasetName: 'source'});
-const isoDate = date => date.toISOString().slice(0, 10);
+    prepare += "const sourceRows = Dataset.getDatasetRows({datasetName: 'source'});\n"
+    prepare += _incomplete_guard(bindings, "sourceRows", "weeks: [], rows: [], total_values: [], grand_total: null")
+    prepare += """const isoDate = date => date.toISOString().slice(0, 10);
+// В ISO-календаре неделя начинается в понедельник, а год недели определяется по четвергу.
 const isoWeek = value => {
   const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) throw new Error('weekly dates must be parseable dates');
+  if (value == null || !Number.isFinite(date.getTime())) throw new Error('weekly dates must be parseable dates');
   const monday = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
   const weekday = monday.getUTCDay() || 7;
   monday.setUTCDate(monday.getUTCDate() - weekday + 1);
@@ -501,12 +547,17 @@ for (const row of sourceRows) {
   const raw = row[names[2]];
   const metric = raw == null || (typeof raw === 'string' && raw.trim() === '') ? null : Number(raw);
   if (metric !== null && !Number.isFinite(metric)) throw new Error('weekly metric must be numeric');
+  const day = isoDate(new Date(row[names[1]]));
+  const existing = weekByKey.get(week.key);
+  week.observed_from = existing && existing.observed_from < day ? existing.observed_from : day;
+  week.observed_to = existing && existing.observed_to > day ? existing.observed_to : day;
   weekByKey.set(week.key, week);
   if (!valueByGroup.has(group)) valueByGroup.set(group, new Map());
   const values = valueByGroup.get(group);
   const previous = values.has(week.key) ? values.get(week.key) : 0;
   values.set(week.key, previous === null || metric === null ? null : previous + metric);
 }
+// Если хотя бы одно слагаемое неизвестно, итог тоже неизвестен.
 const sum = values => values.some(value => value === null) ? null : values.reduce((total, value) => total + value, 0);
 const weeks = Array.from(weekByKey.values()).sort((a, b) => a.key.localeCompare(b.key));
 const rows = Array.from(valueByGroup.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([label, values]) => {
@@ -518,11 +569,7 @@ const total_values = weeks.map((week, index) => sum(rows.map(row => row.values[i
 const grand_total = sum(total_values);
 module.exports = {weeks, rows, total_values, grand_total, state: rows.length ? 'ready' : 'no_data'};
 """
-    limit = bindings.get("source_limit", 1000)
-    guard = f"sourceRows.length {'>=' if limit == 100000 else '>'} {limit}"
-    prepare = prepare.replace("const isoDate =", "if (" + guard + ") { module.exports = {weeks: [], rows: [], "
-                              "total_values: [], grand_total: null, state: 'incomplete', "
-                              "coverage: {complete: false, reason: 'source_row_limit'}}; } else {\nconst isoDate =") + "}\n"
+    prepare += "}\n"
     return {
         "meta": query["meta"],
         "sources_js": query["sources_js"],
@@ -550,7 +597,7 @@ def compile_direct_source(binding: Mapping[str, Any]) -> dict[str, Any]:
         query = binding.get("sql_query")
         if not isinstance(query, str) or not query.strip():
             raise ValueError("QL direct_source requires sql_query")
-        source = "{qlConnectionId: Editor.getId('connection'), data: {sql_query: " + json.dumps(query) + "}}"
+        source = "{qlConnectionId: Editor.getId('connection'), data: {sql_query: " + sql_literal(query) + "}}"
     else:
         path = binding.get("path")
         method = str(binding.get("method") or "GET").upper()
@@ -563,8 +610,14 @@ def compile_direct_source(binding: Mapping[str, Any]) -> dict[str, Any]:
                 raise ValueError("API direct_source body must be an object")
             source += ", body: " + json.dumps(dict(binding["body"]), ensure_ascii=False)
         source += "}"
-    sources_js = "module.exports = {source: " + source + "};\n"
-    prelude = "const loaded = Editor.getLoadedData();\n"
+    description = ("Подключение connection выполняет SQL без изменения текста запроса."
+                   if kind == "ql" else "Подключение connection получает данные из указанного пути API.")
+    sources_js = "// " + description + "\n"
+    for parameter in normalized_params:
+        sources_js += f"// Параметр {comment_value(parameter)} передает выбор дашборда источнику.\n"
+    sources_js += "module.exports = {source: " + source + "};\n"
+    prelude = "// Ошибка источника и пустая выборка требуют разных состояний виджета.\n"
+    prelude += "const loaded = Editor.getLoadedData();\n"
     prelude += "if (!loaded || !Object.prototype.hasOwnProperty.call(loaded, 'source')) throw new Error('source alias is missing: source');\n"
     prelude += "const sourceEvents = loaded.source;\n"
     prelude += "if (!Array.isArray(sourceEvents)) throw new Error('source response is malformed: source');\n"
@@ -584,3 +637,37 @@ def compile_direct_source(binding: Mapping[str, Any]) -> dict[str, Any]:
         "params": normalized_params,
         "source_kind": kind,
     }
+
+
+def row_dataset_source(bindings: Mapping[str, Any], *, selector: bool = False) -> dict[str, Any]:
+    """Project saved field titles onto the template roles, without editing Prepare."""
+    fields = _field_index(bindings)
+    # JSON artifact storage sorts object keys. Query and mapping order must be
+    # identical before and after materialization. Display order belongs to columns.
+    roles = dict(sorted(bindings["row_fields"].items()))
+    guids = list(dict.fromkeys(roles.values()))
+    if any(key not in fields for key in guids):
+        raise ValueError("row_fields requires known Dataset field GUIDs")
+    titles = [fields[key]["title"] for key in guids]
+    if any(not isinstance(name, str) or not name for name in titles) or len(set(titles)) != len(titles):
+        raise ValueError("row_fields requires distinct nonempty field titles")
+    query = _dataset_query(bindings, guids, titles, coverage_probe=True)
+    source = {key: query[key] for key in ("meta", "sources_js", "params", "source_plan")}
+    mapping = [(key, fields[guid]["title"]) for key, guid in roles.items()]
+    # Only controls may display a labelled subset. Never feed partial facts to a chart or export.
+    limited = f"rows.slice(0, {bindings.get('source_limit', 1000)}).map(project)" if selector else "[]"
+    source["prepare_js"] = query["prepare_prelude"] + (
+        "// Названия берем из сохраненного датасета. Роли остаются одинаковыми для разных источников.\n"
+        "const Dataset = require('libs/dataset/v2');\n"
+        "const rows = Dataset.getDatasetRows({datasetName:'source'});\n"
+        "const mapping = " + json.dumps(mapping, ensure_ascii=False) + ";\n"
+        "if (!Array.isArray(rows)) throw new Error('Dataset rows missing');\n"
+        "// Проверяем наличие столбца отдельно от значения. Пустая ячейка допустима.\n"
+        "const project = row => Object.fromEntries(mapping.map(([role, title]) => {\n"
+        "  if (!Object.prototype.hasOwnProperty.call(row, title)) throw new Error('Missing column: ' + title);\n"
+        "  return [role, row[title]];\n"
+        "}));\n"
+        + _incomplete_guard(bindings, "rows", f"rows: {limited}")
+        + "module.exports = {rows: rows.map(project)};\n}\n"
+    )
+    return source

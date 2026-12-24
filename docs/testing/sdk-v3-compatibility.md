@@ -1,4 +1,41 @@
-# SDK 3.2.0 compatibility
+# SDK 3.4.0 compatibility
+
+Use the pinned [official SDK 3.4.0](https://github.com/datalens-tech/datalens-sdk/releases/tag/v3.4.0). The v3 provider contracts are reviewed separately from this dependency and from the Enterprise product release. See [contract updates](../contract-updates.md) and [installation profiles](../configuration_en.md).
+
+## Qualification for 3.4.0
+
+The wheel and source archive on [PyPI](https://pypi.org/project/datalens-sdk/3.4.0/#files) match the published release assets. Their SHA256 digests are `b01521562e0b03a5dab478f74cf49b7beba66badb4961ef354ba532472d6e7ff` and `e148bb6cdb4b71275b78a5c312c9f44a5f786282289ffdb1cf6eaf90bbc71c76`, respectively.
+
+The December 21 review keeps the qualified provider inventories. The Cloud v3 variant exposes additional day comparisons and area fill when the active schema confirms them. The comparison guard also checks the period on edits. Existing color validation accepts either reviewed HEX pattern. The public API catalog remains closed to new skill writes, and the newer Enterprise SDK specification alone cannot qualify additional SQL routes for a deployment.
+
+Enterprise 26.10 can present local connection models, partial updates, a different set of sources and two forms of entry permissions. Match these contracts on the selected installation. The synthetic tests cover saved readback after a change, a parameterized Dataset, rejection before dispatch, and older workbook deployments without chart execution. A product version alone never enables a method.
+
+When the verified Enterprise v3 request guard excludes `DatasetContentInternal.rls`, a read can still contain `rls={}`. Project out only that empty object for validation and replacement. The registry still rejects an unprojected request. Compare the entire outgoing dataset, including populated `rls2`, parameter defaults and the inner revision. Recheck both revisions before publication and verify the rules on readback. The SDK create converter discards older policy fields, so both validated creation and snapshot import reject rules it cannot carry.
+
+The provider's `x-mcp-disabled` flag excludes a command from dispatch even if the schema matches the catalog. Exercise refusal on the shipped policy and use a separate synthetic provider with reviewed writes to test the positive adapter path. Successful adapter tests do not establish availability on any particular installation.
+
+Cloud v2 and v3 advertise a segmented control in recent Swagger documents. Verify its required default and preserve the existing options when editing a tab. An unreadable HTML page on v2 still permits only selection of an existing saved revision for publication.
+
+SDK support for Measure Names on regular areas is exercised through the converted Wizard request, including a zero-opacity fill and an explicit map of colors. The typed chart-data and revision-specific preview handlers retain their existing response limits, field checks, error handling and transport ownership. The SDK upgrade grants no additional rights.
+
+| Area | Current contract and verification |
+|---|---|
+| Transport | One credential provider, bounded reads, proxy prefix and corporate CA, no automatic write retry. Root arrays require an array response schema |
+| Enterprise | Static API token or service account, no YC. Where supported, the SDK or the typed adapter exchanges a signed JWT under the selected endpoint and TLS policy. With `x-mcp-disabled`, the reviewed exchange stays private to the credential provider. A mismatched exchange contract blocks sign-in and renewal |
+| Local validation | Edition-specific SDK clients without network, tests for 29 Cloud and 13 Enterprise connection types and 42 and 24 dataset sources respectively |
+| Dashboard | Native selector width, switch, grouped chart tabs, hints, chart actions, global items and addresses checked on the converted entry |
+| Wizard | SDK builder plus schema-validated native additions. Keep unknown fields in narrow edits. Legacy line settings remain readable |
+| Editor | Subtype-specific tabs including supported activities. AST-safe formatting, parameter detection with comments and preservation of unchanged bytes |
+| Dataset | Both revision guards and the narrow update adapter. A selected data revision uses the observed method fields. The default query retains its SDK route |
+| QL and HTML | Preserve the observed source contract and actual permissions. Source or contents require separate evidence |
+| Data | Multiple chart tables, rawData, state readback and private screenshots use the edition contract. No implicit S3 delivery |
+| Version 2 | Separate verified shapes, read adapters for legacy entries and per-route rejection of incompatible writes |
+
+Publication and delivery depend on fresh readback, revision identity, method-specific completion and the promised data or visual evidence. Local contract tests never establish provider or browser results. Record the old and new SDK and request digest separately if an earlier mutation outcome is unresolved.
+
+## Historical evidence for 3.2.0
+
+The rest of this page records previous migrations and their then-current constraints. Use the matrix above and the live capability response for today's installation.
 
 This change retains the typed public operations, mutation receipts, request digests,
 process claims, fresh saved-state merge, adapter preflight, and independent readback.
@@ -203,3 +240,11 @@ The final focused/affected contour passed **102 tests**, including **51 real-SDK
 transport cases**, the four recipe suites, L04/L05, typed Wizard and Editor
 alias/tab dispatch tests. The preview component fixture now includes its schema.
 No additional full suite, build or live provider operation was run by this worker.
+
+## Connector variants and validated dataset creation
+
+Use the active `ConnectionCreate` and `DataSourceStrict` discriminator mappings. Some Enterprise SDK unions also list Cloud-only alternatives. Their presence in the list alone cannot enable them. The [Enterprise change history](https://datalens.ru/on-premises/docs/ru/release-notes/api-changelog.html) identifies StarRocks, `STARROCKS_TABLE` and `STARROCKS_SUBSELECT`. Enable them only with a matching installation contract. The SDK `Source` model carries those two variants after the runtime checks the installation, type and connection.
+
+Choose the `updateConnection` branch from a fresh `getConnection` response. The pinned Enterprise SDK declares a required `name` on branches which also forbid it. The [method reference](https://datalens.ru/on-premises/docs/ru/api-ref/Connection/rpcupdateConnection-post.html) and SDK both omit it. Keep the original contract visible, expose the correction as `adapter_note` and apply it only to unchanged reviewed variants. Send only changed and required settings. Renaming is a distinct action. An empty update acknowledgment requires independent readback.
+
+For typed dataset creation, convert the requested SDK actions to one validation call. Check the requested connection, source bindings, field identities, roles and calculations before saving. Preserve validated content through `raw.create.dataset` and compare the saved readback. A blocked preflight, an acknowledged write and a verified result are distinct outcomes.

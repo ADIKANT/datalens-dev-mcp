@@ -6,7 +6,7 @@
  * bind a dataset in Meta/Sources and keep its output
  * aliases stable. Extend this runtime only as a reviewed server-level change.
  */
-// @cookbook-locale ru Защищённый runtime отвечает за геометрию, tooltip и адаптацию к размеру.
+// @cookbook-locale ru Защищенный runtime отвечает за геометрию, tooltip и адаптацию к размеру.
 // @cookbook-locale en The protected runtime owns geometry, tooltip, and size adaptation.
 
 /** @typedef {Object} StandardSourceRow Named source row keyed by stable Sources aliases. */

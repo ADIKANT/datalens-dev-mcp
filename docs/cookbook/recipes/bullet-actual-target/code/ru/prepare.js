@@ -1,9 +1,9 @@
 /**
- * Защищённая подготовка модели и рендер. Обычный перенос не требует изменений.
- * Route: editor_advanced. Технические имена параметров и aliases оставлены без перевода.
+ * Prepare готовит данные и строит график. Подключите свои поля в Sources.
+ * Route: editor_advanced. Имена полей и параметров совпадают с кодом примера.
  */
-// Prepare нормализует поля и оставляет пользовательские изменения в Meta и Sources.
-// CUSTOMIZE — Необязательная настройка: меняйте значения только внутри этого блока.
+// При смене источника проверьте типы и порядок полей в Sources.
+// CUSTOMIZE. Здесь можно изменить оформление, сохранив расчеты.
 const COOKBOOK_CUSTOMIZE = Object.freeze({
   palette: ['#2B75E2', '#F2994A', '#008A91', '#7A5AF8', '#D92D20'],
   numberFormat: 'decimal1',
@@ -11,7 +11,7 @@ const COOKBOOK_CUSTOMIZE = Object.freeze({
   emptyLabel: "Нет данных",
 });
 
-const __DL_TITLE_CONTRACT = Object.freeze({"display_title":"Факт и цель","family":"bullet_assignees","hint":"Фактическое значение с отдельным целевым маркером.","issues":[],"mode":"embedded_title","mutual_exclusion":{"native_and_runtime_hint":"forbidden","native_and_runtime_title":"forbidden"},"native_metadata":{"enableHint":false,"hideTitle":true,"hint":"Фактическое значение с отдельным целевым маркером.","title":"Факт и цель"},"ok":true,"route":"editor_advanced","runtime":{"renders_content_label":false,"renders_hint":true,"renders_title":true},"schema_id":"dashboard_title_contract","sha256":"b77007e3b2b518615c46a9624fbaccc376c391ec8f598c7b8bc6ebb7dc5e154b"});
+const __DL_TITLE_CONTRACT = Object.freeze({"display_title":"Факт и цель","family":"bullet_assignees","hint":"Полоса показывает факт, отметка задает цель. Если край полосы дальше отметки, факт превышает цель.","issues":[],"mode":"embedded_title","mutual_exclusion":{"native_and_runtime_hint":"forbidden","native_and_runtime_title":"forbidden"},"native_metadata":{"enableHint":false,"hideTitle":true,"hint":"Полоса показывает факт, отметка задает цель. Если край полосы дальше отметки, факт превышает цель.","title":"Факт и цель"},"ok":true,"route":"editor_advanced","runtime":{"renders_content_label":false,"renders_hint":true,"renders_title":true},"schema_id":"dashboard_title_contract","sha256":"b77007e3b2b518615c46a9624fbaccc376c391ec8f598c7b8bc6ebb7dc5e154b"});
 function __dlTitleEsc(value) {
   return String(value == null ? '' : value)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;')

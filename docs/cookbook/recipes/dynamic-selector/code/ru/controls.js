@@ -43,7 +43,7 @@ module.exports = {
       label: "Сегмент",
       labelPlacement: 'left',
       width: '94%',
-      updateOnИзменение: true,
+      updateOnChange: true,
       multiselect: false,
       searchable: true,
       content: content,

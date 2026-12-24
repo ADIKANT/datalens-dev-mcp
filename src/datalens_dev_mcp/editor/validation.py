@@ -34,15 +34,26 @@ TAB_FIELDS = {"meta.json": "meta", **{f"{name}.js": name for name in
               ("params", "sources", "prepare", "controls", "config", "activities")}}
 
 
-def allowed_editor_fields(variant: str) -> set[str]:
+def allowed_editor_fields(variant: str, registry: Any = None, *, method: str = "createEditorChart") -> set[str]:
+    from datalens_dev_mcp.api.schemas import OperationRegistry, resolve
+
+    registry = registry or OperationRegistry.load()
     variant = {"table": "table_node", "gravity_charts": "d3_node", "markdown": "markdown_node",
                "selector": "control_node", "advanced_chart": "advanced-chart_node"}.get(variant, variant)
-    contract = EDITOR_CONTRACTS.get(variant, {})
-    return {TAB_FIELDS[name] for name in contract.get("required_tabs", set()) |
-            contract.get("optional_tabs", set())}
+    if method not in registry.catalog()["operations"]:
+        return set()
+    request = resolve(registry.get(method)["request_schema"], registry.schemas)
+    entry = request.get("properties", {}).get("entry", {})
+    union = entry.get("allOf", [entry])[0]
+    ref = union.get("discriminator", {}).get("mapping", {}).get(variant)
+    if not ref:
+        return set()
+    subtype = resolve({"$ref": ref}, registry.schemas)
+    data = resolve(subtype.get("properties", {}).get("data", {}), registry.schemas)
+    return set(data.get("properties", {})) & set(TAB_FIELDS.values())
 
 
-def validate_editor_draft(draft: Mapping[str, Any]) -> dict[str, Any]:
+def validate_editor_draft(draft: Mapping[str, Any], *, registry: Any = None) -> dict[str, Any]:
     issues: list[dict[str, str]] = []
     variant = str(draft.get("variant") or "")
     contract = EDITOR_CONTRACTS.get(variant)
@@ -72,8 +83,18 @@ def validate_editor_draft(draft: Mapping[str, Any]) -> dict[str, Any]:
             {"code": "editor_tabs_missing", "path": "tabs", "message": "missing required tabs: " + ", ".join(missing)}
         )
     if contract is not None:
-        unknown = sorted(set(tabs) - required - set(contract.get("optional_tabs", set())))
-        if unknown:
+        allowed = allowed_editor_fields(variant, registry)
+        unknown = sorted(key for key in tabs if TAB_FIELDS.get(key) not in allowed)
+        if not allowed:
+            issues.append({
+                "code": "editor_contract_unavailable",
+                "path": "variant",
+                "message": (
+                    "The active schema does not establish supported tabs for this Editor variant. "
+                    "Check createEditorChart and editor_variant with dl_capabilities before changing the draft."
+                ),
+            })
+        elif unknown:
             issues.append(
                 {
                     "code": "editor_tabs_unsupported",
@@ -100,8 +121,11 @@ def validate_editor_draft(draft: Mapping[str, Any]) -> dict[str, Any]:
         issues.append(
             {"code": "source_alias_duplicate", "path": "source_aliases", "message": "source aliases must be unique"}
         )
+    from datalens_dev_mcp.authoring.advice import advice
+
     issues.extend(validate_editor_source(tabs))
     return {
+        "warnings": advice(draft),
         "ok": not issues,
         "variant": variant,
         "issues": issues,
@@ -120,6 +144,11 @@ def validate_editor_draft(draft: Mapping[str, Any]) -> dict[str, Any]:
 def validate_editor_source(tabs: Mapping[str, Any]) -> list[dict[str, str]]:
     """Validate supplied source fragments without requiring/re-authoring other tabs."""
     issues: list[dict[str, str]] = []
+    from datalens_dev_mcp.editor.analysis import syntax_error, tree
+
+    for filename, value in tabs.items():
+        if str(filename).endswith(".js") and isinstance(value, str) and (error := syntax_error(tree(value), value)):
+            issues.append({"code": "js_syntax_invalid", "path": f"tabs/{filename}", "message": error})
     source_text = "\n".join(str(value) for value in tabs.values())
     # Skip comments and unrelated literals before recognizing an actual import.
     tokens = re.findall(r"//[^\n]*|/\*[\s\S]*?\*/|'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`|[A-Za-z_$][\w$]*|[^\s]", source_text)

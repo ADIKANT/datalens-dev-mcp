@@ -151,19 +151,26 @@ def test_yc_refresh_restores_system_paths_needed_by_desktop_processes(monkeypatc
         assert kwargs["stdin"] is auth_module.subprocess.DEVNULL
         return SimpleNamespace(returncode=0, stdout="fresh-synthetic\n")
 
-    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    import os
+
+    helper = r"C:\Tools\yc.exe" if os.name == "nt" else "/synthetic/bin/yc"
+    system = r"C:\Windows\System32" if os.name == "nt" else "/usr/bin:/bin"
+    monkeypatch.setenv("PATH", system)
     monkeypatch.setattr(auth_module.subprocess, "run", fake_run)
 
-    assert refresh_iam_token_with_yc(yc_binary="/synthetic/bin/yc", allow_browser=allow_browser) == "fresh-synthetic"
+    assert refresh_iam_token_with_yc(yc_binary=helper, allow_browser=allow_browser) == "fresh-synthetic"
     assert seen["command"] == [
-        "/synthetic/bin/yc",
+        helper,
         "iam",
         "create-token",
         *([] if allow_browser else ["--no-browser"]),
         "--no-user-output",
     ]
     assert seen["timeout"] == (120.0 if allow_browser else 15.0)
-    assert str(seen["env"]["PATH"]).split(":") == [
+    if os.name == "nt":
+        assert str(seen["env"]["PATH"]).split(os.pathsep) == [r"C:\Tools", system]
+        return
+    assert str(seen["env"]["PATH"]).split(os.pathsep) == [
         "/synthetic/bin",
         "/usr/bin",
         "/bin",
@@ -194,7 +201,8 @@ def test_default_mutation_service_uses_one_runtime_for_reader_and_backend(monkey
     assert service.backend is runtime.sdk
 
 
-def test_sdk_read_uses_the_same_single_refresh_owner(monkeypatch) -> None:
+@pytest.mark.parametrize("confirmed_revision", [True, False])
+def test_sdk_read_uses_the_same_single_refresh_owner(monkeypatch, confirmed_revision) -> None:
     class Get:
         def __init__(self, outcome):
             self.outcome = outcome
@@ -212,7 +220,10 @@ def test_sdk_read_uses_the_same_single_refresh_owner(monkeypatch) -> None:
             return None
 
     unauthorized = UnauthorizedError(APIErrorContext(status_code=401, code="UNAUTHENTICATED", message="expired"))
-    clients = iter([Client(unauthorized), Client({"id": "dataset-synthetic"})])
+    metadata = {"id": "dataset-synthetic"}
+    if confirmed_revision:
+        metadata.update(savedId="after-refresh", revId="after-refresh")
+    clients = iter([Client(unauthorized), Client(metadata)])
     monkeypatch.setattr(datalens_sdk, "DataLensClientYC", lambda **kwargs: next(clients))
     refreshes: list[str] = []
     runtime = DataLensRuntime(
@@ -220,7 +231,12 @@ def test_sdk_read_uses_the_same_single_refresh_owner(monkeypatch) -> None:
         credential_refresher=lambda: refreshes.append("once") or "fresh-synthetic",
     )
 
-    assert runtime.sdk.get_object("dataset", "dataset-synthetic") == {"id": "dataset-synthetic"}
+    if confirmed_revision:
+        assert runtime.sdk.get_object("dataset", "dataset-synthetic") == metadata
+    else:
+        with pytest.raises(DataLensApiError) as error:
+            runtime.sdk.get_object("dataset", "dataset-synthetic")
+        assert error.value.remote_code == "identity_mismatch"
     assert refreshes == ["once"]
     assert runtime.sdk.config is runtime.config
 

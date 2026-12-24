@@ -1,50 +1,78 @@
 # Installation
 
-Build and install the wheel in a stable user environment, then install or enable the repository plugin so Codex loads `.codex-plugin/plugin.json`, the five skills, and `.mcp.json`. The `datalens-dev-mcp` executable must be on `PATH` for the bundled stdio server.
+[Configuration](configuration_en.md) · [Настройка](configuration.md) · [Authentication](access_en.md) · [Авторизация](access.md)
 
-Verify from a directory outside the checkout:
+Python 3.11+ and the official `datalens-sdk==3.4.0` are required. Install a verified wheel in a dedicated environment. From a clean release checkout, for example, build and install with the following commands.
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install build
+.venv/bin/python -m build
+.venv/bin/python -m pip install dist/*.whl
+.venv/bin/python scripts/installed_smoke.py
+```
+
+For an existing installation retain the previous verified wheel and plugin revision first. Upgrade the selected tool environment with the released wheel. Keep the launcher on the host PATH. Install or refresh the same repository plugin with its `.codex-plugin/plugin.json`, `.mcp.json`, complete `skills/` tree, LICENSE, NOTICE, THIRD_PARTY_NOTICES.md and LICENSES/CC-BY-4.0.txt. Keep its original identity and one stdio registration. Preserve local settings, credentials, receipts and unrelated plugins. Verify the [stable version and rollback procedure](testing/stable-releases.md).
+
+Set `DATALENS_ENV_FILE` in the MCP process environment to the selected external profile. Cloud uses IAM and an organization. Enterprise uses a static access token or a service account key, even in an isolated network with local Swagger. For independent skills attribution set `DATALENS_PLUGIN_ROOT` to that plugin's absolute root or use the host's `CODEX_PLUGIN_ROOT`. Missing evidence leaves the observed skills version unknown.
+
+On Windows, stop the existing DataLens stdio process before replacing its executable. Use the Python interpreter beside that executable in the registered virtual environment. Verify the wheel against the release checksum and retain the previous wheel. The Windows package requires `pywin32` and `tzdata`. For an offline upgrade, place their verified wheels for the target Python version and architecture beside the plugin wheel. Keep the existing profile.
+
+```powershell
+$wheel = Read-Host "Path to the verified wheel"
+& .\.venv\Scripts\python.exe -m pip install --no-index --find-links (Split-Path -Parent $wheel) --upgrade $wheel
+& .\.venv\Scripts\python.exe -m pip check
+& .\.venv\Scripts\datalens-dev-mcp.exe --version
+& .\.venv\Scripts\datalens-dev-mcp.exe check-compatibility getWorkbooksList getWorkbook getConnection createEditorChart getEditorChart createDashboard getDashboard
+```
+
+On Windows store private inputs and `DATALENS_SECRET_DIR` on a local NTFS drive outside Git. The current user must own them. Only the owner, SYSTEM and local Administrators may have access. Avoid junctions, network paths, hard links and alternate data streams. Newly created private files grant access to the owner only.
+
+Keep the configured server command, arguments and `DATALENS_ENV_FILE`. See [Enterprise diagnostics](access_en.md#when-the-access-probe-stops-before-dispatch) for interpreting the report.
+
+Reconnect only DataLens MCP and check outside the checkout.
 
 ```bash
 datalens-dev-mcp --version
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"verify","version":"1"}}}' | datalens-dev-mcp stdio
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"check","version":"1"}}}' | datalens-dev-mcp stdio
 ```
 
-Use the five domain skills from the installed plugin's current catalogue: inspect, dataset/Wizard, Editor, dashboard, maintenance. Do not retain links to a prior versioned cache directory or the retired `dl_task_*` workflow. After updating the backend wheel and local plugin snapshot, start a fresh ordinary task to load that snapshot. Keep credentials in the existing protected user configuration; a skill refresh does not require login or manual environment injection.
+Read `dl_server_info` from the active client. Compare the running package, SDK, build digest and observed skills with the installed distribution. A previously running process retains its original identity. Check `tools/list`, run `dl_capabilities(refresh=true)`, then `dl_auth_check`. Use an authorized scoped read from the exact dashboard subproject. See [SDK compatibility](testing/sdk-v3-compatibility.md). The packaged defaults and contracts require neither a source checkout nor a documentation archive at runtime.
 
-Call `dl_server_info` in the active MCP session after installation. It reports the
-process instance/start time, active package version/content digest, capability
-revision, and the separately observed installed distribution version. An existing
-process can still run old code after a wheel upgrade; `pip show` alone is not an
-active-process check. Build commit is explicitly unknown when it was not embedded
-in the package; the server never substitutes the caller directory's Git HEAD.
-The current release pins SDK 3.2.0 and API version 3. Its operation store uses
-OS file locks on macOS/Linux; lock release after a crash never permits replay of
-an uncertain write. Compact terminal receipts retain operation ID bindings after
-detail pruning; size limits bound retained detail, not the number of ID bindings.
+On macOS and Linux the operation store uses OS file locks. Detail pruning retains the operation ID binding. After a crash reconcile uncertain writes before another attempt. For a captured MCP result `python scripts/print_tool_result.py < result.json` prints structured content once and exits nonzero on tool or protocol errors. Keep captured data private.
 
-For a captured tool result, `python scripts/print_tool_result.py < result.json`
-prints `structuredContent` once, falling back to compatibility text, and exits
-nonzero for tool/protocol errors. MCP itself retains both wire representations.
+For a release use [exact-source delivery](testing/stable-releases.md#exact-source-delivery). Revert using the retained matching wheel and plugin, reconnect the same server and verify identity and access again.
 
-If a separately installed dashboard entrypoint still references the retired task tools, update only that entrypoint to route to the current domain skills, preserving its user rules about exact project roots, technology, target/reference identity, readback and browser acceptance. Do not remove the entire user skills directory or change unrelated plugins.
+## Installation with Codex
 
+Use this procedure when the user asks for a local installation or update. Work in the selected project. Inspect the existing registration, launcher, package environment and profile paths without printing credentials. Reuse a suitable checkout or clone the [repository](https://github.com/ADIKANT/datalens-dev-mcp) into the selected folder. Keep pending edits intact. Check Python, Git, the Codex CLI and any Cloud CLI profile you plan to use.
 
-Package releases use stable versions; see [release validation and rollback](testing/stable-releases.md).
-Refresh the selected plugin with the same stable manifest version, preserving its
-launcher and credential configuration. Include the five skills and their relative
-references, LICENSE, NOTICE, THIRD_PARTY_NOTICES.md and LICENSES/CC-BY-4.0.txt in
-the staged plugin. Do not append a timestamp or replace unrelated plugins.
+1. Install the verified wheel as described above. Keep the executable in a stable environment outside the plugin cache. On upgrade, retain the prior wheel and plugin files together. Check the absolute executable path with `--version` and `stdio --help` from another directory.
+2. Inspect `codex plugin marketplace list` and `codex plugin --help`. Update the original marketplace entry if present. Stage the complete plugin listed above. Keep any working local launcher and environment. For a new installation, set the staged `mcpServers.datalens.command` to the absolute executable path if the host cannot find it, and keep `args` equal to `["stdio"]`. Avoid a second standalone MCP registration.
+3. For a new local [plugin marketplace](https://developers.openai.com/codex/plugins/build/), stage the plugin at `plugins/datalens-dev-mcp` under its root. Put the following file at `.agents/plugins/marketplace.json`. Relative paths start at the marketplace root. In a shared catalog keep all other entries.
 
-The default installation remains Yandex Cloud with its existing organization and
-IAM credential settings. Enterprise requires explicit `DATALENS_INSTALLATION=enterprise`,
-its deployment's `DATALENS_API_BASE_URL` and `DATALENS_TOKEN`; it does not use YC
-refresh or a cloud organization header. Configure only the selected installation,
-reuse known settings, and do not infer the API endpoint from a UI URL. See
-[SDK compatibility](testing/sdk-v3-compatibility.md) for exact contracts and legacy
-artifact migration. `dl_server_info` now distinguishes active SDK version from the
-separately installed SDK version, as well as active and installed MCP versions.
+```json
+{
+  "name": "datalens-local",
+  "interface": {"displayName": "DataLens"},
+  "plugins": [{
+    "name": "datalens-dev-mcp",
+    "source": {"source": "local", "path": "./plugins/datalens-dev-mcp"},
+    "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+    "category": "Developer Tools"
+  }]
+}
+```
 
-For repository release updates, follow [exact-source delivery](testing/stable-releases.md#exact-source-delivery) before build/install and the relevant live acceptance card after host restart.
+For the new catalog, set `MARKETPLACE_ROOT` to its absolute path. Use the registered name for an existing catalog.
+
+```bash
+codex plugin marketplace add "$MARKETPLACE_ROOT"
+codex plugin add datalens-dev-mcp@datalens-local
+```
+
+4. Use the external [Cloud profile](access_en.md#cloud) with the supplied organization ID. With an authorized `yc` profile, set `DATALENS_ENABLE_TOKEN_REFRESH_ON_401=true` for that profile. The server obtains short-lived credentials. Leave interactive sign-in to the account holder. Keep the global CLI profile unchanged. For [Enterprise](access_en.md#enterprise) use the selected endpoint and one existing authentication method.
+5. Verify the launcher, the loaded skills and access as described above. If the open client still has an older version, report the local probe and that client separately. Reconnect just this MCP registration when available. Use only authorized reads to check access. Finish with the active version, authentication outcome and any remaining sign-in or restart step.
 
 ## Candidate build attribution
 

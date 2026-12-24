@@ -4,6 +4,12 @@ Recipe output is accepted only when the named consumer applies the property. A v
 
 | Property | Applying consumer | Observable check |
 | --- | --- | --- |
+| `bindings.template` | Packaged layout and corresponding recipe renderer | The same template survives a connection change. Altered compiled tabs fail revalidation. |
+| Dataset `row_fields` | Saved field readback, projected Sources and Prepare | Required roles resolve by GUID and title. Unknown and missing roles fail before a write. |
+| `calendar_window` | Independent daily KPI calculation | Compare selected and prior ranges, leap days, ISO week-years and incomplete coverage. |
+| `date.step_parameter` | Shared selector and time-series aggregation | Change the step once and verify each bound chart, its unit and totals. |
+| `date.source_grain` | Calendar coverage and allowed selector options | Compare both period ends in the tooltip and export. Keep supplied partial ranges and reject steps that split totals. |
+| Source timestamps | `source_status` | Keep the business cutoff separate from the verified time and kind of update. |
 | Object name | SDK create/update metadata | Saved object metadata contains the requested name. |
 | Visible title and owner | Dashboard widget, Wizard title, or Editor renderer | The title appears exactly once at the selected owner. |
 | Hint | Dashboard nested chart-tab `enableHint` and `hint`; explicit body exceptions use Editor renderer | Hover opens the requested explanatory content. |
@@ -16,7 +22,10 @@ Recipe output is accepted only when the named consumer applies the property. A v
 | Theme and geometry | DataLens theme tokens, dashboard widget geometry and renderer viewport | Auto inherits DataLens CSS variables; saved widget size is preserved on narrow updates. |
 | Selector semantics | Native SDK group members or external Editor params and dashboard bindings | Default, empty/clear, select-all and every declared consumer use the same parameter. |
 
-The three reference-complete families are `kpi_sparkline`, `comparison_matrix` (dynamic multi-level version matrix), and `weekly_totals_table` (ISO-week totals). `cross_tab_totals` remains the native Wizard pivot route when its properties are sufficient.
+The [recipe implementation matrix](datalens/template_family_implementation_matrix.md)
+lists the actual registry bindings and technology for each family. Use `cross_tab_totals`
+for a native Wizard pivot where its properties are sufficient. Always preserve the
+existing technology when editing.
 
 Static renderer tests prove property application in the packaged function. Provider save/readback, Dataset/source execution and Browser rendering are separate evidence levels.
 
@@ -42,6 +51,8 @@ the actual local SDK converter; without that readback, field/type validity remai
 a scoped server preflight read before the first batch write. Pure local validation
 never needs a provider call. Existing raw imports and narrow updates retain their separate
 preservation validation. No extra save or automatic restyle is performed.
+
+For Wizard v3 the serialized palette uses visible series names. The authoring keys remain GUIDs. When setting a series title, check the new legend item and its color after applying a filter. A chart-local field goes into the chart's source updates and must leave the observed dataset unchanged. Validate the [local field and style contract](../skills/datalens-dataset-wizard/references/dataset-wizard-contracts.md#chart-local-fields-and-styling) before saving.
 
 ## Dataset weekly source semantics
 

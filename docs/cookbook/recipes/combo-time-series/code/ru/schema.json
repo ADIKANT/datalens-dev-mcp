@@ -27,7 +27,7 @@
           "metric": {
             "description": "Имя серии или показателя",
             "examples": [
-              "Объём"
+              "Объем"
             ],
             "type": "string"
           },

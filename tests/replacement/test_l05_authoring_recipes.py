@@ -23,6 +23,13 @@ REQUIRED_RECIPES = {
     "native_detail_table",
     "selector",
     "heatmap",
+    "category_chart",
+    "part_to_whole",
+    "distribution",
+    "sankey",
+    "source_status",
+    "editor_table",
+    "selector_group",
 }
 
 
@@ -160,8 +167,8 @@ def test_recipe_bindings_change_config_not_canonical_renderer() -> None:
         },
     )
     assert (
-        first["draft"]["tabs"]["prepare.js"].split("\nmodule.exports = module.exports(")[0]
-        == second["draft"]["tabs"]["prepare.js"].split("\nmodule.exports = module.exports(")[0]
+        first["draft"]["tabs"]["prepare.js"].split("\nconst chartData = ")[0]
+        == second["draft"]["tabs"]["prepare.js"].split("\nconst chartData = ")[0]
     )
     assert first["draft"]["config"] != second["draft"]["config"]
     assert first["summary"]["visual_contract"]["legend"]["mode"] == "fixed_semantic"

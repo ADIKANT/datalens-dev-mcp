@@ -2,22 +2,29 @@
 
 **Русский** · [English](README_en.md) · [Главная](../README.md)
 
-`datalens-dev-mcp` — локальный Codex plugin и Python stdio backend для прямых типизированных операций Yandex DataLens. Модель выбирает одну из пяти предметных skills; сервер не содержит task compiler, journal или workflow engine.
+## Подключение
 
-## Актуальный контракт
+[Установка](installation.md) · [Codex](codex_setup.md) · [Cloud и Enterprise](configuration.md) · [Диагностика](access.md) · [Безопасность](local-only-safety-model.md)
 
-- [Установка](installation.md) — wheel, plugin manifest и проверка вне checkout.
-- [MCP-инструменты](tools.md) — закрытая поверхность чтения, authoring, записи и maintenance.
-- [Карта visual consumers](authoring-property-consumers.md) — где именно применяются свойства рецептов и какая проверка ещё нужна.
-- [Поддержанные SDK/API operations](../src/datalens_dev_mcp/schemas/supported-operations.json) — backend, версия и статическая граница каждого метода.
-- [Карта 62 пользовательских результатов](../src/datalens_dev_mcp/schemas/capability-coverage.json) — прямой владелец и честная boundary, не исполняемый router.
+Проверьте активную версию через `dl_server_info`. Схемы инструментов определяет `tools/list` текущего процесса. Метод провайдера, возможности установки, доступ пользователя и подтвержденное выполнение проверяются отдельно.
 
-## Предметные skills
+## Работа с DataLens
 
-- [Inspect](../skills/datalens-inspect/SKILL.md)
-- [Dataset и Wizard](../skills/datalens-dataset-wizard/SKILL.md)
-- [Editor](../skills/datalens-editor/SKILL.md)
-- [Dashboard](../skills/datalens-dashboard/SKILL.md)
-- [Maintenance](../skills/datalens-maintenance/SKILL.md)
+- [Справочник инструментов](tools.md) и [примеры аргументов](datalens/api_examples.md)
+- [Подпроект дашборда](project_workflow.md), [технология чарта](route-policy.md), [рецепты](datalens/implemented_charts.md) и [применение настроек](authoring-property-consumers.md)
+- [JavaScript и Wizard](editor-authoring.md), [данные и расчеты](datalens/data_evidence_workflow.md), [визуальная проверка](datalens/template_quality_gate.md)
+- [Сохранение и публикация](safe-apply.md), [отчеты и перенос воркбуков](workbook-transfer.md)
+- [Права и администрирование](administration.md), [SQL](sql.md), [DataLens Platform](platform.md)
 
-Canonical runtime contract — `tools/list` установленного backend. Старые документы, не перечисленные в этом индексе, относятся к версиям до 1.0 и не определяют текущую поверхность или lifecycle.
+## Доменные инструкции
+
+| Область | Инструкция | Область | Инструкция |
+|---|---|---|---|
+| Чтение | [Inspect](../skills/datalens-inspect/SKILL.md) | Дашборды | [Dashboard](../skills/datalens-dashboard/SKILL.md) |
+| Датасеты | [Dataset и Wizard](../skills/datalens-dataset-wizard/SKILL.md) | JavaScript | [Editor](../skills/datalens-editor/SKILL.md) |
+| Администрирование | [Access](../skills/datalens-access-admin/SKILL.md) | Запросы | [SQL](../skills/datalens-sql/SKILL.md) |
+| Инфраструктура | [Platform](../skills/datalens-platform/SKILL.md) | Сопровождение | [Maintenance](../skills/datalens-maintenance/SKILL.md) |
+
+## Сопровождение
+
+[Архитектура](architecture.md) · [Покрытие API](datalens/api_contract_coverage.md) · [Реестр методов](../src/datalens_dev_mcp/schemas/supported-operations.json) · [Официальные источники](sources.md) · [Обновление контрактов](contract-updates.md) · [Проверки](testing.md) · [Галерея Editor](testing/golden_runtime_gallery.md) · [Выпуск](testing/stable-releases.md)

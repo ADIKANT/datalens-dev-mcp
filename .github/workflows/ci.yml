@@ -37,6 +37,11 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
+      - name: Set up JavaScript runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip
@@ -46,11 +51,74 @@ jobs:
         run: python scripts/release_version.py --check-git --allow-tagged-head
 
       - name: Run offline acceptance
-        run: python -m pytest tests/replacement -q
+        run: python -m pytest tests/replacement -q --verify-domain-coverage --durations=10
+
+      - name: Check Editor layouts and hover behavior in Chrome
+        if: matrix.python-version == '3.12'
+        run: |
+          python -m pip install 'playwright>=1.50,<2'
+          python scripts/check_rendered_gallery.py --executable "$(command -v google-chrome)"
+
+      - name: Measure a local Editor batch
+        if: matrix.python-version == '3.12'
+        run: python scripts/benchmark_editor.py
+
+  windows-compatibility:
+    name: Enterprise and operation locks (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install test dependencies
+        run: python -m pip install -e ".[test]"
+      - name: Check Enterprise contracts, Windows ACLs, recovery, time zones and local artifacts
+        run: >-
+          python -m pytest -q tests/replacement/test_enterprise_swagger.py
+          tests/replacement/test_v3_variants.py
+          tests/replacement/test_enterprise_26_10.py
+          tests/replacement/test_enterprise_indicator.py
+          tests/replacement/test_dataset_workbook.py
+          tests/replacement/test_dataset_parent_read.py
+          tests/replacement/test_enterprise_api_v3.py
+          tests/replacement/test_enterprise_permissions.py
+          tests/replacement/test_enterprise_connection_read.py
+          tests/replacement/test_enterprise_check.py
+          tests/replacement/test_edition_evidence.py
+          tests/replacement/test_sdk_v3_transport.py::test_default_dataset_preview_keeps_safe_source_hints
+          tests/replacement/test_batch_recovery.py
+          tests/replacement/test_windows_transport.py
+          tests/replacement/test_private_storage.py
+          tests/replacement/test_sdk_v3_transport.py::test_native_stdio_http_fault_receipts
+          tests/replacement/test_admin_scope.py
+          tests/replacement/test_backup_restore.py
+          tests/replacement/test_cookbook_pages.py
+          tests/replacement/test_data_evidence.py
+          tests/replacement/test_embedding_security.py
+          tests/replacement/test_l08_maintenance.py
+          tests/replacement/test_l09_public_package.py
+          tests/replacement/test_platform_clusters.py
+          tests/replacement/test_platform_storage.py
+          tests/replacement/test_public_instructions.py
+          tests/replacement/test_runtime_owner.py
+          tests/replacement/test_scope_and_version.py
+          tests/replacement/test_sql_guards.py
+          tests/replacement/test_subscriptions.py
+          tests/replacement/test_tool_contracts.py::test_build_stamp_binds_checkout_and_survives_source_archive
+          tests/replacement/test_validate_drafts.py
+          tests/replacement/test_wizard_local_metrics.py
+          tests/replacement/test_workbook_transfer.py
+          tests/replacement/test_mutation_admission_contract.py::test_public_multiprocess_admission
+          tests/replacement/test_mutation_admission_contract.py::test_process_crash_keeps_durable_claim
 
   distribution:
     name: Build and inspect distribution
-    needs: offline-acceptance
+    needs: [offline-acceptance, windows-compatibility]
     runs-on: ubuntu-latest
     steps:
       - name: Check out source

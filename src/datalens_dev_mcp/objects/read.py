@@ -13,6 +13,8 @@ from datalens_dev_mcp.api.errors import (
     ResponseIdentityError,
     error_response,
 )
+from datalens_dev_mcp.api.revisions import selected_revision
+from datalens_dev_mcp.objects.navigation import inventory_filters
 from datalens_dev_mcp.objects.relations import (
     CHART_TYPES,
     EDITOR_SUBTYPES,
@@ -41,7 +43,18 @@ class ReadSdk(Protocol):
 class ObjectReadService:
     def __init__(self, *, api: ReadApi, sdk: ReadSdk) -> None:
         self.api = api
+        config = getattr(api, "config", None)
+        self.connection_scope = config.scope_id() if hasattr(config, "scope_id") else None
         self.sdk = sdk
+
+    def confirm_absence(self, object_type: str, object_id: str, *, acknowledged: bool) -> bool:
+        """A 404 may hide an existing object. Require a delete ACK and a separate complete inventory."""
+        if not acknowledged:
+            return False
+        if object_type == "workbook":
+            return self.api.read("getWorkbooksByIds", {"workbookIds": [object_id]}) == []
+        result = self.api.read("getEntries", {"ids": [object_id], "pageSize": 1})
+        return result.get("entries") == [] and not result.get("nextPageToken")
 
     def object_revisions(
         self, entry_id: str, *, page_size: int = 25, page_token: str | None = None,
@@ -101,8 +114,8 @@ class ObjectReadService:
         return result
 
     def workbooks_list(self, *, page_size: int = 100, max_pages: int = 100,
-                       continuation: str | None = None) -> dict[str, Any]:
-        return self._paginate("getWorkbooksList", {}, page_size=page_size, max_pages=max_pages,
+                       continuation: str | None = None, **options) -> dict[str, Any]:
+        return self._paginate("getWorkbooksList", inventory_filters(options), page_size=page_size, max_pages=max_pages,
                               continuation=continuation)
 
     def workbook_entries(
@@ -112,10 +125,11 @@ class ObjectReadService:
         page_size: int = 100,
         max_pages: int = 100,
         continuation: str | None = None,
+        **options,
     ) -> dict[str, Any]:
         return self._paginate(
             "getWorkbookEntries",
-            {"workbookId": workbook_id},
+            {"workbookId": workbook_id, **inventory_filters(options, entries=True)},
             page_size=page_size,
             max_pages=max_pages,
             continuation=continuation,
@@ -135,7 +149,7 @@ class ObjectReadService:
             raise ValueError(f"page_size must be between 1 and {page_limit}")
         if not 1 <= max_pages <= 1000:
             raise ValueError("max_pages must be between 1 and 1000")
-        binding = [method, base_payload, page_size]
+        binding = [method, base_payload, page_size, self.connection_scope]
         state = _inventory_state(continuation, binding)
         start_page = state.get("next_page", 0)
         objects: dict[str, dict[str, Any]] = {}
@@ -211,6 +225,12 @@ class ObjectReadService:
             "consistency_note": "Numeric pagination is not an atomic inventory snapshot; membership may change.",
             "objects": compact_object_index(objects.values()),
         }
+        if "orderField" in base_payload or "orderBy" in base_payload:
+            positions = {key: i for i, key in enumerate(objects)}
+            result["objects"].sort(key=lambda row: positions[row["id"]])
+        if base_payload.get("includePermissionsInfo"):
+            for row in result["objects"]:
+                row["permissions"] = objects[row["id"]].get("permissions")
         if failure:
             result.update(error=failure["error"], code=failure["code"], next_action=failure["next_action"],
                           failed_page=start_page + pages, method=method)
@@ -236,7 +256,28 @@ class ObjectReadService:
             raise InputContractError("branch must be saved or published")
         if revision_id is not None and (not isinstance(revision_id, str) or not revision_id):
             raise InputContractError("revision_id must be a nonempty string when supplied")
-        if object_type == "html_page":
+        caps = getattr(self.api, "capabilities", None)
+        if caps and caps.config.api_version == "2" and requested_type in {"dashboard", "wizard_chart"}:
+            from datalens_dev_mcp.api.legacy_documents import FAMILIES, read_legacy
+
+            method = "get" + FAMILIES[requested_type]
+            if caps.require(method).get("legacy_format"):
+                payload = read_legacy(self.api, method, object_id, branch, revision_id)
+            else:
+                payload = self.sdk.get_object(object_type, object_id, branch=branch, revision_id=revision_id)
+        elif requested_type == "datalens_skill":
+            request = {"entryId": object_id, "includePermissions": True,
+                       **({"revId": revision_id} if revision_id else {"branch": branch})}
+            payload = self.api.read("getSkill", request)
+            pointer = revision_id or payload.get("savedId" if branch == "saved" else "publishedId")
+            if not pointer or payload.get("revId") != pointer:
+                raise DataLensApiError("Skill revision is missing or differs from the selected branch",
+                                       remote_code="identity_mismatch", stage="response_validation")
+        elif requested_type == "report":
+            from datalens_dev_mcp.authoring.reports import read_report
+
+            payload = read_report(self.api, object_id, branch, revision_id)
+        elif object_type == "html_page":
             request = {"entryId": object_id, **({"revId": revision_id} if revision_id else {"branch": branch})}
             raw = self.api.read("getHtmlPage", request)
             payload = _unwrap(raw) if isinstance(raw, Mapping) else raw
@@ -245,11 +286,18 @@ class ObjectReadService:
         if not isinstance(payload, Mapping):
             raise DataLensApiError("Provider object response must be an object", remote_code="invalid_response",
                                    stage="response_validation", response_received=True, dispatch_state="dispatched")
+        if requested_type == "connection":
+            from datalens_dev_mcp.api.connections import clean_connection
+
+            payload = clean_connection(dict(payload), reading=True)
         observed_id, observed_type = object_identity(payload)
         entry = payload.get("entry") if isinstance(payload.get("entry"), Mapping) else {}
         observed_subtype = payload.get("type") or entry.get("type")
         observed_branch = payload.get("branch") or entry.get("branch")
-        actual_revision = _revision_id(payload, branch=branch, fallback=None)
+        actual_revision = selected_revision(
+            payload, branch=branch, revision_id=revision_id, object_id=object_id,
+            dataset=requested_type == "dataset" and caps is not None,
+        )
         unbranched = requested_type in {"workbook", "connection"}
         requested = {"object_type": object_type, "object_id": object_id, "branch": branch,
                      "revision_id": revision_id}
@@ -262,16 +310,14 @@ class ObjectReadService:
         # envelope so existing operation receipts can reconcile without replay.
         requested_subtype = "advanced-chart_node" if object_type == "advanced_chart" else object_type
         if ((requested_type == "chart" and observed_type not in CHART_TYPES)
-                or (observed_type in CHART_TYPES | {"dashboard", "dataset", "connection", "html_page", "workbook"}
+                or (observed_type in CHART_TYPES | {"dashboard", "dataset", "connection", "html_page", "workbook", "report", "datalens_skill"}
                     and requested_type != "chart" and observed_type != requested_type)):
             raise ResponseIdentityError("object_type", requested, observed)
         if (requested_subtype in EDITOR_SUBTYPES and observed_subtype in EDITOR_SUBTYPES
                 and observed_subtype != requested_subtype):
             raise ResponseIdentityError("subtype", requested, observed)
-        if not unbranched and observed_branch and observed_branch != branch:
+        if not unbranched and not revision_id and observed_branch and observed_branch != branch:
             raise ResponseIdentityError("branch", requested, observed)
-        if revision_id and actual_revision != revision_id:
-            raise ResponseIdentityError("revision_id", requested, observed)
         result = {
             "ok": True,
             "identity": {
@@ -283,6 +329,19 @@ class ObjectReadService:
             "object": payload,
             "observed_identity": observed,
         }
+        if caps and not unbranched and not actual_revision:
+            result.update(full_state=False, revision_status="unverified", warnings=[{
+                "code": "revision_unverified", "path": "/entry/revId" if entry else "/revId",
+                "message": "Ревизия выбранной ветки не подтверждена. Замена объекта заблокирована.",
+            }])
+        if requested_type == "dataset" and caps:
+            from datalens_dev_mcp.dataset.observed import source_warnings
+
+            warnings = source_warnings(payload, caps.registry.schemas)
+            if warnings:
+                result.update(full_state=False, source_contract_verified=False, warnings=warnings)
+        if requested_type == "datalens_skill":
+            result["untrusted_content"] = True
         if object_type == "html_page":
             result["metadata_verified"] = bool(actual_revision)
             result["content_status"] = "unavailable"
@@ -443,7 +502,7 @@ class ObjectReadService:
         _validate_view(view, fields)
         if not 1 <= page_size <= 1000 or not 1 <= max_pages <= 1000:
             raise ValueError("page_size and max_pages must be between 1 and 1000")
-        binding = [dashboard_id, branch, revision_id, reference_dashboard_id, view, fields, "from"]
+        binding = [dashboard_id, branch, revision_id, reference_dashboard_id, view, fields, "from", self.connection_scope]
         state = _continuation_state(continuation, binding)
         target = self.object_get("dashboard", dashboard_id, branch=branch, revision_id=revision_id)
         reasons = [reason for reason in state.get("reasons", []) if reason not in {
@@ -607,6 +666,7 @@ def _read_view(result: dict[str, Any], *, view: str, fields: list[str] | None, b
         "ok": result["ok"],
         "identity": identity,
         **({"observed_identity": result["observed_identity"]} if "observed_identity" in result else {}),
+        **{key: result[key] for key in ("warnings", "source_contract_verified", "revision_status") if key in result},
         "read_view": view,
         "full_state": False,
         "complete": payload.get("complete") is not False,
@@ -664,24 +724,6 @@ def _continuation_state(cursor: str | None, binding: list[Any]) -> dict[str, Any
         return state
     except (ValueError, TypeError, UnicodeError) as exc:
         raise ValueError("invalid continuation or target/branch/revision/view mismatch; restart the snapshot") from exc
-
-
-def _revision_id(payload: Mapping[str, Any], *, branch: str, fallback: str | None) -> str:
-    branch_keys = (
-        ("published_id", "publishedId", "saved_id", "savedId")
-        if branch == "published"
-        else ("saved_id", "savedId", "published_id", "publishedId")
-    )
-    containers: list[Mapping[str, Any]] = [payload]
-    entry = payload.get("entry")
-    if isinstance(entry, Mapping):
-        containers.append(entry)
-    for container in containers:
-        for key in ("rev_id", "revId", *branch_keys):
-            value = container.get(key)
-            if isinstance(value, str) and value:
-                return value
-    return fallback or ""
 
 
 def _unwrap(raw: Mapping[str, Any]) -> Mapping[str, Any]:

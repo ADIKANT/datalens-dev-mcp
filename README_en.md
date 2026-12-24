@@ -1,14 +1,18 @@
 # datalens-dev-mcp
 
-[Русский](README.md) · **English**
+[Русский](README.md) · **English** · [Documentation](docs/README_en.md)
 
-A public local MCP plugin for developing and maintaining Yandex DataLens objects. Version 1.0 replaces the internal task workflow with direct typed operations for reads, authoring, save/readback, publish-from-saved, backup, and dependency-safe cleanup.
+Use DataLens Dev MCP with Codex to build a dashboard, trace how a measure is calculated or repair an existing report. Share a specification, Excel file or dashboard link and describe what to deliver and where to save it.
 
-The plugin is independent from Yandex and operates only with the current user's permissions. It contains no language model, Memory Bank, task compiler/journal, arbitrary RPC/eval, or browser write fallback.
+The plugin combines a local Python stdio MCP server with skills for DataLens Cloud and Enterprise. It uses the active account's permissions. Install Codex separately. This is an independent project.
 
-## Quick start
+## Install in Codex
 
-Python 3.11+ is required.
+Open a local project and ask Codex to [install the plugin](docs/installation.md#installation-with-codex) from the [repository](https://github.com/ADIKANT/datalens-dev-mcp). For Cloud, supply an organization ID and identify the authorized `yc` profile. Ask Codex to verify access and preserve other plugin settings. You may need to sign in using the browser. Keep keys and tokens out of chat and Git. For Enterprise, use [your installation settings](docs/access_en.md#enterprise).
+
+## Start here
+
+Install with Python 3.11 or later. Put the executable on the host's PATH and enable the [plugin](.codex-plugin/plugin.json) with its single [stdio registration](.mcp.json).
 
 ```bash
 python3 -m venv .venv
@@ -16,42 +20,61 @@ python3 -m venv .venv
 .venv/bin/datalens-dev-mcp --version
 ```
 
-The stdio connection is declared in [.mcp.json](.mcp.json). For live access, provide your own `DATALENS_ORG_ID` and `DATALENS_IAM_TOKEN` in the process environment or the protected `${XDG_CONFIG_HOME:-~/.config}/datalens-dev-mcp/credentials.env` file; an explicit `DATALENS_ENV_FILE` takes precedence. Credential values are never returned by tools.
+1. Keep credentials outside the repository. [Cloud](docs/access_en.md#cloud) uses IAM and an organization. [Enterprise](docs/access_en.md#enterprise) uses the installation's API base and either a static token or a service account key.
+2. Select one profile with `DATALENS_ENV_FILE`. After switching reconnect only the DataLens MCP. Verify the process with `dl_server_info`, access with `dl_auth_check` and compatibility with `dl_capabilities(refresh=true)`.
+3. Start in the exact dashboard subproject. Specify the object and outcome. For example, “Compare the saved and published values of this chart for one week. Keep both revisions unchanged.”
 
-## Domain path
+[Installation and rollback](docs/installation.md) · [Configuration](docs/configuration_en.md) · [Tool reference](docs/tools_en.md) · [Example arguments](docs/datalens/api_examples.md)
 
-- Inspect exact IDs, saved/published revisions, complete-or-partial pagination, and direct relations.
-- Preserve real Dataset field GUIDs and Wizard aggregation/formula constraints; use bounded `getDatasetData` preview.
-- Keep Table, Gravity, Advanced, Markdown, and Selector Editor contracts distinct. Local checks are not presented as browser runtime proof.
-- Reuse eight versioned visual recipes: KPI, time comparison, bar, dynamic matrix, weekly totals, cross-tab, native table, and selector. Large JavaScript comes from canonical packaged renderers and stays in a local artifact; MCP returns a compact `draft_reference` by default. The [property-consumer map](https://github.com/ADIKANT/datalens-dev-mcp/blob/main/docs/authoring-property-consumers.md) separates configuration presence from runtime proof.
-- Create/update finish with saved readback. Publish is a separate operation sourced only from a fresh saved revision and followed by published readback.
-- Backup exports are snapshots, not an unproven full restore. Cleanup requires an unchanged exact delete set.
+## Example tasks
 
-Default precedence is generic → user → project → explicit reference → explicit call. User config lives at `${XDG_CONFIG_HOME:-~/.config}/datalens-dev-mcp/authoring.json`; project config lives at `.datalens/authoring.json`.
+| Task | Inputs and checks |
+| --- | --- |
+| Migrate an Excel report | Supply the file, requirements, workbook and connection. Trace each business question to its tabs, filters, calculations and totals. |
+| Review an existing report | Share a link and request a read-only review. Trace one widget through its formula and fields to the source. Prepare a walkthrough of the changes for a demo. |
+| Check a share | Define the period and denominator. Compare the result to the ratio of sums with one group selected and again after reset. |
+| Create a JavaScript calendar | Specify the workload unit and a visual reference. Check the scale, tooltip and employee filter. |
+| Refine a tab in stages | Add value labels, then a switch for day, week, month, quarter and year. Keep manual sizes. Check linked charts after each change. |
+| Repair a report after a source migration | Identify new fields and affected entries. Check filters and manual edits. Publish the verified saved revision if requested. |
 
-## SDK and API
+Specify what the model may see. Tool results can enter the Codex context. For [request latency](docs/tools_en.md) without returning metric values, use `dl_chart_data(timing_only=true)`. When [moving a report between installations](skills/datalens-maintenance/references/portable-handoff.md), keep the scoped entries, bindings and tested commands in a private directory.
 
-The official `datalens-sdk==3.2.0` handles supported typed operations. A narrow Public API adapter remains for full-state Dataset updates, relations, HTML Page metadata/revision operations with exact-revision preview readback, and license endpoints. MCP and `datalens_dev_mcp.sdk` call the same services. See [SDK compatibility](docs/testing/sdk-v3-compatibility.md) for legacy snapshot and HTML content boundaries.
+## Dashboard development
 
-`.build()` and `.execute()` perform external writes. Pure authoring (`dl_compile_recipe`) makes no network call. SDK raw replace is used only after a fresh read and narrow semantic merge; no general server-side CAS or batch transaction is claimed.
+Use [one palette across related charts](skills/datalens-dashboard/references/decision-quality.md#shared-color-plan). Resolve `explicit.color_plan` with `dl_authoring_defaults`, pin brand accents and choose a range of tints for each dictionary. Reuse the resolved keys in Wizard and Editor so filtering keeps category colors stable.
 
-## Boundaries
+[Wizard local fields](skills/datalens-dataset-wizard/references/dataset-wizard-contracts.md#chart-local-fields-and-styling) keep calculations in one chart and preserve the shared dataset. Preview the serialized request with `dl_editor_validate`. For month-to-date and year-to-date comparisons, check the first visible value against the [whole calendar window](skills/datalens-dashboard/references/decision-quality.md#widget-copy-and-calendars).
 
-- Dataset and Connection do not have an invented publish lifecycle.
-- Wizard, Editor, and QL are not silently substituted; updates preserve technology.
-- `getDatasetData` proves Dataset-backed data, not Editor runtime or a published branch.
-- Browser is read-only and used when the task requires rendered evidence, after API/readback and applicable data checks.
-- An ambiguous lost response is reconciled by exact ID/revision and never blindly replayed.
-- License revoke and generic ACL mutation are not claimed.
+- Default to Wizard for new standard charts. Choose Editor on request or for a documented native gap. Create QL only on direct request when `createQLChart` is available. Check `updateQLChart` through `dl_capabilities` before editing. Keep the technology and manual edits of existing objects.
+- Ten recipes cover independent KPIs, time comparisons, categories, matrices, cross-tab totals, weekly totals, native detail tables, selectors, heatmaps and period series. `dl_compile_recipe` produces a local draft. Widgets own titles and hints by default. The plugin includes [visual guidelines](skills/datalens-dashboard/references/decision-quality.md) and [layout examples](skills/datalens-dashboard/references/composition.md).
+- Profile v2 applies shared defaults, user `authoring.json` under the configuration directory, project `.datalens/authoring.json` and explicit options. A reference supplies structure and technology. The [Editor guide](docs/editor-authoring.md) covers JavaScript checks and preserving unmodified tabs.
+- Read the relevant revision and inspect the change with `dl_object_diff`. Check the saved readback and real data. For an authorized release publish from that saved revision and verify published data separately, accounting for extract freshness. Inspect interaction in the browser in read-only mode.
+- If a write response was lost, reconcile the known operation with `dl_operation_reconcile`. Deletion requires a fresh dependency preview, exact scope and preservation checks.
 
-The closed tool schemas are returned by tools/list. `datalens_dev_mcp/schemas/capability-coverage.json` maps all 62 public use cases. Five bundled skills load only the references required for the current task.
+## Reports and workbook transfer
 
-## Development
+Use `object_type="report"` and `report_patch` with native group and item IDs. Inspect every structural change with `dl_container_preview`. Recover selected scalar fields from a verified same-profile snapshot using `dl_object_diff` and a revision-guarded save. For native export and import, follow the [transfer guide in Russian](docs/workbook-transfer.md). Switch profiles explicitly between environments and verify the resulting workbook and its dependencies.
 
-```bash
-.venv/bin/python -m pip install -e '.[test]'
-.venv/bin/pytest -q tests/replacement
-python -m build
-```
+## SQL
 
-Code is Apache-2.0 licensed. See [NOTICE](NOTICE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [LICENSES](LICENSES) for attribution.
+For [SQL](skills/datalens-sql/SKILL.md), saving a definition and executing statements are separate actions. Review the source, dialect, parameters, permissions and effects before a run. Resume an asynchronous Trino execution by operation ID on the original installation.
+
+## DataLens Platform
+
+The [Platform guide](skills/datalens-platform/SKILL.md) covers environments, storage, REST catalogs, data transfers, Trino, Spark and Airflow. Review dependencies, billing and active workloads before changes. Verify both the background operation and the resource itself.
+
+## Administration
+
+[Review access and effects](skills/datalens-access-admin/SKILL.md) before changing roles, delegation, licensing, embedding or delivery. Check the active installation, affected principals, current state and independently verified result. Billing and sharing require explicit authority.
+
+## API and compatibility
+
+The official `datalens-sdk==3.4.0` and typed Public API adapters share one runtime. After the December 14, 2026 Cloud update, the v3 catalog covers 179 Cloud contracts and 128 Enterprise contracts including SDK candidates. Documentation, implementation, installation availability and user permissions are independent. Use `dl_method_schema(method="getChartData",detail=true)` for the provider schema and `tools/list` for the MCP input contract.
+
+Legacy v2 installations use separate contracts. Dashboard and Wizard authoring requires matching read and write generations. Inspect the adapter notes in `dl_method_schema` before editing.
+
+[Coverage](docs/datalens/api_contract_coverage.md) · [Contract updates](docs/contract-updates.md) · [Release checks](docs/testing/stable-releases.md)
+
+For development run `python -m pip install -e '.[test,dev]'` and choose [checks for the affected behavior](docs/testing/behavior-checks.md). Finish with `python -m pytest tests/replacement -q --verify-domain-coverage`.
+
+Code is licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES](LICENSES) for additional terms.

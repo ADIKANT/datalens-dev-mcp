@@ -1,10 +1,270 @@
 # Changelog
 
-## 1.2.37
+## 1.13.5
 
-- Use native Windows file locks for operation receipts and flush atomic receipt replacements to disk.
-- Use UTF-8 for MCP stdio even when the host uses a legacy code page.
-- Verify raw Wizard imports against their assigned chart ID, destination workbook, requested name and chart content when reading back or reconciling a write.
+- Distinguish a source memory limit from its cause. Check concurrent requests and background work alongside the query before suggesting changes.
+- Prepare Enterprise 26.10 Dataset parameters before the first SQL source probe. Prevent duplicate field generation, disable the default preview for these templated sources and verify the full projection before creation.
+- Read the verified Enterprise 26.10 ClickHouse response with its three observed metadata fields intact. Keep connection writes strict and stop typed Dataset creation when the connector explicitly disables Dataset use.
+
+## 1.13.4
+
+- Accept a native calendar date alongside a constrained string in a typed Dataset source. Validate each default, preserve both template permissions and check the returned parameter definitions before creation. Document when to retain a native snapshot for localized choices.
+- Distinguish missing Editor tab contracts from unsupported filenames. Direct callers to check the selected installation before changing a valid chart.
+- Put matrix and weekly header details on separate lines. Keep source labels, units and escaping intact. Explain generated Dataset calculations, missing values and ISO weeks in Prepare.
+
+## 1.13.3
+
+- Flag repeated JOIN clauses with USING in one SELECT on ClickHouse and in literal chart SQL. Distinguish the specific analyzer error from other source failures without returning provider text. Document how to check join keys, totals and query cost.
+- Preserve explicit Dataset parameter defaults, source settings and closed period constraints during typed creation. Check one reused chart across views and show individual paths in expanded dashboard previews when IDs stay aligned. Measure chart and selector readiness separately.
+- Detect Editor row guards that abort rendering. Probe for one extra Dataset row, keep full results at the requested limit and withhold partial facts and exports. Keep independent period totals visible when the trend is incomplete. Mark partial choices while preserving the selection and other controls.
+- Keep KPI changes readable when the host omits badge colors. Exercise the fallback palette in light and dark browser checks.
+
+## 1.13.2
+
+- Count Wizard series on the measure axis. Keep legends for multiple measures, secondary axes, color and shape splits and gradients. Preserve explicit settings and warn only for a plain single series.
+- Use the horizontal measure axis for QL bar legends and for Wizard palette diagnostics. Document how to check actual and target series after filtering.
+
+## 1.13.1
+
+- Show the active installation, API version, schema revision, method availability and public tool together in exact lookups. Reject a refresh for a different installation or version before contacting a provider.
+- Report supported revision selectors for chart and Dataset queries separately. Identify a provider default explicitly. Reject an unsupported selection before querying data.
+- Distinguish source connectivity, source authentication and rights, SQL errors and timeouts from failures of the DataLens API. Keep timing output free of provider text and data. Apply the same checks to the default SDK Dataset preview.
+- Guide all eight skills through Cloud and Enterprise examples. Check metric comparison support before preparing a chart and verify native layout and hints. Explain operation status and item verification separately during recovery.
+
+## 1.13.0
+
+- Recheck an embedded Enterprise source access denial with the Dataset's own workbook and selected revision. Reject mismatched identities, changed source configuration and unresolved errors. An acknowledged create can be verified again even after an earlier inconclusive reconciliation. Require the same profile, workbook, result revision and full Dataset. Preserve the history and the hold on any mismatch.
+- Recognize cumulative Enterprise v3 view grants for containers and shared bindings. Require explicit action rights, a full view and complete inventory. Recheck the empty workbook and deletion permission during cleanup.
+- Distinguish two unsupported chart data responses from source failures. Timing responses include the safe reason and keep values, SQL and provider messages out of the result.
+- Protect unresolved creates and in-flight batch items across operation IDs. Retain acknowledged results when continuing after a rejection. Reduce repeated parsing of old receipts without caching admission decisions.
+- Add `check-enterprise` for a scoped service account check with optional Dataset validation and timing. The default check reads live Swagger, checks access and renews the token.
+
+## 1.12.2
+
+- Pass the Dataset workbook to validation and updates when the contract supports it. Use the destination during creation and check the parent on return. Stop before a write if the workbook changes during preparation.
+- Omit the empty SDK comparison for single metrics on installations without that section. Reconcile an older acknowledged Wizard save against its revision and remaining content without repeating it. Missing measures or comparison settings still fail verification.
+- Show the supported chart query selectors and identify unsupported ones before dispatch. Label a query without a selector as using the provider default, including in timing-only mode.
+
+## 1.12.1
+
+- Validate, save and publish Enterprise datasets that return an empty legacy `rls` object even though the verified v3 request omits that property. Preserve `rls2`, provider revisions and the source snapshot. Reject conversions that would discard rules and detect changed policies on readback.
+- Enforce provider-disabled commands during discovery and dispatch, including QL chart writes, affected v2 Wizard writes and restricted storage links. Keep permitted reads and Enterprise credential renewal independent.
+
+## 1.12.0
+
+- Recognize reviewed Enterprise 26.10 API v3 contracts for workbooks, charts, reports, datasets, connections and access reads. Preserve older workbook installations and check the installed connector type before applying a partial update.
+- Check an Enterprise v3 schema without loading a credential profile. Report explicit provider restrictions separately from contract mismatches and unreviewed methods. Keep token exchange private to the Enterprise credential provider when direct MCP invocation is disabled.
+- Distinguish invalid datasets from incomplete validation evidence. Keep recognized provider codes while omitting error text, query details and parameter values from the default diagnostics.
+- Accept Cloud dashboards and reports with the segmented selector on API v2 and v3. Preserve the selector during edits and keep v2 HTML publication limited to an existing saved revision.
+
+## 1.11.4
+
+- Keep provider timeouts within the remaining operation budget when repeated clock readings round an absolute deadline up. Nested reads respect the time reserved for the response and shorter parent deadlines.
+- Skip writing a build stamp to a missing package copy during editable installs. Release wheels and source archives still carry their provenance.
+
+## 1.11.3
+
+- Record how long a failed chart read waited in timing-only mode. Keep failed waits separate from successful response times, preserve retry information and omit query values and error bodies.
+
+## 1.11.2
+
+- Render contribution columns with markup accepted by DataLens Cloud. Flag unsupported `data-role` attributes in custom Editor code. Keep numeric labels readable over native table bars and remove redundant percent headings.
+- Distinguish dated observations from calendar totals with `date.source_grain`. Show the inclusive end of each source period in tooltips and exports, retain supplied partial ranges and check the shared selector against each chart.
+- Stop cleanup discovery on HTTP 429. Report unread dependencies and the observed retry delay, including when a preflight recheck stops before deletion.
+
+## 1.11.1
+
+- Keep every compiled chart and its renderer in a separate private folder, even when multiple callers share the same output directory. Return the file digest with the path so validation, creation and updates can detect changes between steps.
+
+## 1.11.0
+
+- Pin the official DataLens SDK 3.4.0. Keep the existing typed operations and installation checks.
+- Check same-weekday comparisons against the selected day. Expose supported comparison modes and area fill settings for the active Wizard installation.
+- Use a shared palette for unrated series in Wizard and Editor. Keep project colors, distinguish targets from status signals and preserve fill settings alongside a measure palette.
+- Recognize short metric names in fixed chart headings and reduce warnings about words that describe the subject of a metric.
+
+## 1.10.0
+
+- Format counts, quantities, unit prices and rates according to their meaning. Preserve export values, small changes and percentage points. Keep non-additive metrics out of derived totals.
+- Show actual week and comparison dates. Support named project time zones and optional quarter and year steps. Keep series selection reversible and constant targets readable.
+- Add share bars and a stacked contribution column with a common source denominator. Fit category labels, retain small treemap values, label bubble axes and show links and numeric bars in Editor tables.
+- Review repeated layouts, selector scope, missing explanations and fixed metric titles. Check quoted JavaScript line breaks, literal SQL delimiters and selector bindings before delivery.
+- Allow chart request timing without returning the data. Separate publication inputs from historical reads. Include tested examples for a scoped report handoff.
+
+## 1.9.4
+
+- Verify imported Wizard charts against the assigned ID, requested name and destination workbook. Check the chart content and annotation during readback and reconciliation without repeating the creation.
+
+## 1.9.3
+
+- Use a Cloud-compatible SVG stroke for full-width sparklines. Report unsupported `vector-effect` attributes in custom Editor markup and check the rendered SVG in the browser gallery.
+
+## 1.9.2
+
+- Size native selector rows for the grid width and the actual Apply and Reset buttons. Keep explicit widths and flag overflow.
+- Stretch sparklines across short cards and keep a stable stroke. Share a wrapping row for mode controls, legend keys and units.
+- Explain weekly and comparison headers on hover. Keep the correct period after sorting and the correct leaf under grouped headings.
+- Give trends and rankings separate views. Check calendar boundaries, the first visible breakdown and the purpose of each table.
+
+## 1.9.1
+
+- Validate the initial time step across a shared selector and its chart consumers. Report the conflicting binding before a write.
+- Format reusable Editor renderers once per process. Rebuild the data and verify each draft against its effective contract. For Editor template discovery read the full schema and examples from `structuredContent.recipe_contract`. The text summary lists template names.
+- Run the installed shared-selector example through the public tools. Test numeric results, signed hover colors, funnel stages and legend geometry. Isolate offline checks from operator profiles.
+- Document how to choose checks by risk and measure a synthetic Editor task. Run the local Chrome gallery in CI.
+
+## 1.9.0
+
+- Package 46 named Editor templates covering the JavaScript cookbook, period cards, source status, Pareto, shared time steps and summary tables. Discover them through `dl_authoring_defaults` and select one with `bindings.template` in `dl_compile_recipe`.
+- Generate data bindings from saved Dataset fields or use a source adapter. Validate data roles and detect visual code in data transforms and drift in compiled tabs.
+- Share time controls across compatible series. Show signed plan differences, comparable calendar ranges, ISO weeks and separate source timestamps. Round large currency labels by default and keep detail on hover.
+- Exercise packaged examples in isolated JavaScript and expand the offline browser gallery to check label placement, actual hover targets, both themes and narrow layouts.
+
+## 1.8.12
+
+- Move bar labels around overlapping line segments in mixed charts. Carry the KPI change color into its tooltip.
+- Add optional compact currency labels for values in millions. Keep configured tooltip precision, small values and close comparisons.
+- Align guidance for shared time controls, week numbering, source timestamps and grouped table cells.
+
+## 1.8.11
+
+- Reserve space for the change badge and sparkline on narrow KPI cards. Keep line labels readable over bars in both themes. Leave room at the end of a selector row.
+- Warn when a common option limit check in a JavaScript selector can stop the entire control group. Flag spaced middle dots in dashboard copy without modifying the text or source values.
+- Align the visual review for Wizard and Editor across installations. Check the reporting cutoff, comparison units, page width and the last visible table cell.
+
+## 1.8.10
+
+- Support Enterprise v3 installations that require a workbook and name, expose fewer connectors and controls, or omit newer optional settings. Validate the exact request against the active schema before sending it. Keep missing routes unavailable.
+- Handle sparse Enterprise entry searches and the revised Cloud v3 indicator and HTML page contracts.
+- On Windows, check private files by owner and ACL, reserve keys exclusively, reject reparse points and include IANA time zones. Check Cookbook text consistently across LF and CRLF checkouts.
+
+## 1.8.9
+
+- Recognize Enterprise v3 HTTP Bearer declarations and retain reviewed access scopes when Swagger omits MCP annotations. Check request and response changes independently. Block an incompatible operation before dispatch and identify its first mismatch.
+- Add `check-compatibility` for a local, redacted Swagger comparison. Report compatibility details in capability queries, method descriptions and errors.
+- Support Windows locks and receipt replacement for object saves. Use UTF-8 on MCP pipes and test synthetic Enterprise read and write paths on Windows.
+
+## 1.8.8
+
+- Remove decorative middle dots from KPI and time series tooltips, quarter labels, heatmap cells and matrix headers. Preserve exact input values and escape each header before adding line breaks.
+- Check numeric precision and generated labels against the saved dashboard and its requested variants.
+
+## 1.8.7
+
+- Refresh the December 14 Cloud v3 contracts. Validate screenshot and state IDs, including state readback. Expose optional point markers in Wizard line settings when the selected schema supports them. Keep existing series styling by default.
+- Accept an omitted links field in Cloud v3 entry searches when the caller did not request links. Keep requested links, returned values and every other required field under strict validation.
+- Document how to distinguish chart request IDs, browser traces and available audit evidence during timeout diagnosis.
+
+## 1.8.6
+
+- Share brand accents, distinct category families, measures and status colors across Wizard and Editor. Keep pinned colors and flag collisions. Choose contrasting labels for stacked bars.
+- Edit a dashboard description alongside addressed tab changes. Position native series legends above the plot by default.
+- Distinguish local request timeouts, whole-read deadlines and HTTP 504 on chart reads. Keep available correlation IDs and prevent duplicate execution after a timeout.
+- Preserve the native updateOnChange key in all five localized selector examples.
+
+## 1.8.5
+
+- Flag a widget hint that repeats its title or only describes both axes. Keep these suggestions local to the edited view and preserve supplied wording.
+- Explain how to read the 34 Cookbook examples. Match setup instructions to the actual selector inputs and check copied tabs against their downloads before publishing Pages.
+
+## 1.8.4
+
+- Assign line patterns to Wizard measures by GUID. Match them to displayed names and preserve independent colors and formats.
+- Set date spacing and tick orientation on supported axes. Check edited bindings in previews and saves. Discover available settings through `dl_capabilities`.
+
+## 1.8.3
+
+- Validate changed Wizard settings against the active v3 chart or layer when previewing and saving. Report allowed label positions before dispatch. Expose supported label placement and selection rules through `dl_capabilities`.
+
+## 1.8.2
+
+- Keep close current and previous values distinguishable on generated KPI cards and in period chart tooltips. Show small signed changes numerically, including changes below one percent. Preserve the original units, missing values and numeric inputs.
+
+## 1.8.1
+
+- Use Measure Values for shared labels on new multi-measure Wizard charts. Preserve individual axis formats and explicit custom bindings.
+- Allow first, last, minimum and maximum labels on supported visualizations. Validate the selection on creation and on targeted changes.
+
+## 1.8.0
+
+- Add chart-local Wizard formulas and offline v3 request previews using observed dataset fields. Check dataset references in chart sections after source changes.
+- Bind colors to displayed series and category names. Support independent tick formatting, scatter radii, indicator styles, column hints and signed table bars. Remove repeated pie and donut legend categories.
+- Flag incomplete widget titles, hints that only list axes, and unsupported Editor link attributes without changing user content. Clarify calendar filters, MTD and YTD checks, source refresh panels and Russian display copy.
+
+## 1.7.6
+
+- Match chart tabs by their native IDs before reporting missing hints on dashboard and report edits. Account for automatic selector widths and preserve neighboring views when order changes.
+- Bind explicitly requested dashboard insights to verified chart tabs after sorting. Respect distinct report and legacy contracts. Surface changed analysis inputs and reject dangling insight references and links to removed controls.
+- Validate compiled payloads and native dashboard imports before the first creation in a batch. Check the bundled example against both v3 edition contracts.
+
+## 1.7.5
+
+- Bind dataset reads to both the requested ID and selected revision before querying. Reject mismatched branch pointers and changes to provider-owned identity fields during diff and update.
+- Verify schema-valid round trips through each designated MCP tool for 179 Cloud and 128 Enterprise contracts on v3, plus 95 Cloud and 88 Enterprise contracts on v2, using offline providers.
+- Author DashboardV1 and 15 version-15 Wizard visualizations on confirmed v2 installations. Guard generation mismatches, preserve native layout and unknown fields, and publish verified saved revisions. Restrict legacy HTML publishing to the verified revision.
+- Check the actual SDK and HTTP envelopes against the active version. Request workbook permissions explicitly and preserve future dataset sources as read-only metadata. Keep the published schemas and strict coverage tests intact.
+
+## 1.7.4
+
+- Add edition-specific operating checks for Enterprise upgrades, Cloud connectors, AI restrictions, usage analytics and workspace storage.
+- Update operator guides for one active Cloud or Enterprise connection, the installed stdio command, the eight domain skills and scoped data and write recovery. Retain earlier guide editions through versioned links.
+- Publish reviewed argument examples and a ten-recipe matrix based on the installed registry. Identify the current source indexes for documentation and contract checks.
+- Check local links, section anchors, retired names, option names, example inputs and recipe bindings against the source tree and the MCP tool list.
+
+## 1.7.3
+
+- Bind dashboard state creation and authorized screenshot uploads to scoped operation IDs. Verify state contents by hash and canonical JSON. Resume an incomplete state readback without repeating the write.
+- Keep temporary links out of text summaries and receipts. Validate HTTPS delivery, reject credential-bearing state and upload parameters, and separate local screenshot reads from uploads.
+- Check positional chart and dataset results, nested Editor data and oversized samples before returning rows or writing a private artifact. Preserve empty cells, zeroes and duplicate columns.
+
+## 1.7.2
+
+- Keep endpoint dates and readable extrema on dense time axes. Reserve space around all curves, markers and comparison lines. Separate positive and negative segments without duplicating their totals.
+- Derive matrix headers and status legends from the supplied data and locale. Wrap weekly row labels, keep pinned cells opaque and protect the heatmap corner during scrolling.
+- Add an optional offline Chromium check for generated Editor output in two themes at three viewport widths. Keep provider and interactive acceptance separate.
+
+## 1.7.1
+
+- Require a successful public-tool request and response for every v3 edition and method during offline acceptance. Check nested connector and source variants independently.
+- Bind connection updates to the observed type, send only changed and required fields, and handle an empty acknowledgment without serializing the SDK client. Check workbook title, parent and readiness after creation.
+- Stop dataset creation when validation drops requested fields, alters formulas or changes a source binding. Reuse the validated content for one SDK save and independent readback.
+- Distinguish additive union changes from replacements. Support documented StarRocks sources only when confirmed by compatible Enterprise Swagger.
+
+## 1.7.0
+
+- Add typed Platform tools for cloud environments, catalog discovery, REST catalogs, object storage and data transfers. Keep URL issuance, data transfer and overwrite as separate actions.
+- Review Trino, Spark and Airflow resources before any change. Distinguish Cloud Spark Applications from Enterprise Jobs. Check Lakehouse acknowledgments and observe the exact resource independently.
+- Guard against duplicate effects while a resource is still being provisioned. Keep credentials and opaque payloads out of discovery, logs and receipts.
+- Bundle the Platform skill. All 179 Cloud and 128 Enterprise v3 contracts have domain bindings. Installation, permission and live verification remain separate from offline contract testing.
+
+## 1.6.0
+
+- Add typed tools for saved SQL definitions, synchronous statements and asynchronous Trino runs. A definition change never submits SQL.
+- Review the exact source, parameters, revision, permissions and statement effects. Keep continuation IDs scoped to the original connection. Never resubmit after a lost acknowledgment.
+- Preserve successful results on a partial failure and verify cancellation using the observed terminal state. Check SQL alert sources before scheduling delivery.
+- Bundle the SQL skill. The v3 catalog maps 129 Cloud and 112 Enterprise contracts to typed operations. Enterprise extensions require an independently matching installation schema.
+
+## 1.5.0
+
+- Add scoped permission comparisons and individual role changes, shared bindings, delegation, metadata audit and read or cleanup of DataLens skills.
+- Check license assignment and current or future capacity, with explicit limit changes and independent readback.
+- Add embedding administration with owner-only storage for one-time keys and short-lived signed links. Add subscription review with checks for implicit grants, scheduled delivery and SQL or AI use.
+- Bundle the access administration skill. The v3 registry now maps 118 Cloud and 107 Enterprise contracts to typed operations. Provider permissions and active installation support require separate verification.
+
+## 1.4.0
+
+- Support report lifecycle, chart filters and ID-based slide edits. Add language and theme selection to temporary HTML page previews.
+- Add tenant, folder, collection, workbook and favorite discovery. Check complete dependency trees and ownership before structural changes or lock release.
+- Run native workbook export and import with separate preflight, private artifacts and readback of members, links and configuration. Bind local snapshots to the selected installation for field-level recovery.
+- Preserve operation IDs on uncertain results. Verify deletion independently of a single HTTP 404.
+
+## 1.3.0
+
+- Add versioned Cloud and Enterprise contracts, per-installation Swagger comparison, capability discovery and a reproducible documentation and schema diff.
+- Support Enterprise service account exchange, private CAs and proxy paths. Keep credentials, cursors, changes and recovery bound to one selected installation.
+- Upgrade to the official SDK 3.3.1. Correct license assignment, root arrays, revision-aware dataset preview and readbacks. Add chart data, screenshots and dashboard states.
+- Preserve untouched JavaScript and manual layout. Add Russian code comments, scoped style advice, consistent numeric and temporal rendering, native Wizard options, selector widths and grouped chart views.
+- Update domain guidance and verify wire schemas independently from deployment-specific rights and visual acceptance.
 
 ## 1.2.36
 

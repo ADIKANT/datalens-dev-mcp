@@ -60,7 +60,7 @@ def test_editor_create_and_existing_tab_update_format_source(tmp_path):
     formatted = ('module.exports = {\n  head: [{\n    name: "Value"\n  }],\n'
                  '  rows: [{\n    cells: [42]\n  }]\n};')
     untouched = 'module.exports={legacy:true};'
-    old = {"data": {"prepare": compact, "params": untouched}}
+    old = {"data": {"prepare": compact.replace("42", "41"), "params": untouched}}
     saved = {"data": {"prepare": formatted, "params": untouched}}
     reader = FakeReader({("editor_chart", "chart-1", "saved"): [
         rb("editor_chart", "chart-1", "r1", old),
@@ -69,7 +69,7 @@ def test_editor_create_and_existing_tab_update_format_source(tmp_path):
     backend = FakeBackend([{"object_id": "chart-1"}])
     writer = service(tmp_path, reader, backend)
     changes = [{"object_type": "editor_chart", "object_id": "chart-1", "expected_revision": "r1",
-                "patch": {"data": {"prepare": compact}}}]
+                "patch": {"data": {"prepare": compact, "params": untouched}}}]
     result = writer.update_objects(changes, operation_id="format-existing")
     assert result["results"][0].get("write_verified") is True
     assert backend.calls[0][1]["snapshot"] == saved

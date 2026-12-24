@@ -1,0 +1,533 @@
+{
+  "kpi_sparkline": {
+    "kpi-value-only": {
+      "layout": {"presentation": {"comparison": {"enabled": false}, "kpi": {"sparkline": false}}},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better"},
+        "prepared_data": {"value": 133.5}
+      }
+    },
+    "kpi-value-delta": {
+      "layout": {"presentation": {"comparison": {"enabled": true}, "kpi": {"sparkline": false}}},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better"},
+        "prepared_data": {"value": 133.5, "previous": 107.1}
+      }
+    },
+    "kpi-value-sparkline": {
+      "layout": {"presentation": {"comparison": {"enabled": false}, "kpi": {"sparkline": true}}},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better"},
+        "prepared_data": {
+          "value": 133.5,
+          "points": [
+            {"date": "2026-04-01", "value": 125.6},
+            {"date": "2026-04-02", "value": 82.3},
+            {"date": "2026-04-03", "value": 107.1},
+            {"date": "2026-04-04", "value": 133.5}
+          ]
+        }
+      }
+    },
+    "kpi-value-delta-sparkline": {
+      "layout": {"presentation": {"comparison": {"enabled": true}, "kpi": {"sparkline": true}}},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better"},
+        "prepared_data": {
+          "value": 133.5,
+          "previous": 107.1,
+          "points": [
+            {"date": "2026-04-01", "value": 125.6},
+            {"date": "2026-04-02", "value": 82.3},
+            {"date": "2026-04-03", "value": 107.1},
+            {"date": "2026-04-04", "value": 133.5}
+          ]
+        }
+      }
+    },
+    "kpi-day": {
+      "layout": {"window": "day", "presentation": {"comparison": {"enabled": true}, "kpi": {"sparkline": false}}},
+      "example": {
+        "metric": {"label": "За день", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better", "additive": true},
+        "prepared_data": {"rows": [{"date": "2026-04-01", "value": 23.5}, {"date": "2026-04-02", "value": 25.1}]}
+      }
+    },
+    "kpi-mtd": {
+      "layout": {"window": "mtd"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better", "additive": true},
+        "dataset_id": "sample",
+        "fields": [{"guid": "day", "title": "Дата"}, {"guid": "amount", "title": "Сумма"}],
+        "row_fields": {"date": "day", "value": "amount"},
+        "source_limit": 2000
+      }
+    },
+    "kpi-ytd": {
+      "layout": {"window": "ytd"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better", "additive": true},
+        "dataset_id": "sample",
+        "fields": [{"guid": "day", "title": "Дата"}, {"guid": "amount", "title": "Сумма"}],
+        "row_fields": {"date": "day", "value": "amount"},
+        "source_limit": 2000
+      }
+    },
+    "kpi-last-month": {
+      "layout": {"window": "last_month"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better", "additive": true},
+        "dataset_id": "sample",
+        "fields": [{"guid": "day", "title": "Дата"}, {"guid": "amount", "title": "Сумма"}],
+        "row_fields": {"date": "day", "value": "amount"},
+        "source_limit": 2000
+      }
+    },
+    "kpi-last-week": {
+      "layout": {"window": "last_week"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better", "additive": true},
+        "dataset_id": "sample",
+        "fields": [{"guid": "day", "title": "Дата"}, {"guid": "amount", "title": "Сумма"}],
+        "row_fields": {"date": "day", "value": "amount"},
+        "source_limit": 2000
+      }
+    },
+    "kpi-qtd": {
+      "layout": {"window": "qtd"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better", "additive": true},
+        "dataset_id": "sample",
+        "fields": [{"guid": "day", "title": "Дата"}, {"guid": "amount", "title": "Сумма"}],
+        "row_fields": {"date": "day", "value": "amount"},
+        "source_limit": 2000
+      }
+    },
+    "kpi-wtd": {
+      "layout": {"window": "wtd"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better", "additive": true},
+        "dataset_id": "sample",
+        "fields": [{"guid": "day", "title": "Дата"}, {"guid": "amount", "title": "Сумма"}],
+        "row_fields": {"date": "day", "value": "amount"},
+        "source_limit": 2000
+      }
+    }
+  },
+  "comparison_matrix": {
+    "comparison-matrix": {
+      "layout": {},
+      "example": {
+        "rows": ["Регион"],
+        "metric": {"label": "Заявки"},
+        "prepared_data": {"rows": [{"label": "Север", "current": 24, "previous": 20}]}
+      }
+    }
+  },
+  "weekly_totals_table": {
+    "weekly-totals": {
+      "layout": {},
+      "example": {
+        "group": {"label": "Команда"},
+        "date": {},
+        "metric": {"label": "Заявки"},
+        "prepared_data": {
+          "weeks": [{"date_from": "2025-12-29", "date_to": "2026-01-04"}, {"date_from": "2026-01-05", "date_to": "2026-01-06"}],
+          "rows": [{"label": "A", "values": [15, 8]}]
+        }
+      }
+    }
+  },
+  "selector": {
+    "search-selector": {
+      "layout": {"searchable": true},
+      "example": {
+        "parameter": {"name": "region", "label": "Регион", "default": "Север"},
+        "options": ["Север", "Юг"],
+        "consumers": ["period_series"]
+      }
+    },
+    "static-selector": {
+      "layout": {"searchable": false},
+      "example": {
+        "parameter": {"name": "region", "label": "Регион", "default": "Север"},
+        "options": ["Север", "Юг"],
+        "consumers": ["period_series"]
+      }
+    },
+    "time-step-selector": {"layout": {"searchable": false, "time_step": true}, "example": {"consumers": ["period_series"]}}
+  },
+  "heatmap": {
+    "matrix-heatmap": {
+      "layout": {},
+      "example": {
+        "rows": ["День"],
+        "columns": ["Месяц"],
+        "metric": {"label": "Средняя выручка за день", "unit": "млн ₽", "precision": 1},
+        "prepared_data": {"row_labels": ["Пн", "Вт"], "column_labels": ["Мар", "Апр"], "values": [[24.1, 41.5], [0, null]]}
+      }
+    }
+  },
+  "category_chart": {
+    "horizontal-bar": {
+      "layout": {"view": "horizontal_bar"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better"},
+        "prepared_data": {"rows": [{"label": "Север", "value": 134.7}, {"label": "Центр", "value": 117.4}, {"label": "Юг", "value": 72.3}]}
+      }
+    },
+    "grouped-bar": {
+      "layout": {"view": "grouped_bar"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better"},
+        "prepared_data": {
+          "rows": [
+            {"label": "Север", "value": 134.7, "series": "Заказы"},
+            {"label": "Север", "value": 15.2, "series": "Подписки"},
+            {"label": "Центр", "value": 117.4, "series": "Заказы"},
+            {"label": "Центр", "value": 15.2, "series": "Подписки"},
+            {"label": "Юг", "value": 72.3, "series": "Заказы"},
+            {"label": "Юг", "value": 15.2, "series": "Подписки"}
+          ]
+        }
+      }
+    },
+    "stacked-100": {
+      "layout": {"view": "stacked_100"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better"},
+        "prepared_data": {
+          "rows": [
+            {"label": "Север", "value": 134.7, "series": "Заказы"},
+            {"label": "Север", "value": 15.2, "series": "Подписки"},
+            {"label": "Центр", "value": 117.4, "series": "Заказы"},
+            {"label": "Центр", "value": 15.2, "series": "Подписки"},
+            {"label": "Юг", "value": 72.3, "series": "Заказы"},
+            {"label": "Юг", "value": 15.2, "series": "Подписки"}
+          ]
+        }
+      }
+    },
+    "bullet-actual-target": {
+      "layout": {"view": "bullet"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better"},
+        "prepared_data": {
+          "rows": [
+            {"label": "Север", "value": 134.7, "target": 140, "previous": 120},
+            {"label": "Юг", "value": 114.2, "target": 101, "previous": 123}
+          ]
+        }
+      }
+    },
+    "waterfall": {
+      "layout": {"view": "waterfall"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better"},
+        "prepared_data": {"rows": [{"label": "База", "value": 125.6}, {"label": "Цена", "value": 22.7}, {"label": "Объем", "value": -8.5}]}
+      }
+    },
+    "funnel": {
+      "layout": {"view": "funnel"},
+      "example": {
+        "metric": {"label": "Количество"},
+        "prepared_data": {
+          "rows": [{"label": "Заявки", "value": 500}, {"label": "Договоры", "value": 326}, {"label": "Оплаты", "value": 176}]
+        }
+      }
+    },
+    "pareto": {
+      "layout": {"view": "pareto"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better"},
+        "prepared_data": {"rows": [{"label": "Север", "value": 134.7}, {"label": "Центр", "value": 117.4}, {"label": "Юг", "value": 72.3}]}
+      }
+    }
+  },
+  "part_to_whole": {
+    "share-column": {
+      "layout": {"view": "share_column", "presentation": {"geometry": {"width": 12, "height": 8}}},
+      "example": {
+        "metric": {"label": "Вклад групп", "number_kind": "volume", "unit": "кг"},
+        "prepared_data": {"rows": [{"label": "Север", "value": 460, "total": 1000}, {"label": "Запад", "value": 400, "total": 1000}, {"label": "Юг", "value": 20, "total": 1000}]}
+      }
+    },
+    "share-bars": {
+      "layout": {"view": "share_bars", "presentation": {"geometry": {"height": 5}}},
+      "example": {
+        "metric": {"label": "Объем", "number_kind": "volume", "unit": "кг"},
+        "prepared_data": {"rows": [{"label": "Север", "value": 140, "total": 400}, {"label": "Юг", "value": 95, "total": 400}]}
+      }
+    },
+    "pie": {
+      "layout": {"view": "pie"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better"},
+        "prepared_data": {"rows": [{"label": "Север", "value": 134.7}, {"label": "Центр", "value": 117.4}, {"label": "Юг", "value": 72.3}]}
+      }
+    },
+    "donut": {
+      "layout": {"view": "donut"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better"},
+        "prepared_data": {"rows": [{"label": "Север", "value": 134.7}, {"label": "Центр", "value": 117.4}, {"label": "Юг", "value": 72.3}]}
+      }
+    },
+    "treemap": {
+      "layout": {"view": "treemap"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better"},
+        "prepared_data": {"rows": [{"label": "Север", "value": 134.7}, {"label": "Центр", "value": 117.4}, {"label": "Юг", "value": 72.3}]}
+      }
+    }
+  },
+  "distribution": {
+    "histogram": {
+      "layout": {"view": "histogram"},
+      "example": {
+        "metric": {"label": "Заказы"},
+        "x_label": "Длительность, мин",
+        "prepared_data": {
+          "rows": [{"from": 0, "to": 5, "value": 21}, {"from": 5, "to": 10, "value": 44}, {"from": 10, "to": 15, "value": 18}]
+        }
+      }
+    },
+    "box-plot": {
+      "layout": {"view": "box_plot"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better"},
+        "prepared_data": {
+          "rows": [
+            {"label": "Север", "low": 5, "q1": 7, "median": 11, "q3": 13, "high": 18},
+            {"label": "Юг", "low": 1, "q1": 4, "median": 6, "q3": 7, "high": 12}
+          ]
+        }
+      }
+    },
+    "scatter": {
+      "layout": {"view": "scatter"},
+      "example": {
+        "metric": {"label": "Продажи"},
+        "x_label": "Цена",
+        "y_label": "Количество",
+        "prepared_data": {"rows": [{"label": "A", "x": 5, "y": 9}, {"label": "B", "x": 6, "y": 12}, {"label": "C", "x": 2, "y": 13}]}
+      }
+    },
+    "bubble": {
+      "layout": {"view": "bubble"},
+      "example": {
+        "metric": {"label": "Продажи"},
+        "x_label": "Цена",
+        "y_label": "Количество",
+        "size_label": "Выручка",
+        "prepared_data": {
+          "rows": [
+            {"label": "A", "x": 5, "y": 9, "size": 100},
+            {"label": "B", "x": 6, "y": 12, "size": 30},
+            {"label": "C", "x": 2, "y": 13, "size": 50}
+          ]
+        }
+      }
+    }
+  },
+  "sankey": {
+    "sankey": {
+      "layout": {},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better"},
+        "prepared_data": {
+          "rows": [
+            {"source": "Вход", "target": "Север", "value": 45},
+            {"source": "Вход", "target": "Юг", "value": 25},
+            {"source": "Юг", "target": "Склад", "value": 25},
+            {"source": "Север", "target": "Склад", "value": 45}
+          ]
+        }
+      }
+    }
+  },
+  "source_status": {
+    "source-status": {
+      "layout": {},
+      "example": {
+        "object_name": "Источники",
+        "prepared_data": {
+          "rows": [
+            {"source": "orders", "through": "2026-01-13", "updated_at": "2026-01-14 07:15", "zone": "UTC", "kind": "load"},
+            {"source": "costs", "through": "2026-01-12"}
+          ]
+        }
+      }
+    }
+  },
+  "editor_table": {
+    "editor-table": {
+      "layout": {},
+      "example": {
+        "object_name": "Заявки",
+        "columns": [{"key": "region", "label": "Регион"}, {"key": "total", "label": "Заявки", "kind": "number"}],
+        "prepared_data": {"rows": [{"region": "Север", "total": 0}, {"region": "Север", "total": 18}, {"region": "Юг", "total": 7}]}
+      }
+    },
+    "detail-table": {
+      "layout": {},
+      "example": {
+        "object_name": "Заявки",
+        "columns": [
+          {"key": "region", "label": "Регион"},
+          {"key": "team", "label": "Команда"},
+          {"key": "total", "label": "Заявки", "kind": "number"}
+        ],
+        "prepared_data": {
+          "rows": [
+            {"region": "Север", "team": "A", "total": 0},
+            {"region": "Север", "team": "B", "total": 18},
+            {"region": "Юг", "team": "C", "total": 7}
+          ]
+        }
+      }
+    },
+    "status-table": {
+      "layout": {"status": true},
+      "example": {
+        "object_name": "Заявки",
+        "columns": [
+          {"key": "region", "label": "Регион"},
+          {"key": "state", "label": "Статус", "kind": "status",
+           "signals": {"В работе": "warning", "Принят": "positive", "Отменен": "negative"}},
+          {"key": "total", "label": "Заявки", "kind": "number"}
+        ],
+        "prepared_data": {
+          "rows": [
+            {"region": "Север", "state": "В работе", "total": 0},
+            {"region": "Север", "state": "Принят", "total": 18},
+            {"region": "Юг", "state": "Отменен", "total": 7}
+          ]
+        }
+      }
+    },
+    "grouped-summary-table": {
+      "layout": {"group": true},
+      "example": {
+        "object_name": "Заявки",
+        "columns": [
+          {"key": "region", "label": "Регион"},
+          {"key": "team", "label": "Команда"},
+          {"key": "total", "label": "Заявки", "kind": "number"}
+        ],
+        "prepared_data": {
+          "rows": [
+            {"region": "Север", "team": "A", "total": 0},
+            {"region": "Север", "team": "B", "total": 18},
+            {"region": "Юг", "team": "C", "total": 7}
+          ]
+        }
+      }
+    }
+  },
+  "selector_group": {
+    "date-range-selector": {
+      "layout": {"control": "range"},
+      "example": {
+        "object_name": "Отборы",
+        "controls": [{"name": "from_date", "type": "range-datepicker", "param_to": "to_date", "label": "Период"}],
+        "consumers": ["period_series"],
+        "prepared_data": {"rows": []}
+      }
+    },
+    "dynamic-selector": {
+      "layout": {"control": "dynamic"},
+      "example": {
+        "object_name": "Отборы",
+        "controls": [{"name": "region", "type": "select", "field": "region", "label": "Регион"}],
+        "consumers": ["period_series"],
+        "prepared_data": {"rows": [{"region": "Север"}, {"region": "Центр"}, {"region": "Юг"}]}
+      }
+    },
+    "selector-group": {
+      "layout": {"control": "group"},
+      "example": {
+        "object_name": "Отборы",
+        "controls": [
+          {"name": "from_date", "type": "range-datepicker", "param_to": "to_date", "label": "Период"},
+          {"name": "region", "type": "select", "field": "region", "label": "Регион"}
+        ],
+        "consumers": ["period_series"],
+        "prepared_data": {"rows": [{"region": "Север"}, {"region": "Центр"}, {"region": "Юг"}]}
+      }
+    }
+  },
+  "period_series": {
+    "line-chart": {
+      "layout": {"series_type": "line"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better", "additive": true},
+        "date": {"step_parameter": "time_step", "aggregation": "sum"},
+        "prepared_data": {
+          "categories": ["2026-04-01", "2026-04-02", "2026-04-03", "2026-04-04"],
+          "series": [{"name": "Факт", "type": "line", "values": [125.6, 82.3, 107.1, 133.5]}]
+        }
+      }
+    },
+    "multiline-chart": {
+      "layout": {"series_type": "line"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better", "additive": true},
+        "date": {"step_parameter": "time_step", "aggregation": "sum"},
+        "prepared_data": {
+          "categories": ["2026-04-01", "2026-04-02", "2026-04-03", "2026-04-04"],
+          "series": [
+            {"name": "Факт", "type": "line", "values": [125.6, 82.3, 107.1, 133.5]},
+            {"name": "План", "type": "line", "values": [122, 90, 108, 132]}
+          ]
+        }
+      }
+    },
+    "area-chart": {
+      "layout": {"series_type": "area"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better", "additive": true},
+        "date": {"step_parameter": "time_step", "aggregation": "sum"},
+        "prepared_data": {
+          "categories": ["2026-04-01", "2026-04-02", "2026-04-03", "2026-04-04"],
+          "series": [{"name": "Факт", "type": "line", "values": [125.6, 82.3, 107.1, 133.5]}]
+        }
+      }
+    },
+    "cumulative-line": {
+      "layout": {"series_type": "line", "cumulative": true},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better", "additive": true},
+        "date": {"step_parameter": "time_step", "aggregation": "sum"},
+        "prepared_data": {
+          "categories": ["2026-04-01", "2026-04-02", "2026-04-03", "2026-04-04"],
+          "series": [{"name": "Факт", "type": "line", "values": [125.6, 82.3, 107.1, 133.5]}]
+        }
+      }
+    },
+    "vertical-bar-time-bucket": {
+      "layout": {"series_type": "bar"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better", "additive": true},
+        "date": {"step_parameter": "time_step", "aggregation": "sum"},
+        "prepared_data": {
+          "categories": ["2026-04-01", "2026-04-02", "2026-04-03", "2026-04-04"],
+          "series": [{"name": "Факт", "type": "bar", "values": [125.6, 82.3, 107.1, 133.5]}]
+        }
+      }
+    },
+    "combo-time-series": {
+      "layout": {"series_type": "combo"},
+      "example": {
+        "metric": {"label": "Выручка", "precision": 1, "unit": "млн ₽", "direction": "higher_is_better", "additive": true},
+        "date": {"step_parameter": "time_step", "aggregation": "sum"},
+        "prepared_data": {
+          "categories": ["2026-04-01", "2026-04-02", "2026-04-03", "2026-04-04"],
+          "series": [
+            {"name": "Факт", "type": "bar", "values": [125.6, 82.3, 107.1, 133.5], "role": "actual"},
+            {"name": "План", "type": "line", "values": [122, 90, 108, 132], "role": "target"}
+          ]
+        }
+      }
+    }
+  }
+}

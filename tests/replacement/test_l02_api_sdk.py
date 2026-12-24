@@ -39,6 +39,7 @@ def test_config_report_never_contains_credentials() -> None:
     assert report == {
         "installation": "yacloud",
         "api_version": "3",
+        "authentication": "iam_token",
         "base_url": "https://api.datalens.test",
         "org_id_set": True,
         "credential_source": "explicit",
@@ -101,7 +102,7 @@ def test_read_auth_refresh_has_one_owner_and_one_retry() -> None:
 
 def test_operation_registry_records_real_sdk_coverage() -> None:
     registry = OperationRegistry.load()
-    assert SDK_VERSION == "3.2.0"
+    assert SDK_VERSION == "3.4.0"
     assert registry.get("createWizardChart")["backend"] == "official_sdk"
     assert registry.get("createEditorChart")["backend"] == "official_sdk"
     assert registry.get("createDashboard")["backend"] == "official_sdk"
@@ -116,7 +117,7 @@ def test_l02_tools_expose_auth_and_versioned_schema_without_generic_rpc() -> Non
     assert "dl_rpc_expert" not in names
     result = call_tool("dl_method_schema", {"method": "createWizardChart"})["structuredContent"]
     assert result["operation"]["backend"] == "official_sdk"
-    assert result["operation"]["verified"] == "sdk_3.2.0"
+    assert result["operation"]["verified"] == "sdk_3.4.0"
 
 
 def test_create_tool_describes_nested_typed_dataset_contract() -> None:

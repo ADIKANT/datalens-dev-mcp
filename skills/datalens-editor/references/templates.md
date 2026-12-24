@@ -1,0 +1,127 @@
+# Named JavaScript templates
+
+Use these defaults after selecting Editor for a new chart. A small edit to an existing chart keeps its actual subtype, original tabs and manual changes. An explicit request for a different layout can override the relevant choice. For an unsupported requirement explain the specific gap before departing from a template. Preserve the established technology and scope.
+
+## Select and compile
+
+1. From the exact dashboard project call `dl_authoring_defaults()`. Its `editor_templates` maps recipe IDs to names. Use `project_root` for the project profile. Read `dl_authoring_defaults(family=recipe_id)` once per chosen family. The text lists template names. Use `structuredContent.recipe_contract` for the schema and examples. Use `templates[name].bindings` as a synthetic example and `bindings_schema` for the actual arguments. The installed catalog is authoritative.
+2. Call `dl_compile_recipe` with the recipe ID, `bindings.template`, an actual metric or object name, a specific hint, a unique `client_ref` and one data route. For related charts use the same approved palette. Keep the packaged rendering code intact. Inspect `summary.template`, `summary.source_plan` and `placement`. Fix a contract error at the reported path and compile again.
+3. Pass each `draft_reference` unchanged to `dl_editor_validate(drafts=[...])`. Several compilations can share an `output_dir`. Each receives a separate folder. Validate the selector and its consumer drafts together. Reuse those references for authorized creation. For an authorized redesign, pass both `artifact_path` and `artifact_sha256` with the exact identity and fresh saved revision in `dl_object_update`. Preserve ownership of the widget title and hint.
+4. Verify the saved data and code, then check the actual rendered layout, controls, empty selections, signed changes, tooltips, export and scroll limits. Check the published revision separately when publication is in scope. A synthetic example only tests local behavior.
+
+## Check the rendered result
+
+- In a time chart, keep the first legend key on the same line immediately after any local mode switch. Let individual keys wrap as needed. A change from a time series to a ranking deserves its own widget.
+- The first and last sparkline samples span the content width even in short cards. Check both end points, including the last tooltip, and keep genuine gaps.
+- Pass a precise `hint` on each derived table column. In a custom comparison matrix use `columns[].hint` for leaf headers. A weekly header uses its observed dates or a supplied `weeks[].hint`. Check the tooltip after sorting. Give ratios a denominator and name the period for both values.
+
+## Data slots
+
+Prefer a saved Dataset. Bind its exact `dataset_id`, saved `fields` with GUIDs and titles, and `row_fields` mapping output roles to those GUIDs. This generates Meta, Params, Sources and Prepare. Selectors use the same verified fields. Set `source_limit` to a bounded result size. Use the [row coverage example](metric-examples.md#row-coverage) to check the extra row, independent totals, partial choices and reset. At 100,000 rows no extra row can be requested. Treat a full page there as incomplete. Never render a partial sum as a full total.
+
+For multiple Dataset queries use `dataset_source.queries` and `dataset_source.prepare_js`. For an existing authorized API or explicitly requested QL connection, `direct_source` accepts the verified `connection_id` and the matching request. Map the observed `sourceEvents` into the selected data shape in `prepare_js`. Verify response shape and filter behavior first.
+
+When an adapter needs custom JavaScript, supply `source.meta.links`, `source.sources_js`, optional `source.params` and `source.prepare_js`. The last slot exports data via `module.exports`. Handle absent aliases, error events, cutoff and aggregation here. Keep rendering, raw export, controls and tooltip functions in the package. Use `prepared_data` for explicitly static or synthetic data. Never pass example identifiers or numbers into a live chart. Never put credentials in Meta or code.
+
+The following synthetic call shows the full input shape for a saved Dataset. Replace the IDs, field readback and business copy.
+
+```json
+{
+  "recipe_id": "category_chart",
+  "bindings": {
+    "template": "bullet-actual-target",
+    "client_ref": "regional_volume",
+    "metric": {"label": "Объем по регионам", "unit": "т", "precision": 1, "direction": "higher_is_better"},
+    "hint": "Отклонение равно объему поставок за вычетом плана за тот же период.",
+    "dataset_id": "example",
+    "fields": [
+      {"guid": "region", "title": "Регион"},
+      {"guid": "actual", "title": "Объем"},
+      {"guid": "target", "title": "План"}
+    ],
+    "row_fields": {"label": "region", "value": "actual", "target": "target"}
+  }
+}
+```
+
+## Choose the data shape
+
+Use the exact spelling below. Each record in `rows` has the listed roles. Supply complete groups at the requested grain. A missing observation stays null. Preserve real zeros.
+
+| Recipe ID | Template names | Data and meaning |
+| --- | --- | --- |
+| `kpi_sparkline` | `kpi-value-only`, `kpi-value-delta`, `kpi-value-sparkline`, `kpi-value-delta-sparkline` | Current `value`, plus `previous` for change and `points` of date and value for trend. Use the aggregate Dataset route when available. |
+| `kpi_sparkline` | `kpi-day`, `kpi-wtd`, `kpi-mtd`, `kpi-qtd`, `kpi-ytd`, `kpi-last-week`, `kpi-last-month` | One total per calendar day with `date`, `value` and enough history for both periods. Set `metric.additive=true` only for additive daily facts. |
+| `period_series` | `line-chart`, `multiline-chart`, `area-chart`, `vertical-bar-time-bucket`, `cumulative-line`, `combo-time-series` | `date`, `value`, optional `series` and aligned `previous`. For an actual and plan pair use a single `value` and `target` per date. Aligned arrays may declare series roles `actual` and `target`. |
+| `category_chart` | `horizontal-bar`, `bullet-actual-target`, `funnel`, `waterfall`, `pareto` | `label`, `value`. Bullet needs `target`. Add `previous` for growth and name the comparison. Funnel uses input order and the first stage as denominator. Waterfall takes a start followed by signed contributions and adds the final total. |
+| `category_chart` | `grouped-bar`, `stacked-100` | `label`, `series`, `value`. One row per pair. Percent stacks need nonnegative parts. |
+| `part_to_whole` | `pie`, `donut`, `treemap` | Unique `label`, nonnegative additive `value`. Pass the full set. Tiles show amount and share where they fit. |
+| `part_to_whole` | `share-bars`, `share-column` | Give each disjoint `label` its `value` and the same independently computed `total`. Keep date and population filters on both. Apply category or Top N only to the numerator. The column shows the unselected remainder. |
+| `sankey` | `sankey` | `source`, `target` and positive `value`. Use a directed acyclic graph. |
+| `distribution` | `histogram`, `box-plot` | Contiguous equal-width `from`, `to`, `value` bins or `label`, `low`, `q1`, `median`, `q3`, `high` computed at source. |
+| `distribution` | `scatter`, `bubble` | `label`, `x`, `y`, optional `series`. Bubble also needs positive `size`. Supply `x_label`, `y_label` and `size_label` with actual units. |
+| `heatmap` | `matrix-heatmap` | `row`, `column`, `value` per cell in calendar order, or aligned arrays. Name the aggregation and unit. |
+| `editor_table` | `editor-table`, `detail-table`, `grouped-summary-table`, `status-table` | Bind `columns` by key, label and kind. The first dimension can group adjacent matches. Sort parents together and retain every raw row. |
+| `weekly_totals_table`, `comparison_matrix` | `weekly-totals`, `comparison-matrix` | Use each family's [aggregate Dataset bindings](editor-authoring.md#exact-reusable-compositions) or its complete prepared data. Preserve source-computed totals for non-additive measures. |
+| `source_status` | `source-status` | One row per source. Keep business `through` separate from verified `updated_at` with explicit offset or `zone` and `kind` of `load`, `file`, `connection` or `model`. Never infer a load from a maximum business date, clock or manual heading. |
+| `selector` | `static-selector`, `search-selector`, `time-step-selector` | Use real `consumers`. For general lists provide `parameter` and `options`. The shared step has built-in labels, values and default. |
+| `selector_group` | `date-range-selector`, `dynamic-selector`, `selector-group` | Bind `controls` and `consumers`. Date ranges use distinct start and end parameters. Dynamic options use `field` and optional `title_field`. Static controls without a source can use empty prepared rows. |
+
+## One selector for two charts
+
+The following is a local worked example. Send each item separately as the arguments to `dl_compile_recipe`. Keep the three returned `draft_reference` objects. Pass them together in the `drafts` array to `dl_editor_validate`. Use the same `project_root` for compilation.
+
+```json
+[
+  {
+    "recipe_id": "selector",
+    "bindings": {
+      "template": "time-step-selector", "client_ref": "step",
+      "parameter": {"name": "grain", "default": "week"},
+      "consumers": ["deliveries", "orders"]
+    }
+  },
+  {
+    "recipe_id": "period_series",
+    "bindings": {
+      "template": "line-chart", "client_ref": "deliveries",
+      "metric": {"label": "Поставки", "additive": true},
+      "date": {"aggregation": "sum", "step_parameter": "grain", "default_step": "week"},
+      "prepared_data": {"rows": [
+        {"date": "2026-01-03", "value": 4}, {"date": "2026-01-04", "value": 3},
+        {"date": "2026-01-05", "value": 2}
+      ]}
+    }
+  },
+  {
+    "recipe_id": "period_series",
+    "bindings": {
+      "template": "vertical-bar-time-bucket", "client_ref": "orders",
+      "metric": {"label": "Заказы", "additive": true},
+      "date": {"aggregation": "sum", "step_parameter": "grain", "default_step": "week"},
+      "prepared_data": {"rows": [
+        {"date": "2026-01-03", "value": 5}, {"date": "2026-01-04", "value": 6},
+        {"date": "2026-01-05", "value": 8}
+      ]}
+    }
+  }
+]
+```
+
+Monday starts a new week. The two weekly series must read `[7, 2]` and `[11, 8]`. Switching to month gives `[9]` and `[19]`. Returning to week must restore both series. A `selector_default_mismatch` points to the consumer whose `date.default_step` disagrees with the selector. Fix the binding and recompile that chart. For live work replace synthetic rows with verified daily data and place the shared control once in its scope.
+
+## Calendar and comparison
+
+Check what one row represents before choosing a time step. Dates on the first of each month can be single observations or monthly totals. For dated observations keep the observed bounds. For a total keyed by the first calendar day of each source period set `date.source_grain` to `week` (Monday), `month`, `quarter` or `year`. Set `day` to confirm individual days. For partial totals pass exact bounds in `currentRanges` and `comparisonRanges` aligned to the original categories. Check both years in the tooltip and export.
+
+For monthly totals use `"date": {"source_grain":"month","aggregation":"sum","default_step":"quarter"}` only with an additive metric. Offer the compatible subset `month`, `quarter`, `year` in the shared selector, with the same default. Auto keeps the input step for pre-aggregated periods. A weekly total can straddle two months. To display calendar months from those weeks, request daily data or monthly totals from the source. Resolve `selector_source_grain_mismatch` before saving.
+
+For compatible daily trends use one `time-step-selector` per scope and set `date.aggregation` on each named time series. The shared parameter defaults to `time_step`. Its default options are `auto`, `day`, `week` and `month`. Append `quarter` and `year` to the explicit options when needed. Auto uses days through 14 days, weeks through 60 days, then months. Agree on the same name and initial value everywhere. Keep fixed windows at their verified grain. Compute ratios, averages, distinct counts and nonstandard calendars at the source.
+
+For calendar days choose the project's actual IANA `date.time_zone` on the KPI and its trend. Use the same `time_zone` with `date_input="project_calendar_date"` on the corresponding Dataset selectors. Bare dates stay unchanged. Instants need an explicit offset. Check midnight and daylight saving in the target runtime. If it lacks Intl date support, return local dates from the source. Keep `utc_calendar_date` for a UTC calendar and `iso_datetime` for instants. Verify both boundaries for current and comparison periods in the tooltip and export.
+
+Use [number formats and tested data shapes](metric-examples.md) for amounts, shares, native links and map results.
+
+For daily cards bind `calendar_window.parameter` to the shared as-of date or interval ending date. It defaults to `as_of`. Without a selection use the last available day. Retain the earlier comparison history when applying filters. The day card compares against the preceding day. WTD starts Monday. Month, quarter and year compare the same elapsed calendar portion in the previous period. A complete period compares to a complete period. The closed-week and closed-month cards exclude the current week and month. Missing current dates produce an incomplete state. Missing prior dates suppress the change. Use another verified source for fiscal periods or a different comparison rule.
+
+Bind `metric.direction` to the approved meaning. A shortfall stays negative even when lower is better. The color expresses favorability. For amounts in millions bind the actual currency unit and source precision. The template rounds large visible figures while retaining comparison detail in tooltips and unrounded export. Follow [widget copy and calendars](../../datalens-dashboard/references/decision-quality.md#widget-copy-and-calendars) for the complete standard.

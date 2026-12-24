@@ -28,16 +28,18 @@
     "period_selector": {
       "type": "object", "required": ["param_name", "default"],
       "properties": {"param_name": {"type": "string", "minLength": 1},
-                     "date_input": {"enum": ["utc_calendar_date", "iso_datetime"]},
+                     "date_input": {"enum": ["utc_calendar_date", "project_calendar_date", "iso_datetime"]},
+                     "time_zone": {"type": "string", "minLength": 1, "description": "IANA zone for project_calendar_date."},
                      "default": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "string"}}}
     },
     "dataset_selector": {
       "type": "object", "required": ["param_name", "field_guid", "empty_selection"],
       "properties": {"param_name": {"type": "string", "minLength": 1}, "field_guid": {"type": "string", "minLength": 1},
                      "empty_selection": {"enum": ["all", "none", "error"]}, "operation": {"type": "string"}, "default": {},
-                     "date_input": {"enum": ["utc_calendar_date", "iso_datetime"], "description": "Explicit native date control adapter; UTC calendar conversion only when selected. BETWEEN is inclusive. ISO datetime retains its timezone."},
+                     "date_input": {"enum": ["utc_calendar_date", "project_calendar_date", "iso_datetime"], "description": "Choose UTC, a named time zone or the original timestamp. BETWEEN is inclusive."},
+                     "time_zone": {"type": "string", "minLength": 1, "description": "IANA zone for project_calendar_date."},
                      "window": {"type": "object", "additionalProperties": false, "required": ["days"],
-                                "description": "Inclusive UTC calendar-day window ending at the selected range end plus offset_days. Requires BETWEEN and empty_selection=error.",
+                                "description": "Inclusive calendar-day window after date normalization. Requires BETWEEN and empty_selection=error.",
                                 "properties": {"days": {"type": "integer", "minimum": 1}, "offset_days": {"type": "integer"}}}}
     },
     "direct_source": {
@@ -68,7 +70,9 @@
       "type": ["object", "string"],
       "description": "Dataset routes require an object with field_guid; prepared-data routes may use a label string.",
       "properties": {"field_guid": {"type": "string", "minLength": 1}, "label": {"type": "string"},
-                     "unit": {"type": "string"}, "additive": {"type": "boolean"}}
+                     "unit": {"type": "string"}, "additive": {"type": "boolean"},
+                     "number_kind": {"enum": ["count", "volume", "unit_price"], "description": "Metric display defaults. Use value_scale for rates. Explicit precision takes precedence."},
+                     "value_scale": {"enum": ["fraction", "percent", null], "description": "0.25 as a fraction and 25 as a percent both mean 25%."}}
     },
     "dataset_field_binding": {
       "allOf": [{"$ref": "#/$defs/field_binding"}],
@@ -82,29 +86,58 @@
     }
   },
   "base_visual_contract": {
+    "locale": "ru",
     "object_name": {"required": true, "separate_from_visible_title": true},
     "visible_title": {"text": "", "owner": "widget", "visible": true},
     "hint": {"owner": "widget", "enabled": true, "content": ["business_meaning", "calculation", "limitations"]},
-    "tooltip": {"hover_target": "datum", "current_value": true, "unit": true, "missing": "explicit", "zero_denominator": "explicit", "hide_null": false, "hide_zero_multi": false, "period_label": "", "comparison": {"dates": true, "values": true, "absolute_delta": true, "relative_delta": true}},
+    "tooltip": {"hover_target": "datum", "current_value": true, "unit": true, "missing": "explicit", "zero_denominator": "explicit", "hide_null": true, "hide_zero_multi": true, "raw_values": false, "period_label": "", "comparison": {"dates": true, "values": true, "absolute_delta": true, "relative_delta": true}},
     "axes_gridlines": {"x_grid": false, "y_grid": false, "zero_baseline": "semantic", "range": "auto", "ticks": "unique_after_formatting"},
     "labels": {"visible": true, "precision": "from_field", "unit": "from_field", "sign": "semantic", "abbreviation": "locale", "collision": "viewport_aware"},
-    "legend": {"mode": "dynamic_series", "order": "display_order", "bound_to_visible_series": true, "hide_empty_series": false},
+    "legend": {"mode": "dynamic_series", "order": "display_order", "bound_to_visible_series": true, "hide_empty_series": true},
     "comparison": {"enabled": null, "method": "explicit", "alignment": "calendar", "partial_period": "label", "missing": "explicit", "delta_format": "absolute_and_relative", "color": "semantic"},
     "kpi": {"separate_object": false, "value": false, "comparison_label": false, "sparkline": false, "hint": true},
     "table": {"columns": [], "widths": "explicit", "header": "pinned", "raw_and_formatted": true, "sort": "explicit", "pagination": true, "total_position": "bottom", "internal_scroll": true},
-    "selector": {"param_name": "", "type": "string", "default": null, "mode": "single", "clear": true, "select_all": false, "reset": false, "consumers": []},
-    "heatmap": {"color": "#4E79A7", "missing_label": "No observations"},
+    "selector": {"param_name": "", "type": "string", "default": null, "mode": "single", "clear": true, "select_all": false, "apply": false, "reset": false, "consumers": []},
+    "heatmap": {"color": "#4E79A7", "missing_label": ""},
     "geometry": {"minimum_width": 0, "width": 12, "height": 8, "spacing": 8, "preserve_manual": true, "narrow_viewport": true, "long_labels": "wrap_or_ellipsis_with_tooltip"},
     "states_theme": {"states": ["loading", "error", "no_data", "business_zero"], "themes": ["light", "dark"], "theme": "auto"}
   },
   "recipes": {
     "kpi_sparkline": {
       "reference_family": "standalone_kpi_with_sparkline",
+      "binding_properties": {
+        "calendar_window": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["window"],
+          "properties": {
+            "window": {"enum": ["day", "mtd", "ytd", "qtd", "wtd", "last_month", "last_week"]},
+            "parameter": {"type": "string", "minLength": 1, "pattern": "\\S"},
+            "as_of": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}
+          }
+        }
+      },
       "technology": "advanced_chart",
       "object_type": "advanced-chart_node",
       "renderer": "kpi_sparkline_renderer.js",
       "required_bindings": ["metric"],
-      "visual_contract": {"visible_title": {"owner": "widget"}, "legend": {"mode": "hidden"}, "tooltip": {"raw_values": false}, "kpi": {"direction": "neutral", "delta_kind": "relative", "value_scale": null, "relative_denominator": "absolute_previous", "separate_object": true, "value": true, "comparison_label": true, "sparkline": true}, "geometry": {"width": 6, "height": 4}, "labels": {"precision": 0}},
+      "visual_contract": {
+        "visible_title": {"owner": "widget"},
+        "legend": {"mode": "hidden"},
+        "tooltip": {"raw_values": false},
+        "kpi": {
+          "direction": "neutral",
+          "delta_kind": "relative",
+          "value_scale": null,
+          "relative_denominator": "absolute_previous",
+          "separate_object": true,
+          "value": true,
+          "comparison_label": true,
+          "sparkline": true
+        },
+        "geometry": {"width": 6, "height": 4},
+        "labels": {"precision": 0, "percent_precision": 0, "small_percent": true, "compact_millions": true}
+      },
       "example": {"data_class": "synthetic", "states": ["value", "loading", "error", "no_data", "business_zero"]}
     },
     "time_comparison": {
@@ -120,7 +153,7 @@
       "object_type": "wizard_chart",
       "wizard_visualization": "bar",
       "required_bindings": ["category", "metric"],
-      "visual_contract": {"axes_gridlines": {"x_grid": false, "y_grid": false, "zero_baseline": true}, "labels": {"visible": true, "position": "outside"}, "legend": {"mode": "hidden"}},
+      "visual_contract": {"axes_gridlines": {"x_grid": false, "y_grid": false, "zero_baseline": true}, "labels": {"visible": true, "position": "outside"}, "legend": {"mode": "dynamic_series"}},
       "example": {"data_class": "synthetic", "states": ["positive", "zero", "missing", "long_label"]}
     },
     "comparison_matrix": {
@@ -143,7 +176,7 @@
       "object_type": "advanced-chart_node",
       "renderer": "version_matrix_renderer.js",
       "required_bindings": ["rows", "metric"],
-      "visual_contract": {"legend": {"mode": "fixed_semantic", "items": [{"status": "noChange", "label": "No change"}, {"status": "hwChange", "label": "Hardware change"}, {"status": "swChange", "label": "Software change"}, {"status": "blChange", "label": "Bootloader change"}, {"status": "missing", "label": "Missing"}, {"status": "manual_not_applicable", "label": "Manual N/A"}]}, "table": {"total_position": "none", "header_rows": ["RELEASE SCOPE", "RELEASE TARGET", "CI / IS", "RELEASE STATUS", "FOR ASSEMBLY", "VERSION TYPE"], "first_column_label": "Item", "first_column_width": 150, "value_column_width": 112, "header_height": 32, "header_heights": [32, 32, 48, 36, 36, 38]}, "geometry": {"width": 12, "height": 10}},
+      "visual_contract": {"legend": {"mode": "fixed_semantic", "items": []}, "table": {"total_position": "none", "header_rows": [], "first_column_label": "", "first_column_width": 150, "value_column_width": 112, "header_height": 32, "header_heights": []}, "geometry": {"width": 12, "height": 10}},
       "example": {"data_class": "synthetic", "states": ["increase", "unchanged", "decrease", "missing"],
                   "bindings": {"dataset_id": "synthetic-dataset", "object_name": "Synthetic comparison",
                                "rows": [{"field_guid": "group", "label": "Group"}],
@@ -165,7 +198,7 @@
       "object_type": "advanced-chart_node",
       "renderer": "weekly_totals_renderer.js",
       "required_bindings": ["group", "date", "metric"],
-      "visual_contract": {"visible_title": {"owner": "widget"}, "legend": {"mode": "hidden"}, "table": {"total_position": "bottom_and_right", "first_column_label": "Group", "widths": {"first": 132, "period": 82, "total": 96}, "header": "pinned", "internal_scroll": true}, "geometry": {"width": 12, "height": 10, "preserve_manual": true}},
+      "visual_contract": {"visible_title": {"owner": "widget"}, "legend": {"mode": "hidden"}, "table": {"total_position": "bottom_and_right", "first_column_label": "", "widths": {"first": 132, "period": 82, "total": 96}, "header": "pinned", "internal_scroll": true}, "geometry": {"width": 12, "height": 10, "preserve_manual": true}},
       "example": {"data_class": "synthetic", "states": ["iso_weeks", "empty", "bottom_total", "right_total"]}
     },
     "native_detail_table": {
@@ -203,8 +236,188 @@
       "object_type": "advanced-chart_node",
       "renderer": "heatmap_renderer.js",
       "required_bindings": ["rows", "columns", "metric"],
-      "visual_contract": {"visible_title": {"owner": "widget"}, "legend": {"mode": "hidden"}, "labels": {"visible": true}, "geometry": {"preserve_manual": true}},
+      "visual_contract": {
+        "visible_title": {"owner": "widget"},
+        "legend": {"mode": "hidden"},
+        "labels": {"visible": true, "compact_millions": true},
+        "geometry": {"preserve_manual": true}
+      },
       "example": {"data_class": "synthetic", "states": ["observed", "business_zero", "missing", "narrow_viewport"]}
+    },
+    "category_chart": {
+      "technology": "advanced_chart",
+      "object_type": "advanced-chart_node",
+      "renderer": "category_chart_renderer.js",
+      "required_bindings": ["view", "metric"],
+      "binding_properties": {
+        "view": {"enum": ["horizontal_bar", "grouped_bar", "stacked_100", "bullet", "waterfall", "funnel", "pareto"]}
+      },
+      "row_shapes": {
+        "horizontal_bar": {"required": ["label", "value"], "optional": ["target", "previous"]},
+        "grouped_bar": {"required": ["label", "value", "series"], "optional": []},
+        "stacked_100": {"required": ["label", "value", "series"], "optional": []},
+        "bullet": {"required": ["label", "value", "target"], "optional": ["previous"]},
+        "waterfall": {"required": ["label", "value"], "optional": []},
+        "funnel": {"required": ["label", "value"], "optional": []},
+        "pareto": {"required": ["label", "value"], "optional": []}
+      },
+      "visual_contract": {"geometry": {"width": 12, "height": 9}, "labels": {"compact_millions": true}},
+      "example": {"data_class": "synthetic", "states": ["ready", "no_data", "missing", "narrow_viewport"]}
+    },
+    "part_to_whole": {
+      "technology": "advanced_chart",
+      "object_type": "advanced-chart_node",
+      "renderer": "part_to_whole_renderer.js",
+      "required_bindings": ["view", "metric"],
+      "binding_properties": {"view": {"enum": ["pie", "donut", "treemap", "share_bars", "share_column"]}},
+      "row_shapes": {
+        "share_bars": {"required": ["label", "value", "total"], "optional": [], "description": "Disjoint amounts and their common denominator. Compute total before applying the category or Top N filter."},
+        "share_column": {"required": ["label", "value", "total"], "optional": [], "description": "One proportional column with an adjacent list of amounts. Supply nonnegative disjoint amounts and the same source total before category selection."},
+        "pie": {"required": ["label", "value"], "optional": []},
+        "donut": {"required": ["label", "value"], "optional": []},
+        "treemap": {"required": ["label", "value"], "optional": []}
+      },
+      "visual_contract": {"geometry": {"width": 12, "height": 9}, "labels": {"compact_millions": true}},
+      "example": {"data_class": "synthetic", "states": ["ready", "no_data", "missing", "narrow_viewport"]}
+    },
+    "distribution": {
+      "technology": "advanced_chart",
+      "object_type": "advanced-chart_node",
+      "renderer": "distribution_renderer.js",
+      "required_bindings": ["view", "metric"],
+      "binding_properties": {
+        "view": {"enum": ["histogram", "box_plot", "scatter", "bubble"]},
+        "x_label": {"type": "string", "minLength": 1, "pattern": "\\S"},
+        "y_label": {"type": "string", "minLength": 1, "pattern": "\\S"},
+        "size_label": {"type": "string", "minLength": 1, "pattern": "\\S"}
+      },
+      "row_shapes": {
+        "histogram": {"required": ["from", "to", "value"], "optional": []},
+        "box_plot": {"required": ["label", "low", "q1", "median", "q3", "high"], "optional": []},
+        "scatter": {"required": ["label", "x", "y"], "optional": ["series"]},
+        "bubble": {"required": ["label", "x", "y", "size"], "optional": ["series"]}
+      },
+      "visual_contract": {"geometry": {"width": 12, "height": 9}, "labels": {"compact_millions": true}},
+      "example": {"data_class": "synthetic", "states": ["ready", "no_data", "missing", "narrow_viewport"]}
+    },
+    "sankey": {
+      "technology": "advanced_chart",
+      "object_type": "advanced-chart_node",
+      "renderer": "sankey_renderer.js",
+      "required_bindings": ["metric"],
+      "binding_properties": {},
+      "row_shapes": {"sankey": {"required": ["source", "target", "value"], "optional": []}},
+      "visual_contract": {"geometry": {"width": 12, "height": 9}, "labels": {"compact_millions": true}},
+      "example": {"data_class": "synthetic", "states": ["ready", "no_data", "missing", "narrow_viewport"]}
+    },
+    "source_status": {
+      "technology": "advanced_chart",
+      "object_type": "advanced-chart_node",
+      "renderer": "source_status_renderer.js",
+      "required_bindings": ["object_name"],
+      "binding_properties": {},
+      "row_shapes": {"source_status": {"required": ["source"], "optional": ["through", "updated_at", "kind", "zone"]}},
+      "visual_contract": {"geometry": {"width": 12, "height": 4}, "legend": {"mode": "hidden"}},
+      "example": {"data_class": "synthetic", "states": ["ready", "no_data", "missing", "narrow_viewport"]}
+    },
+    "editor_table": {
+      "technology": "table",
+      "object_type": "table_node",
+      "renderer": "editor_table_renderer.js",
+      "required_bindings": ["object_name", "columns"],
+      "binding_properties": {
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "label"],
+            "properties": {
+              "key": {"type": "string", "minLength": 1, "pattern": "\\S"},
+              "label": {"type": "string", "minLength": 1, "pattern": "\\S"},
+              "kind": {"enum": ["text", "number", "percent", "fraction", "delta", "status"]},
+              "data_bar": {"type": "boolean", "description": "Show a native indicator over a shared numeric column scale."},
+              "link": {
+                "type": "object", "additionalProperties": false, "required": ["template"],
+                "properties": {
+                  "template": {"type": "string", "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]+)?/[^\\s{}\\\\]*\\{value\\}[^\\s{}\\\\]*$", "description": "HTTPS URL with a fixed host and one {value} for the encoded record key."},
+                  "field": {"type": "string", "minLength": 1, "pattern": "\\S"}
+                }
+              },
+              "precision": {"type": "integer", "minimum": 0, "maximum": 10},
+              "direction": {"enum": ["higher_is_better", "lower_is_better", "neutral"]},
+              "width": {"type": "integer", "minimum": 40, "maximum": 1200},
+              "hint": {"type": "string", "minLength": 1, "pattern": "\\S"},
+              "group": {"type": "boolean"},
+              "unit": {"type": "string", "minLength": 1, "pattern": "\\S"},
+              "signals": {"type": "object", "additionalProperties": {"enum": ["neutral", "positive", "negative", "warning"]}}
+            }
+          }
+        }
+      },
+      "row_shapes": {"editor_table": {"required": [], "optional": []}},
+      "visual_contract": {
+        "geometry": {"width": 24, "height": 10},
+        "table": {"pagination": false, "size": "m"},
+        "legend": {"mode": "hidden"}
+      },
+      "example": {"data_class": "synthetic", "states": ["ready", "no_data", "missing", "narrow_viewport"]}
+    },
+    "selector_group": {
+      "technology": "selector",
+      "object_type": "control_node",
+      "renderer": "selector_group_renderer.js",
+      "required_bindings": ["object_name", "controls", "consumers"],
+      "binding_properties": {
+        "controls": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "type", "label"],
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "pattern": "\\S"},
+              "label": {"type": "string", "minLength": 1, "pattern": "\\S"},
+              "type": {"enum": ["select", "range-datepicker"]},
+              "param_to": {"type": "string", "minLength": 1, "pattern": "\\S"},
+              "field": {"type": "string", "minLength": 1, "pattern": "\\S"},
+              "title_field": {"type": "string", "minLength": 1, "pattern": "\\S"},
+              "options": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "oneOf": [
+                    {"type": "string", "minLength": 1, "pattern": "\\S"},
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["title", "value"],
+                      "properties": {
+                        "title": {"type": "string", "minLength": 1, "pattern": "\\S"},
+                        "value": {"type": "string", "minLength": 1, "pattern": "\\S"}
+                      }
+                    }
+                  ]
+                }
+              },
+              "multiple": {"type": "boolean"},
+              "default": {"type": "array", "items": {"type": "string", "minLength": 1, "pattern": "\\S"}},
+              "default_to": {"type": "string", "minLength": 1, "pattern": "\\S"}
+            }
+          }
+        },
+        "consumers": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1, "pattern": "\\S"}}
+      },
+      "row_shapes": {"selector_group": {"required": [], "optional": []}},
+      "visual_contract": {
+        "geometry": {"width": 12, "height": 2},
+        "labels": {"visible": false},
+        "hint": {"enabled": false},
+        "legend": {"mode": "hidden"}
+      },
+      "example": {"data_class": "synthetic", "states": ["ready", "no_data", "missing", "narrow_viewport"]}
     },
     "period_series": {
       "reference_family": "period_aligned_line_bar",
@@ -212,7 +425,13 @@
       "object_type": "advanced-chart_node",
       "renderer": "period_series_renderer.js",
       "required_bindings": ["metric", "date", "comparison"],
-      "visual_contract": {"visible_title": {"owner": "widget"}, "legend": {"mode": "fixed_semantic"}, "axes_gridlines": {"x_labels": true, "y_labels": true}, "labels": {"percent_precision": 1, "small_percent": false, "stack_totals": true}, "geometry": {"width": 24, "height": 12, "preserve_manual": true}},
+      "visual_contract": {
+        "visible_title": {"owner": "widget"},
+        "legend": {"mode": "fixed_semantic"},
+        "axes_gridlines": {"x_labels": true, "y_labels": true},
+        "labels": {"percent_precision": 0, "small_percent": true, "compact_millions": true, "stack_totals": true},
+        "geometry": {"width": 24, "height": 12, "preserve_manual": true}
+      },
       "example": {"data_class": "synthetic", "states": ["current", "comparison", "missing_point", "no_data"]}
     }
   }

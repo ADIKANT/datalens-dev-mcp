@@ -1,35 +1,8 @@
-# Chart Template Playbook
+# Using a recipe in a project
 
-This project-authored playbook is backed by
-`config/datalens_chart_param_matrix.json`, the route policy, the official
-DataLens visualization reference, and the registered templates.
+1. Confirm the question, correct unit, grain and expected behavior when data is missing. Preserve the target technology and any manual changes. Check the [selection guide](chart_selection_decision_matrix.md).
+2. Inspect `dl_authoring_defaults` for the intended family. Check the [registered bindings](template_family_implementation_matrix.md), supported settings and actual field types.
+3. Prepare only required fields. Reuse verified dataset GUIDs and source aliases. Compile through `dl_compile_recipe`. Inspect warnings and review the draft or local artifact. Keep its digest and installation scope.
+4. For edits use `dl_object_diff` on the full current object. Save the addressed change, then verify the actual output. Follow the [acceptance checklist](template_quality_gate.md).
 
-## Template Selection
-
-1. Normalize the requested chart family with `chart_taxonomy.resolve_chart_family`.
-2. Load the family spec from `chart_param_matrix.get_chart_param_spec`.
-3. Use the matrix route as the supported route. A caller-provided route must match the matrix route.
-4. For `wizard_native`, compile the mapped canonical Wizard visualization and
-   prefer a fresh same-ID saved seed.
-5. Load `templates/datalens/standard_chart_templates.json` only for a dedicated
-   Editor route or registered JavaScript capability gap. Geolayer additionally
-   requires geographic evidence.
-
-## Parameterization Checklist
-
-- Validate required parameters before generating tabs or payloads.
-- Populate optional parameters only when the requirement or data profile provides evidence.
-- Apply default sorting from the matrix unless the business order is declared.
-- Apply label, axis, gridline, color, formatting, and interaction rules from the matrix.
-- Return the matrix `ask_user_when` reason instead of guessing required evidence.
-- Fall back to the matrix fallback family when cardinality, evidence, or readability constraints fail.
-
-## Route Guardrails
-
-- Executable creation routes are `wizard_native`, the four registered Editor
-  routes, and direct-request-only `ql_explicit`.
-- Wizard is the default for standard chart semantics; `wizard_map_native` is a
-  `geolayer` input normalized to `wizard_native`.
-- JavaScript and QL are selected before transport, never as runtime fallbacks.
-- Unsupported chart requests are normalized to supported alternatives or held for manual review.
-- Chart titles and hints belong to native DataLens metadata unless the user explicitly asks for in-body text.
+[Archived edition for v1.7.2](https://github.com/ADIKANT/datalens-dev-mcp/blob/v1.7.2/docs/datalens/chart_template_playbook.md)
