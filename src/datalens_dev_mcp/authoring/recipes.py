@@ -384,7 +384,7 @@ def compile_recipe(
                 wizard.setdefault("measure_colors", previous)
         _wizard_options(draft["wizard"], bindings, contract)
         draft["wizard"]["family"] = recipe_id
-        if (recipe_id == "native_detail_table" and registry is not None and registry.defer_flat_table_totals
+        if (recipe_id == "native_detail_table" and registry is not None and registry.enterprise_wizard_v3_draft
                 and draft["wizard"]["table"].get("totals") is True
                 and "total_position" not in defaults["overrides"].get("table", {})):
             # Do not freeze the family's bottom total as an explicit choice.

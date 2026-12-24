@@ -341,8 +341,8 @@ class OperationRegistry:
         return self._verified_enterprise_v3("createWizardChart", _ENTERPRISE_WIZARD_CREATE_V3)
 
     @property
-    def defer_flat_table_totals(self) -> bool:
-        """An offline recipe can precede discovery. Only binding may disable the default."""
+    def enterprise_wizard_v3_draft(self) -> bool:
+        """Local authoring before discovery or with the verified 26.10 Wizard contract."""
         if self.metadata.get("installation_verified"):
             return self.enterprise_wizard_26_10
         operation = self._operations.get("createWizardChart", {})
