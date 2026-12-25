@@ -250,12 +250,13 @@
       "renderer": "category_chart_renderer.js",
       "required_bindings": ["view", "metric"],
       "binding_properties": {
-        "view": {"enum": ["horizontal_bar", "grouped_bar", "stacked_100", "bullet", "waterfall", "funnel", "pareto"]}
+        "view": {"enum": ["horizontal_bar", "grouped_bar", "stacked_100", "normalized_column", "bullet", "waterfall", "funnel", "pareto"]}
       },
       "row_shapes": {
         "horizontal_bar": {"required": ["label", "value"], "optional": ["target", "previous"]},
         "grouped_bar": {"required": ["label", "value", "series"], "optional": []},
         "stacked_100": {"required": ["label", "value", "series"], "optional": []},
+        "normalized_column": {"required": ["label", "value", "series"], "optional": []},
         "bullet": {"required": ["label", "value", "target"], "optional": ["previous"]},
         "waterfall": {"required": ["label", "value"], "optional": []},
         "funnel": {"required": ["label", "value"], "optional": []},

@@ -232,6 +232,10 @@ def _supports_sum(bindings: Mapping, contract: Mapping) -> bool:
 def category_order(bindings: Mapping, contract: Mapping) -> str:
     view = bindings["view"]
     requested = bindings.get("category_order")
+    if view == "normalized_column":
+        if requested not in (None, "source"):
+            raise InputContractError("/bindings/category_order: keep the ordered periods from the source")
+        return "source"
     if view not in ("horizontal_bar", "bullet", "grouped_bar", "stacked_100"):
         if requested is not None:
             raise InputContractError("/bindings/category_order: choose horizontal, bullet or grouped bars")
@@ -316,6 +320,8 @@ def check_template_inputs(recipe: Mapping, bindings: Mapping, layout: Mapping, c
     if not recipe.get("row_shapes") and not bindings.get("calendar_window") and "row_fields" not in bindings and not normalized_rows:
         return
     needed = row_roles(recipe, bindings)
+    if family == "category_chart" and bindings.get("view") == "normalized_column" and not _supports_sum(bindings, contract):
+        raise InputContractError("/bindings/metric/additive: normalized columns require additive=true and summable values")
     if "row_fields" in bindings:
         missing = needed.difference(bindings["row_fields"])
         if missing:

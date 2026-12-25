@@ -44,6 +44,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
     const digits = presentation.labels.precision;
     return {
       ...item,
+      level: null,
       unit,
       labelUnit: item.labelUnit ?? (item.unit == null ? '' : item.unit),
       format: item.format || prepared.primaryFormat || (unit === '%' && presentation.labels
@@ -59,42 +60,53 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
   }).filter(item => !presentation.legend.hide_empty_series || observed(item.values) ||
     (item.comparisonEnabled && observed(item.comparisonValues)));
 
+  // Сравниваем исходные значения. Совпадение после округления не делает ряд постоянным.
+  // Для близких ориентиров уточняем только подсказку, сохраняя обе линии и обе кнопки.
+  // @include displayNumber
+  const levels = new Map();
+  for (const item of visible) {
+    const values = item.values;
+    if (item.role !== 'target' || item.type !== 'line' || values.length < 2 ||
+      values.length !== prepared.categories?.length || !Number.isFinite(values[0]) ||
+      !values.every(n => n === values[0])) continue;
+    const text = displayNumber(values[0], presentation, item.format, item.unit);
+    const group = JSON.stringify([item.axis || 'left', item.format, item.unit, text]);
+    item.level = {
+      group,
+      text
+    };
+    const groupItems = levels.get(group) || [];
+    groupItems.push(item);
+    levels.set(group, groupItems);
+  }
+  for (const items of levels.values()) {
+    const distinct = new Set(items.map(item => item.values[0]));
+    if (distinct.size < 2) continue;
+    const {
+      format,
+      unit
+    } = items[0];
+    let digits = displayPrecision(presentation, format, unit);
+    const show = n => displayNumber(n, presentation, format, unit, digits);
+    while (digits < 15 && new Set(Array.from(distinct, show)).size < distinct.size) digits++;
+    for (const item of items) item.level.detail = show(item.values[0]);
+  }
+
   const chartData = {
     ...prepared,
     series: visible,
-    legendKey: presentation.legend.mode !== 'hidden' && visible.length > 1 ?
-      JSON.stringify(visible.map(item => [identity(item), item.name, item.unit, item.role,
-        item.type
-      ])) : null,
+    showLegend: presentation.legend.mode !== 'hidden',
     title: presentation.visible_title.text || prepared.title || '',
     subtitle: presentation.hint.enabled ? (presentation.hint.text || prepared.subtitle || '') :
       '',
     kind: 'combo'
   };
+  // @include legendEvents
+  const keys = visible.map(item => [identity(item), item.name, item.unit, item.role,
+    item.type, item.axis, item.format
+  ]);
   return {
-    ...(chartData.legendKey ? {
-      events: {
-        click: Editor.wrapFn({
-          args: [chartData.legendKey, visible.length],
-          fn: function(event, key, count) {
-            const id = event.target?.getAttribute?.('data-id') || '';
-            const match = /^legend-(\d+)$/.exec(id);
-            if (!match || Number(match[1]) >= count || typeof Chart === 'undefined' ||
-              !Chart.getState || !Chart.setState) return;
-            const index = Number(match[1]);
-            const state = Chart.getState() || {};
-            const active = state.seriesFocus;
-            Chart.setState({
-              ...state,
-              seriesFocus: active?.key === key && active.index === index ? null : {
-                key,
-                index
-              }
-            });
-          }
-        })
-      }
-    } : {}),
+    ...legendEvents(chartData, keys),
     render: Editor.wrapFn({
       args: [chartData, presentation],
       fn: function(options, data, presentation) {
@@ -219,46 +231,50 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
         function renderCombo() {
           const categories = data.categories || [];
           const series = data.series;
-          const showLegend = presentation.legend.mode !== 'hidden' &&
+          const showLegend = data.showLegend &&
             (available.length > 1 || available.some(item => item.comparisonEnabled && item
               .comparisonLegendName));
-          const availableWidth = Math.max(60, viewportWidth - 24);
-          // Если все столбцы различимы, сначала показываем весь период.
-          // Подписи, которым не хватило места, остаются в подсказке.
+          // Данные остаются в границах виджета. Подписи подстраиваются под интервал.
+          const width = Math.max(1, viewportWidth - 24);
           const mixed = !data.stacked && series.some(item => item.type === 'line') &&
             series.some(item => item.type === 'bar' && item.showBarLabels !== false);
-          const columns = series.filter(item => item.type === 'bar');
-          const dense = availableWidth - 100 < categories.length * columns.length * 22;
-          const minLabel = mixed && dense && presentation.labels.visible ?
-            columns.reduce((gap, item) => {
-              const count = item.values.reduce((max, n) => n == null ? max :
-                Math.max(max, markText(n, item).length), 0);
-              return gap + Math.max(32, Math.min(64, count * 7 + 9));
-            }, 0) : 0;
-          const width = Math.max(availableWidth, minLabel ? categories.length * minLabel +
-            100 : 0);
           let legendRows = 1;
           let legendRowWidth = 0;
-          // Одно значение общей цели достаточно показать в легенде.
-          const fixed = item => item.role === 'target' && item.values.length > 1 &&
-            item.values.every(value => value === item.values[0] && Number.isFinite(value));
-          const keyLabel = item => fixed(item) ?
-            item.name + ' ' + numberText(item.values[0], item.format, item.unit) : item
-            .name;
-          const names = available.flatMap(item => {
-            const labels = [keyLabel(item)];
-            if (item.comparisonEnabled && item.comparisonLegendName) {
-              labels.push(item.comparisonLegendName);
-            }
-            return labels;
+          // Соседние цели с общей подписью переносятся вместе. Каждый ключ можно
+          // выбрать отдельно, даже если на экране совпадают округленные числа.
+          const keyGroups = [];
+          let group = [];
+          available.forEach((item, index) => {
+            const comparison = item.comparisonEnabled && item.comparisonLegendName;
+            const level = presentation.labels.visible && item.showPointLabels !==
+              false &&
+              item.level;
+            const next = available[index + 1];
+            const shared = level && !comparison && next?.level?.group === level.group &&
+              next.showPointLabels !== false;
+            const suffix = shared ? ' /' : level ? (level.detail ? ' ≈ ' : ' ') +
+              level.text : '';
+            group.push([item.name + suffix, item.color, index, item.role === 'target',
+              item.type === 'bar'
+            ]);
+            if (shared) return;
+            keyGroups.push(group);
+            group = [];
+            if (comparison) keyGroups.push([
+              [item.comparisonLegendName,
+                item.comparisonColor || item.color, index, true
+              ]
+            ]);
           });
-          if (showLegend) names.forEach(name => {
-            const itemWidth = String(name || '').length * 7.3 + 35;
-            if (legendRowWidth && legendRowWidth + itemWidth > availableWidth) {
+          if (showLegend) keyGroups.forEach(keys => {
+            const itemWidth = keys.reduce((total, [name]) =>
+              total + String(name || '').length * 7.3 + 35, 0);
+            if (legendRowWidth && legendRowWidth + itemWidth > width) {
               legendRows++;
               legendRowWidth = 0;
             }
-            legendRowWidth += Math.min(itemWidth, availableWidth);
+            legendRows += Math.max(0, Math.ceil(itemWidth / width) - 1);
+            legendRowWidth += Math.min(itemWidth, width);
           });
           const headerHeight = presentation.visible_title.visible && presentation
             .visible_title.owner === 'body' ? 30 : 0;
@@ -445,7 +461,9 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             Math.max(...rightLabels.map(text => text.length * 6.7 + 14)) : 0;
           const lowerPadding = bars.length && primaryMin < 0 &&
             presentation.labels.visible ? 17 : 0;
-          const edge = showCategoryLabels && width > 130 && categories.length > 1 ? 31 : 10;
+          const dates = categories.every(n => /^\d{4}-\d{2}-\d{2}/.test(String(n)));
+          const edge = dates && showCategoryLabels && width > 130 && categories.length > 1 ?
+            31 : 10;
           const plot = {
             left: Math.max(showNumericLabels ? longestYLabel * 6.7 + 12 : 10, edge),
             right: Math.max(edge, rightLabelWidth),
@@ -453,13 +471,6 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             bottom: (showCategoryLabels ? 28 : 10) + lowerPadding
           };
           const plotWidth = Math.max(1, width - plot.left - plot.right);
-          const plotHeight = Math.max(20, height - plot.top - plot.bottom);
-          // У первой и второй оси разные домены, но одна высота области построения.
-          function scaleY(value, scale = primaryScale) {
-            const min = scale.min || 0;
-            return plot.top + plotHeight - ((value - min) / (scale.max - min)) * plotHeight;
-          }
-          const zeroY = scaleY(0);
           const times = data.time_mode === 'temporal' && Array.isArray(data.timestamps) ?
             data.timestamps : [];
           const temporal = times.length === categories.length && times.length > 1 && times
@@ -474,6 +485,51 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             plot.left + spacing / 2 + (times[index] - times[0]) / duration * (plotWidth -
               spacing) :
             plot.left + spacing * index + spacing / 2;
+          // Для коротких списков ставим длинные имена на двух уровнях.
+          const everyCategory = showCategoryLabels && !dates && !temporal && spacing >= 26;
+          const twoRows = everyCategory && height >= 180 &&
+            categories.some(label => String(label).length * 7.2 + 6 > spacing);
+          if (twoRows) plot.bottom += 16;
+          // Числа над узкими парами читаем по строкам в порядке ключей легенды.
+          // У одиночных столбцов достаточно чередовать строки по соседним интервалам.
+          const labelWidth = (text, fontSize) => String(text).length * fontSize * 0.6 + 2;
+          const paired = bars.length === 2 && showLegend && plot.left >= 16;
+          const stagger = mixed && bars.length === 1;
+          const compact = spacing > 0 && !data.stacked && (paired || stagger) &&
+            presentation.labels
+            .visible &&
+            bars.every(item => item.showBarLabels !== false) && height - plot.bottom >= 130;
+          const widest = compact ? bars.reduce((limit, item) => item.values.reduce((w,
+            raw) => {
+            const n = finiteValue(raw);
+            if (n == null) return w;
+            const text = markText(n, item);
+            return Math.max(w, labelWidth(text, 11) - (text.match(/ /g) || [])
+              .length * 3);
+          }, limit), 0) : 0;
+          // В узких столбцах один знак процента на строку освобождает промежутки
+          // между числами, не меняя точности и полной подписи в подсказке.
+          const suffixOmitted = paired && plot.left >= 32 && spacing < widest + 5 &&
+            showNumericLabels &&
+            bars.every(item => ['percent', 'fraction'].includes(item.format)) && ['percent',
+              'fraction'
+            ].includes(primaryFormat);
+          const fit = suffixOmitted ? widest - 6.6 : widest;
+          // Не раздвигаем график ради длинных сумм. Они остаются в подсказке и выгрузке.
+          const lanes = compact && stagger ? Math.max(2, Math.ceil(fit / spacing)) : 2;
+          const cramped = mixed ? spacing * 0.8 < (widest + 2) * bars.length :
+            spacing < widest * bars.length;
+          const strip = compact && cramped && (paired ? fit <= spacing :
+            lanes <= 2 || (lanes === 3 && widest <= 34));
+          const band = strip ? 17 * lanes + 2 : 0;
+          plot.top += band;
+          const plotHeight = Math.max(20, height - plot.top - plot.bottom);
+          // У первой и второй оси разные домены, но одна высота области построения.
+          function scaleY(value, scale = primaryScale) {
+            const min = scale.min || 0;
+            return plot.top + plotHeight - ((value - min) / (scale.max - min)) * plotHeight;
+          }
+          const zeroY = scaleY(0);
           let marks = '';
           let valueLabels = '';
 
@@ -525,8 +581,6 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           }
           const occupiedLabels = [];
           // Единая область занятых подписей для всех рядов и шкал.
-          const labelWidth = (text, fontSize) => String(text).length * fontSize * 0.6 + 2;
-
           function reserveLabel(x, y, text, fontSize = 12) {
             const halfWidth = labelWidth(text, fontSize) / 2;
             const box = {
@@ -537,8 +591,8 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             };
             const left = showNumericLabels ? plot.left - 5 : 0;
             const right = width - (hasRightAxis ? plot.right - 5 : 0);
-            const bottom = height - (showCategoryLabels ? 20 : 2);
-            if (box.left < left || box.right > right || box.top < 0 ||
+            const bottom = height - (showCategoryLabels ? 20 : 2) - (twoRows ? 16 : 0);
+            if (box.left < left || box.right > right || box.top < band ||
               box.bottom > bottom || crossesMark(box)) return false;
             if (occupiedLabels.some(b => box.left < b.right && box.right > b.left && box
                 .top < b.bottom && box.bottom > b.top)) return false;
@@ -559,7 +613,30 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               `${esc(text)}</text>`;
           }
 
-          // Высота всегда положительна. Начало прямоугольника вычислено с учетом знака.
+          if (strip) {
+            bars.forEach((item, i) => {
+              if (paired) {
+                const inset = suffixOmitted ? 32 : 15;
+                valueLabels += '<rect x="' + (plot.left - inset) + '" y="' + (4 + 17 *
+                    i) +
+                  '" width="9" height="9" fill="' + esc(item.color) + '" />';
+                if (suffixOmitted) {
+                  valueLabels += '<text x="' + (plot.left - 19) + '" y="' + (13 + 17 *
+                      i) +
+                    '" fill="' + theme.text + '" font-size="11">%</text>';
+                }
+              }
+              item.values.forEach((raw, index) => {
+                const n = finiteValue(raw);
+                if (n === null || index >= categories.length) return;
+                const label = markText(n, item);
+                const text = suffixOmitted ? label.replace(/%$/, '') : label;
+                const y = 13 + 17 * (stagger ? index % lanes : i);
+                valueLabels += labelAt(centerAt(index), y, text, theme.text, 11);
+              });
+            });
+          }
+          // Высота всегда положительна. Начало прямоугольника учитывает знак.
           function barAt(x, y, width, height, color) {
             const position = `x="${x.toFixed(1)}" y="${y.toFixed(1)}"`;
             const size =
@@ -653,6 +730,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             points.forEach(point => {
               const priority = pointLabelIndices[point.index];
               if (!singletons.has(point.index) && item.showMarkers !== false &&
+                (!item.level || item.showMarkers === true) &&
                 (spacing >= 12 || priority === 2)) {
                 lineMarks += marker(point, itemColor);
               }
@@ -664,7 +742,8 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                   (point.value - before) * (point.value - after) < 0) return;
               }
               if (presentation.labels.visible && item.showPointLabels !== false &&
-                !(showLegend && fixed(item) && focus < 0) &&
+                (!item.level || (!showLegend && point.index === categories.length -
+                  1)) &&
                 priority) {
                 const pointText = markText(point.value, item);
                 if (mixed && labelWidth(pointText, 12) > spacing) return;
@@ -799,7 +878,8 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                   height - plot.bottom + 16, y + barHeight + 15);
                 const barLabelText = markText(value, item);
                 // Если число шире интервала, его можно принять за значение соседнего месяца.
-                if (!presentation.labels.visible || item.showBarLabels === false ||
+                if (strip || !presentation.labels.visible || item.showBarLabels ===
+                  false ||
                   (mixed && labelWidth(barLabelText, 11) > spacing / bars.length) ||
                   (value === 0 && !mixed)) {
                   return;
@@ -955,7 +1035,10 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             }
             // Крайние метки не должны выходить за область SVG.
             const available = Math.max(0, 2 * Math.min(x - 2, width - x - 2));
-            const capacity = Math.floor(available / 7.2);
+            // Для короткого набора категорий сокращаем подпись, а не число категорий.
+            const room = everyCategory ?
+              Math.min(available, spacing * (twoRows ? 2 : 1) - 6) : available;
+            const capacity = Math.floor(room / 7.2);
             if (capacity < 2) return null;
             if (label.length > capacity) label = label.slice(0, capacity - 1) + '…';
             const halfWidth = label.length * 7.2 / 2;
@@ -970,7 +1053,8 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           // Сначала резервируем последнюю дату, затем заполняем шкалу между краями.
           const lastTick = candidates[candidates.length - 1];
           const maxHalf = candidates.reduce((a, b) => Math.max(a, b.halfWidth), 0);
-          const gap = Math.max(1, Math.ceil((maxHalf * 2 + 6) / Math.max(0.01, spacing)));
+          const gap = Math.max(1, Math.ceil((maxHalf * 2 + 6) /
+            Math.max(0.01, spacing + 0.001)));
           const intervals = Math.max(1, Math.floor((categories.length - 1) / gap));
           const even = new Set(Array.from({
               length: intervals + 1
@@ -984,13 +1068,16 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             rawLabel,
             label
           }) => {
-            if (!temporal && !even.has(index)) return '';
-            if (x - halfWidth < previousRight + 6) return '';
-            if (index && index !== lastTick.index &&
-              x + halfWidth + 6 > lastTick.x - lastTick.halfWidth) return '';
+            if (!everyCategory) {
+              if (!temporal && !even.has(index)) return '';
+              if (x - halfWidth < previousRight + 6) return '';
+              if (index && index !== lastTick.index &&
+                x + halfWidth + 6 > lastTick.x - lastTick.halfWidth) return '';
+            }
             previousRight = x + halfWidth;
+            const baseline = height - 7 - (twoRows && index % 2 === 0 ? 16 : 0);
             xLabelIndices[index] = true;
-            return `<text x="${x}" y="${height - 7}" text-anchor="middle" ` +
+            return `<text x="${x}" y="${baseline}" text-anchor="middle" ` +
               `font-family="Inter,Arial,sans-serif" font-size="12" fill="${theme.textSecondary}">` +
               `<title>${esc(rawLabel)}</title>${esc(label)}</text>`;
           }).join('');
@@ -1011,8 +1098,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             const swatch = bar ? 'height:10px;border-radius:2px;background:' : line;
             const style = 'display:flex;align-items:center;gap:7px;max-width:100%;' +
               'font-size:12px;line-height:18px;color:' + theme.textSecondary;
-            const action = data.legendKey && typeof Chart !== 'undefined' &&
-              Chart.getState && Chart.setState;
+            const action = canSelect(data);
             const key = action ? ' data-id="legend-' + index + '"' : '';
             const selected = focus === index;
             const en = presentation.locale === 'en';
@@ -1027,14 +1113,11 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               '<span' + key + ' style="overflow-wrap:anywhere">' + esc(name) +
               '</span></div>';
           }
-          const legend = available.map((item, index) => {
-            const primary = legendKey(keyLabel(item), item.color, index, item.role ===
-              'target',
-              item.type === 'bar');
-            const comparison = item.comparisonEnabled && item.comparisonLegendName ?
-              legendKey(item.comparisonLegendName, item.comparisonColor || item.color,
-                index, true) : '';
-            return primary + comparison;
+          const legend = keyGroups.map(keys => {
+            const html = keys.map(key => legendKey(...key)).join('');
+            if (keys.length === 1) return html;
+            return '<div style="display:flex;gap:4px 12px;flex-wrap:wrap;max-width:100%">' +
+              html + '</div>';
           }).join('');
           const hoverZones = categories.map((_category, index) => {
             const x = index === 0 ? plot.left : (centerAt(index - 1) + centerAt(
@@ -1042,8 +1125,8 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             const right = index === categories.length - 1 ? plot.left + plotWidth : (
               centerAt(index) + centerAt(index + 1)) / 2;
             const zoneWidth = (right - x).toFixed(2);
-            const zoneHeight = (plotHeight + plot.bottom).toFixed(2);
-            return `<rect x="${x.toFixed(2)}" y="${plot.top}" width="${zoneWidth}" ` +
+            const zoneHeight = (strip ? height : plotHeight + plot.bottom).toFixed(2);
+            return `<rect x="${x.toFixed(2)}" y="${strip ? 0 : plot.top}" width="${zoneWidth}" ` +
               `height="${zoneHeight}" fill="#FFFFFF" opacity="0.001" pointer-events="all" ` +
               `data-id="combo-bucket-${index}" />`;
           }).join('');
@@ -1052,15 +1135,12 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           const bannerStyle = 'padding:7px 9px;border-radius:10px;font-size:12px;' +
             'background:var(--g-color-base-warning-light,#FFF4E5);' +
             'color:' + themeInk('var(--g-color-text-warning,#9A6700)') + ';font-weight:700';
-          const canvas =
-            'display:block;width:100%;height:100%;min-width:' + width +
-            'px;overflow:hidden;' +
-            'background:' + theme.background;
+          const canvas = 'display:block;width:100%;height:100%;overflow:hidden';
           return `
           ${header()}
           ${data.banner ? `<div style="${bannerStyle}">${esc(data.banner)}</div>` : ''}
           ${showLegend ? seriesToolbar('', legend, '') : ''}
-          <div style="width:100%;flex:1 1 auto;min-height:0;overflow-x:auto;overflow-y:hidden;">
+          <div style="width:100%;flex:1 1 auto;min-height:0;min-width:0;">
             <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" style="${canvas}">
               ${grid}
               ${rightAxis}
@@ -1083,7 +1163,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           'box-sizing:border-box;width:100%;height:100%;min-width:0;min-height:0;' +
           'padding:4px 12px;font-family:Inter,Arial,sans-serif;display:flex;' +
           'flex-direction:column;gap:6px;overflow:hidden;' +
-          `background:${theme.background};color:${theme.text}`;
+          `color:${theme.text}`;
         return Editor.generateHtml(`<div style="${style}">${body}</div>`);
       }
     }),
@@ -1135,6 +1215,9 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           // Диапазон из одной даты сводим к одной метке.
           function range(value) {
             const [start, end] = String(value || '').split(' — ');
+            if (!tooltip.period_label && !data.grain && !/^\d{4}-\d{2}-\d{2}/.test(start)) {
+              return escapeHtml(value);
+            }
             const pair = end && start !== end;
             const dates = pair ? formatDate(start, true) + '–' + formatDate(end, true) :
               formatDate(start, false);
@@ -1229,7 +1312,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               42) : muted;
             return `<div style="padding-top:8px;margin-top:8px;border-top:1px solid ${border}">` +
               `<span style="color:${tone}">● </span>${escapeHtml(item.name)}` +
-              `<div style="${layout}">` + cell(currentLabel, now) +
+              `<div style="${layout}">` + cell(currentLabel, item.level?.detail || now) +
               (compare ? cell(previousLabel, prior) : '') +
               '</div>' + change(current, previous, item) + '</div>';
           }
@@ -1237,10 +1320,6 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           let body = '';
           if (id === 'chart-hint') {
             body = escapeHtml(data.subtitle);
-          } else if (/^legend-\d+$/.test(id)) {
-            const active = Number(id.slice(7)) === focus;
-            body = active ? (en ? 'Show all series' : 'Показать все ряды') :
-              (en ? 'Show only this series' : 'Показать только этот ряд');
           } else if (/^combo-bucket-\d+$/.test(id)) {
             const index = Number(id.slice('combo-bucket-'.length));
             if (index >= data.categories.length) return null;

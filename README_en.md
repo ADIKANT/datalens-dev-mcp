@@ -34,6 +34,7 @@ python3 -m venv .venv
 | Review an existing report | Share a link and request a read-only review. Trace one widget through its formula and fields to the source. Prepare a walkthrough of the changes for a demo. |
 | Check a share | Define the period and denominator. Compare the result to the ratio of sums with one group selected and again after reset. |
 | Create a JavaScript calendar | Specify the workload unit and a visual reference. Check the scale, tooltip and employee filter. |
+| Check a chart on resize | Narrow the widget, select a series in the legend, widen it and restore all series. Verify the outer labels and hovers. See `recipe_contract.render_check` in `dl_authoring_defaults(family=...)` for that family. |
 | Refine a tab in stages | Add value labels, then a switch for day, week, month, quarter and year. Keep manual sizes. Check linked charts after each change. |
 | Repair a report after a source migration | Identify new fields and affected entries. Check filters and manual edits. Publish the verified saved revision if requested. |
 

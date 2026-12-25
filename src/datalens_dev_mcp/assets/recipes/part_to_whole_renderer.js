@@ -58,10 +58,13 @@ module.exports = function partToWhole(data, config, layout) {
     row.fraction = total ? row.value / total : 0;
     row.share = pct(row.fraction * 100);
     row.quantity = quantity(row.value);
-    if (bars) row.tip.push([en ? 'Total' : 'Итого', amount(total)]);
+    row.tip.push([en ? 'Total' : 'Итого', amount(total)]);
     row.tip.push([en ? 'Share of total' : 'Доля от итога', row.share]);
   }
+  // @include legendEvents
+  const action = layout.view === 'treemap' ? 'tiles' : 'slice';
   return {
+    ...legendEvents(model, bars ? [] : rows.map(row => row.label), action),
     tooltip: rowTooltip(rows),
     render: Editor.wrapFn({
       args: [model],
@@ -130,17 +133,66 @@ module.exports = function partToWhole(data, config, layout) {
           });
           return frame(unit + body.join(''));
         }
-        // Подписи остаются в отдельной колонке. Они не обрезаются у края сектора.
-        const side = width >= 480;
+        // @include legendFocus
+        const interactive = canSelect(model);
+        const tree = model.view === 'treemap';
+        const focus = tree ? -1 : legendFocus(model);
+        // Количество и доля остаются снаружи сектора. Длинное имя переносится по словам.
+        const figures = visible ? rows.reduce((n, row) => Math.max(n, row.mark.length), 0) :
+          0;
+        const tableWidth = 10 + 65 + 3 * 12 + figures * 7 + 48;
+        const side = model.showLegend && width >= 150 + 14 + tableWidth;
+        const unit = visible && model.unit ?
+          `<div style="color:${sub}">${esc(model.unit)}</div>` : '';
+
+        // В список попадают и нулевые категории без видимой площади на графике.
+        function breakdown() {
+          const slim = width < tableWidth;
+          return unit + rows.map(row => {
+            const selected = focus === row.id;
+            const cols = slim ? '10px minmax(0,1fr) auto' :
+              '10px minmax(0,1fr) auto auto';
+            const style = 'display:grid;grid-template-columns:' + cols +
+              ';column-gap:12px;align-items:center;min-height:30px;border-bottom:1px solid ' +
+              border + (selected ? ';font-weight:700;background:' + tint : '') +
+              (!tree && interactive ? ';cursor:pointer' : '');
+            const fixed = 'pointer-events:none;text-align:right;white-space:nowrap';
+            const quantity = visible ? esc(row.mark) : '';
+            const start = slim ? ';grid-column:2;text-align:left;white-space:normal' :
+              '';
+            const hint = !tree && interactive ? ' title="' + (selected ?
+              (en ? 'Clear highlight' : 'Снять выделение') :
+              (en ? 'Highlight segment' : 'Выделить сектор')) + '"' : '';
+            return `<div ${key(row)}${hint} style="${style}">` +
+              `<span style="pointer-events:none">${dot(row.tone)}</span>` +
+              `<span style="pointer-events:none">${esc(row.label)}</span>` +
+              `<b style="${fixed}${start}">${quantity}</b>` +
+              `<span style="${fixed};min-width:47px">${esc(row.share)}</span></div>`;
+          }).join('');
+        }
         const reserved = side || !model.showLegend ? 6 : rows.length * 29 +
           (visible && model.unit ? 20 : 0) + 18;
-        const size = Math.max(100, Math.min(height - reserved, side ? width * 0.45 : width,
-          side ? 420 : 254));
+        const room = side ? Math.min(width * 0.49, width - tableWidth - 14) : width;
+        const size = Math.min(room, Math.max(110, height - reserved));
         const radius = size / 2 - 4;
         const items = rows.filter(row => row.value > 0);
         let shapes = '';
         let center = '';
-        if (model.view === 'treemap') {
+        if (tree) {
+          const listing = interactive && Chart.getState()?.tileList === model.legendKey;
+          const button = listing ? (en ? 'Tiles' : 'Блоки') : (en ? 'List' : 'Список');
+          const id = listing ? 'legend-view-tiles' : 'legend-view-list';
+          const style = 'border:1px solid ' + border + ';padding:4px 10px;' +
+            'cursor:pointer;border-radius:6px;font-weight:600;white-space:nowrap';
+          const bar = 'display:flex;align-items:center;justify-content:space-between;' +
+            'gap:12px;margin-bottom:6px;min-height:29px';
+          const scale = en ? 'Tile area' : 'Площадь блока';
+          const heading = listing ? (en ? 'All groups' : 'Все группы') :
+            (model.unit ? scale + ', ' + esc(model.unit) : (en ? 'Area by value' :
+              'Площадь по величине'));
+          const toolbar = interactive ? `<div style="${bar}"><span>${heading}</span>` +
+            `<span data-id="${id}" style="${style}">${button}</span></div>` : '';
+          if (listing) return frame(toolbar + breakdown());
           let complete = visible && items.length === rows.length;
           // Делим большую сторону прямоугольника пропорционально сумме значений каждой части.
           function tiles(list, x, y, w, h) {
@@ -183,11 +235,16 @@ module.exports = function partToWhole(data, config, layout) {
               tiles(a, x, y, w, h * split) + tiles(b, x, y + h * split, w, h * (1 - split));
           }
           const sorted = [...items].sort((a, b) => b.value - a.value);
-          const full = tiles(sorted, 0, 0, width, height);
-          if (complete || !model.showLegend) {
-            return frame(`<svg width="${width}" height="${height}"` +
+          const lines = Math.max(1, Math.ceil(heading.length * 7 / Math.max(40, width -
+            84)));
+          const toolbarHeight = Math.max(30, lines * 17) + 6;
+          const h = interactive ? Math.max(60, height - toolbarHeight) : height;
+          const full = tiles(sorted, 0, 0, width, h);
+          if (interactive || complete || !model.showLegend) {
+            return frame(toolbar + `<svg width="${width}" height="${h}"` +
               ` style="display:block">${full}</svg>`);
           }
+          // Без поддержки кликов мелкие и нулевые группы остаются в статичной легенде.
           shapes = tiles(sorted, 0, 0, size, size);
         } else {
           const c = size / 2;
@@ -196,7 +253,10 @@ module.exports = function partToWhole(data, config, layout) {
           let angle = 0;
           for (const row of items) {
             const end = angle + 2 * Math.PI * row.fraction;
-            const fill = `fill="${row.tone}" stroke="${back}" stroke-width="1.5"`;
+            const picked = focus === row.id;
+            const fill = `fill="${row.tone}" stroke="${picked ? ink : back}"` +
+              ` stroke-width="${picked ? 3 : 1.5}"` +
+              (interactive ? ' style="cursor:pointer"' : '');
             const arc = `A${radius},${radius} 0 ${row.fraction>0.5?1:0} 1 ${point(end)}`;
             const path = `M${c},${c} L${point(angle)} ${arc} Z`;
             shapes += items.length === 1 ?
@@ -215,26 +275,12 @@ module.exports = function partToWhole(data, config, layout) {
         const chart =
           `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" ` +
           `style="flex:none">${shapes}${center}</svg>`;
-        const list = rows.map(row => {
-          const style =
-            'display:grid;grid-template-columns:10px minmax(45px,1fr) auto auto;' +
-            'gap:8px;align-items:center;min-height:29px;border-bottom:1px solid ' +
-            border;
-          const fixed = 'pointer-events:none;white-space:nowrap;text-align:right';
-          return `<div ${key(row)} style="${style}">` +
-            `<span style="pointer-events:none">${dot(row.tone)}</span>` +
-            `<span style="pointer-events:none">${esc(row.label)}</span>` +
-            `<b style="${fixed}">${visible?esc(row.mark):''}</b>` +
-            `<span style="${fixed};min-width:47px">${esc(row.share)}</span></div>`;
-        }).join('');
-        const unit = visible && model.unit ?
-          `<div style="color:${sub}">${esc(model.unit)}</div>` : '';
         const body = 'display:flex;gap:14px;align-items:center;min-height:100%;' +
           'justify-content:center;flex-direction:' + (side ? 'row' : 'column');
         const panel = 'font-size:12px;flex:1;min-width:0;align-self:' +
-          (side ? 'center;max-width:340px' : 'stretch');
+          (side ? 'center' : 'stretch');
         return frame(`<div style="${body}">${chart}` +
-          (model.showLegend ? `<div style="${panel}">${unit}${list}</div>` : '') +
+          (model.showLegend ? `<div style="${panel}">${breakdown()}</div>` : '') +
           '</div>');
       }
     })

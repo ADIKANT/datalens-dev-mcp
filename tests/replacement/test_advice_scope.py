@@ -57,6 +57,40 @@ def test_static_sql_checks_delimiters_across_fragments_without_assuming_dynamic_
     assert not issues("'SELECT (x) AS y -- )'")
 
 
+def test_canvas_width_and_control_advice_ignore_static_legends_icons_and_data():
+    from datalens_dev_mcp.editor.analysis import source_advice
+
+    def warnings(js):
+        return [(w["code"], w["path"]) for w in source_advice(js, "tabs/prepare.js")
+                if w["code"].startswith("editor_")]
+
+    fixed = """const width = Math.max(size.width, categories.length * 80);
+const canvas = 'width:100%;height:100%;min-width:' + width + 'px';
+Editor.generateHtml('<svg style="' + canvas + '"></svg>');"""
+    assert warnings(fixed) == [("editor_svg_fit_review", "tabs/prepare.js/2")]
+    assert warnings(fixed.replace(" + width + ", " + (dense ? width : 0) + ")) == []
+    assert warnings("Editor.generateHtml('<svg width=\"540\" height=\"250\"></svg>')") == [
+        ("editor_svg_fit_review", "tabs/prepare.js/1")]
+    for other in (
+        '<div style="min-width:298px"><svg width="12"></svg></div>',
+        '<table style="min-width:620px"></table><svg width="16"></svg>',
+        '<svg width="700" style="width:100%"></svg>',
+        '<div data-id="scale">Scale</div>',
+    ):
+        assert not warnings("Editor.generateHtml('" + other + "')")
+    assert not warnings("// " + fixed.splitlines()[2])
+    control = """const button = 'display:inline-flex;position:relative;z-index:1;' +
+  'cursor:pointer;';
+Editor.generateHtml('<span data-id="mode" style="' + button + '">List</span>');"""
+    assert warnings(control) == [("editor_interaction_review", "tabs/prepare.js/2")]
+    handler = "\nmodule.exports = {tooltip: tip, events: {click: wrapped}};"
+    assert warnings(control + handler) == [("editor_hit_target_review", "tabs/prepare.js/2")]
+    assert not warnings(control.replace("inline-flex", "table-cell") + handler)
+    assert not warnings(control.replace("cursor:pointer;", "cursor:pointer;pointer-events:none;") + handler)
+    assert not warnings(control.replace("z-index:1;", "") + handler)
+    assert not warnings(control + "\nmodule.exports = {events: {click: wrapped}}")
+
+
 def test_selector_advice_follows_the_member_and_ignores_unrelated_edits():
     from test_authoring_standards import _item
 

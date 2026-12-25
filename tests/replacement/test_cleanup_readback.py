@@ -6,8 +6,9 @@ from datalens_dev_mcp.objects.cleanup import CleanupService
 from datalens_dev_mcp.operation_store import compact_operation
 
 
-@pytest.mark.parametrize("phase", ["object", "relations"])
-@pytest.mark.parametrize("delay", [None, 15])
+@pytest.mark.parametrize("phase, delay", [
+    ("object", None), ("object", 15), ("relations", None), ("relations", 15), ("local", 2),
+])
 def test_rate_limit_stops_discovery_and_keeps_unread_scope(phase, delay):
     reader = Reader()
     seen = []
@@ -21,6 +22,9 @@ def test_rate_limit_stops_discovery_and_keeps_unread_scope(phase, delay):
 
     def relations(identity, **_):
         seen.append(("relations", identity))
+        if phase == "local":
+            return {"complete": False, "code": "rate_limited", "stage": "local_rate_limit",
+                    "response_received": False, "dispatch_state": "not_dispatched", "retry_after_sec": delay}
         return {"complete": False, "http_status": 429, "retry_after_sec": delay, "response_received": True}
 
     reader.object_get, reader.object_relations = get, relations
@@ -28,9 +32,14 @@ def test_rate_limit_stops_discovery_and_keeps_unread_scope(phase, delay):
         [{"object_type": "dataset", "object_id": "shared"}],
         preserve_roots=[{"object_type": "dashboard", "object_id": "dash"}],
     )
-    assert seen == [("object", "dash")] + ([("relations", "dash")] if phase == "relations" else [])
+    assert seen == [("object", "dash")] + ([] if phase == "object" else [("relations", "dash")])
     assert not preview["complete"] and preview["code"] == "rate_limited" and not preview["delete"]
-    assert len(preview["issues"]) == 1 and preview["issues"][0]["http_status"] == 429
+    issue, = preview["issues"]
+    if phase == "local":
+        assert "http_status" not in issue and not issue.get("provider_code")
+        assert issue["stage"] == "local_rate_limit" and issue["response_received"] is False
+    else:
+        assert issue["http_status"] == 429 and issue["response_received"] is True
     assert preview.get("retry_after_sec") == delay
     assert ("retry_after_sec" in preview) == (delay is not None)
     assert preview["progress"]["remaining_read_count"] == (5 if phase == "object" else 4)

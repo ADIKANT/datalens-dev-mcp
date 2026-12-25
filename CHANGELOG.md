@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.18.0
+
+- Fit Editor plots to the current widget size, keep both labels in narrow pairs and show a constant target once. Distinct targets retain separate keys, values on hover and raw export.
+- Distinguish the local Cloud request limit from an HTTP 429 response. Preserve verified deletions when a preflight read stops a cleanup batch.
+- Select and restore series, sectors and flows. Switch between treemap tiles and the full list. Keep group totals and numeric scales stable when highlighting a contribution.
+- Add `normalized-column` for ordered parts of an additive whole. Distinguish missing parts, zeros and a zero total. Show the metric and observed period in KPI tooltips and respect explicit precision for quantities in thousands.
+- Give chart-specific checks in `recipe_contract.render_check` and warn about fixed SVG widths, conflicting pointer targets, missing actions and hidden widget titles. Existing charts retain their saved code.
+
 ## 1.17.0
 
 - Choose automatic series and KPI colors against light and dark DataLens backgrounds. Keep explicit colors and report both contrast ratios, the affected theme and an alternative where a single color can work.

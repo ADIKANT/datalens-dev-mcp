@@ -25,6 +25,7 @@ from datalens_dev_mcp.authoring.template_bindings import (
     template_layouts,
     template_params,
 )
+from datalens_dev_mcp.authoring.visual_advice import render_check
 
 
 @lru_cache(maxsize=32)
@@ -196,6 +197,7 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
         })
     return {"recipe_id": recipe_id, "technology": recipe["technology"],
             "object_type": recipe["object_type"], "bindings_schema": schema,
+            "render_check": render_check(recipe_id),
             "example": deepcopy(recipe["example"]),
             "source_routes": sources,
             **({"templates": templates, "template_layouts": template_layouts(recipe_id),
@@ -815,10 +817,18 @@ def _bind_contract(contract: Mapping[str, Any], bindings: Mapping[str, Any],
         raise ValueError("metric/value_scale must be fraction or percent")
     if kind and scale:
         raise ValueError("Use either metric/number_kind or metric/value_scale")
-    if kind and "precision" not in configured and type(metric.get("precision")) is not int:
-        labels["precision"] = 0 if kind == "count" else 2
-        if kind == "volume":
-            labels["compact_volume"] = True
+    if "precision" not in configured and type(metric.get("precision")) is not int:
+        # The source already returns thousands. A count in pieces still uses whole numbers.
+        thousands = re.fullmatch(
+            r"(?:тыс\.?|thousand)(?:\s+(?:[^\W\d_]+\.?|[₽$€]))?|(?:RUB|USD|EUR)\s+thousand",
+            str(labels.get("unit")).strip(), re.IGNORECASE,
+        )
+        if thousands and not scale and kind != "unit_price":
+            labels["precision"] = 1
+        elif kind:
+            labels["precision"] = 0 if kind == "count" else 2
+            if kind == "volume":
+                labels["compact_volume"] = True
     if scale or metric.get("unit") == "%":
         labels["value_scale"] = scale or "percent"
         labels["unit"] = "%"

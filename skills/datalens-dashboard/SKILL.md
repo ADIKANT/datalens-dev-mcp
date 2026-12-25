@@ -7,6 +7,8 @@ description: Use when composing, updating, or visually verifying DataLens report
 
 Decide what should change on screen and which independent value or reference will confirm it. Use [checks by change](references/decision-quality.md#checks-by-change) for affected views. Report expected and observed behavior and any gap. An ordinary dashboard task requires no server test suite.
 
+For layout, migration or visual edits, check every affected view **inside its dashboard slot**, including alternate tabs. Each chart and table needs one readable title unless explicitly hidden. Compare the same widget before and after resizing, a real selection and reset. Check the last mark, tooltip, controls and usable table rows after the title and legend appear. Apply these checks to existing custom charts too.
+
 ## Choose the view
 
 For a new report, redesign or migration, [map the decisions and interactions](references/report-decisions.md) before placing widgets. [Choose the first screen](references/report-decisions.md#choose-the-first-screen) for the reader's task. Keep comparisons visible together. [Check shared and local controls](references/report-decisions.md#two-rankings-and-a-local-selector) against the values each must change or preserve. Use the same guide when reviewing repeated tabs, incomplete hints, overlapping labels or a changing denominator.

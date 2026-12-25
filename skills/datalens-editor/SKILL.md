@@ -7,13 +7,15 @@ description: Use when authoring or diagnosing DataLens JavaScript Editor table, 
 
 Use [technology and source selection](../datalens-inspect/SKILL.md#technology-and-source-selection) first. For an existing chart, go directly to [targeted edits](#targeted-edits) unless the user requests a redesign.
 
+For **every visual change**, including a copied or hand-edited renderer, keep the widget responsive and its controls usable. Record the initial view, make it narrower, select a series or change a mode if available, resize again, then restore the initial view. Check both edges, visible values and real pointer targets at each step. Follow the [resize and interaction checks](references/javascript.md#layout-checks-for-custom-editor-charts) even if validation is clean. A previous chart carries its own code after a plugin upgrade.
+
 For a version-sensitive edit, check the [active contract](../datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract) for the actual Editor method and `editor_variant`. Use only supported tabs. If validation returns `editor_contract_unavailable`, check `dl_capabilities(method="createEditorChart", editor_variant=...)` and the selected schema before editing any tab. A control can work without raw chart output. Keep its behavior and follow the [chart query checks](../datalens-inspect/references/direct-reads.md#installation-and-data-evidence).
 
 ## New charts and redesigns
 
 Start with the installed [template catalog](references/templates.md). Read `dl_authoring_defaults().editor_templates` once, then read `structuredContent.recipe_contract` from `dl_authoring_defaults(family=recipe_id)` once per selected family. Use the exact `bindings.template` name in `dl_compile_recipe`. Keep the packaged layout, legend, labels, hover, export, theme and empty states. Change the data, field roles, metric semantics, parameter values and business copy. Prefer a saved Dataset and `row_fields` when supported. If JavaScript is needed, confine it to the verified source and the data transform.
 
-Inspect the returned `placement`. Mark fixed examples in the widget hint when `source_kind="prepared"`. Map selector consumers to the actual dashboard items. Check both [calendar boundaries](references/templates.md#calendar-and-comparison) and at least one excluded chart through selection and reset.
+Read `recipe_contract.render_check` for the family and inspect the returned `placement`. Mark fixed examples in the widget hint when `source_kind="prepared"`. Map selector consumers to the actual dashboard items. Check both [calendar boundaries](references/templates.md#calendar-and-comparison) and at least one excluded chart through selection and reset.
 
 Reuse the same selection for equivalent widgets. A layout change needs an explicit user request. When a required behavior has no matching template, identify the exact gap and preserve the closest supported structure. Never silently replace a chart with handwritten rendering code. These rules apply after choosing the technology and leave small updates to existing objects on the narrow edit path.
 

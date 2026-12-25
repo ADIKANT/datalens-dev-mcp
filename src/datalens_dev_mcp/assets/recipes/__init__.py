@@ -35,6 +35,7 @@ def expand_fragments(template: str) -> str:
     root = files(__name__)
     fragments = {
         "// @include seriesToolbar": "series_toolbar.js",
+        "// @include legendEvents": "legend_events.js",
         "// @include legendFocus": "legend_focus.js",
         "// @include seriesColors": "series_colors.js",
         "// @include rowModel": "row_model.js",

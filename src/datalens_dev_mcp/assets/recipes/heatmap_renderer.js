@@ -140,7 +140,7 @@ module.exports = function renderHeatmap(data, presentation, metricLabel) {
         }
         const outer =
           `font:11px Inter,Arial,sans-serif;overflow:auto;isolation:isolate;color:${ink};` +
-          `height:100%;box-sizing:border-box;background:${base}`;
+          'height:100%;box-sizing:border-box';
         const table =
           `width:100%;min-width:${width}px;height:100%;` +
           'border-spacing:3px;table-layout:fixed';

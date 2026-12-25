@@ -207,6 +207,23 @@
         }
       }
     },
+    "normalized-column": {
+      "layout": {"view": "normalized_column"},
+      "example": {
+        "metric": {"label": "Заявки", "number_kind": "count", "additive": true},
+        "hint": "Доля канала среди всех заявок за месяц. Выбор канала сохраняет итог месяца.",
+        "prepared_data": {
+          "rows": [
+            {"label": "Янв", "series": "Сайт", "value": 40},
+            {"label": "Янв", "series": "Приложение", "value": 60},
+            {"label": "Фев", "series": "Сайт", "value": 50},
+            {"label": "Фев", "series": "Приложение", "value": 150},
+            {"label": "Мар", "series": "Сайт", "value": 90},
+            {"label": "Мар", "series": "Приложение", "value": 60}
+          ]
+        }
+      }
+    },
     "bullet-actual-target": {
       "layout": {"view": "bullet"},
       "example": {

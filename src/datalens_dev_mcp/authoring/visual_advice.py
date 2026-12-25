@@ -17,6 +17,38 @@ from datalens_dev_mcp.authoring.models import list_or_empty as _array
 from datalens_dev_mcp.authoring.models import mapping_or_empty as _mapping
 from datalens_dev_mcp.authoring.series import SERIES_CHARTS, measure_axis
 
+# One short, observable check per family. Compiling an artifact never establishes these results.
+_RENDER_CHECKS = {
+    "period_series": "Сузьте и снова расширьте тот же виджет. Сравните ширину страницы, виджета и SVG. "
+                     "Проверьте крайние группы, расстояние между числами и подсказки. "
+                     "Выберите ряд в легенде, измените размер и верните все ряды. Постоянную цель подпишите один раз.",
+    "category_chart": "Проверьте длинные названия и крайние значения при сужении. В группах выберите ряд и верните все. "
+                      "Для долей сверьте число и исходный итог группы до выбора и после него.",
+    "part_to_whole": "Сверьте долю с числом и итогом. У секторов проверьте выбор и снятие выделения через легенду. "
+                     "На карте блоков переключитесь в список и обратно, проверьте малые и нулевые группы.",
+    "distribution": "Измените размер и проверьте крайние точки и подписи осей. При выборе ряда сохраняйте "
+                    "масштаб обеих осей и площади кругов.",
+    "comparison_matrix": "После размещения заголовков посчитайте целые строки. Если их мало для сравнения, "
+                         "увеличьте высоту. Проверьте закрепление подписей и последнюю ячейку с прокруткой.",
+    "heatmap": "Сверьте крайние подписи и ячейки при сужении и прокрутке. Проверьте ноль, пропуск и смысл шкалы.",
+    "sankey": "На узком экране проследите поток от первого узла до последнего и сверьте суммы на развилке.",
+    "kpi_sparkline": "На самой узкой карточке проверьте заголовок, периоды, знак изменения и края тренда. "
+                     "Сравните размер цифр у соседних карточек.",
+    "selector": "Проверьте длинное значение, выбор и сброс во всех связанных виджетах.",
+    "selector_group": "После сужения группы проверьте последнюю кнопку, выбор, применение, сброс и все связанные виджеты.",
+    "source_status": "Измените ширину и проверьте полные даты, часовые пояса и состояние без данных.",
+}
+_TABLE_CHECK = ("Проверьте один видимый заголовок и посчитайте целые строки под шапкой. "
+                "После изменения размера проверьте крайние ячейки и сортировку. Сверьте итог и выгрузку.")
+
+
+def render_check(recipe):
+    if recipe in ("editor_table", "native_detail_table", "cross_tab_totals", "weekly_totals_table"):
+        return _TABLE_CHECK
+    if recipe in ("time_comparison", "categorical_bar"):
+        return "Проверьте начало и конец оси, крайние подписи, легенду и подсказки на узком и широком виджете."
+    return _RENDER_CHECKS.get(recipe) if isinstance(recipe, str) else None
+
 
 def _effective_wizard(wizard):
     from datalens_dev_mcp.wizard.authoring import resolve_wizard_presentation
@@ -158,7 +190,8 @@ def editor_display(recipe, bindings, contract, add):
         _axis_advice(slots, add)
     elif recipe in ("category_chart", "part_to_whole", "distribution", "sankey") and known:
         view = bindings.get("view")
-        if recipe == "distribution" or (recipe == "category_chart" and view not in ("grouped_bar", "stacked_100")):
+        if recipe == "distribution" or (recipe == "category_chart" and view not in (
+                "grouped_bar", "stacked_100", "normalized_column")):
             guid = _mapping(bindings.get("metric")).get("field_guid")
             if not split and isinstance(guid, str) and guid in known:
                 marks[f"{path}/{guid}"] = known[guid]

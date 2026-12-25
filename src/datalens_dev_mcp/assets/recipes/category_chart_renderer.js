@@ -25,7 +25,8 @@ module.exports = function categoryChart(data, config, layout) {
   model.showLegend = config.legend.mode !== 'hidden';
   const view = layout.view;
   model.view = view;
-  const stacked = view === 'stacked_100';
+  const vertical = view === 'normalized_column';
+  const stacked = vertical || view === 'stacked_100';
   if (!stacked && config.labels.visible) {
     const {
       unit,
@@ -131,13 +132,22 @@ module.exports = function categoryChart(data, config, layout) {
     hi = Math.max(hi, row.start, row.end, target || 0);
   }
   if (stacked && rows.some(row => row.value == null)) model.status = dataMessages(en).incomplete;
+  const seriesOrder = new Map(Array.from(names, (name, i) => [name, i]));
   model.groups = Array.from(categories, ([name, items]) => {
+    // Пропуск серии не означает нулевое количество. Сохраняем порядок периодов и слоев.
+    if (vertical) {
+      if (items.length !== names.size && !model.status) model.status = dataMessages(en)
+        .incomplete;
+      items.sort((a, b) => seriesOrder.get(a.series) - seriesOrder.get(b.series));
+    }
     const sum = items.reduce((s, item) => s + item.value, 0);
+    if (stacked && !Number.isFinite(sum)) model.status = dataMessages(en).incomplete;
     if (stacked)
       for (const item of items) {
         item.percent = sum > 0 ? 100 * item.value / sum : 0;
         item.share = sum ? pct(item.percent) : '–';
-        item.tip.push([en ? 'Share' : 'Доля', item.share]);
+        item.tip.push([en ? 'Share' : 'Доля', item.share],
+          [en ? 'Group total' : 'Итого в группе', amount(sum)]);
       }
     return {
       name,
@@ -163,13 +173,20 @@ module.exports = function categoryChart(data, config, layout) {
   model.lo = lo;
   model.hi = hi;
   model.total = label(total);
+  // @include legendEvents
   return {
+    ...legendEvents(model, keys),
     tooltip: rowTooltip(rows),
     render: Editor.wrapFn({
       args: [model],
       fn: function(options, model) {
         // @include rowView
         // @include labelInk
+        // @include legendFocus
+        const focus = legendFocus(model);
+        // Выбираем готовые доли и сохраняем исходный итог каждой группы.
+        const selected = group => focus < 0 ? group.ids :
+          group.ids.filter(id => rows[id].series === model.legend[focus].label);
         const {
           view,
           groups,
@@ -186,7 +203,8 @@ module.exports = function categoryChart(data, config, layout) {
         const headers = view === 'grouped_bar' ? groups.length * 18 : 0;
         const count = rows.length + (view === 'waterfall' ? 1 : 0);
         // Проценты уже видны у каждой подписи. Остальные единицы указываем один раз.
-        const marked = view === 'stacked_100' || model.unit === '%' && visible;
+        const vertical = view === 'normalized_column';
+        const marked = vertical || view === 'stacked_100' || model.unit === '%' && visible;
         const unit = marked ? '' : model.unit;
         const caption = view === 'pareto' ? (en ? 'Cumulative share' : 'Накопленная доля') :
           view === 'funnel' ? (en ? 'Share of first stage' : 'От первой ступени') : '';
@@ -221,31 +239,68 @@ module.exports = function categoryChart(data, config, layout) {
               `<span style="${plate}">${visible?esc(row.mark):''}</span></div>` +
               `</div><b style="${metric};pointer-events:none">${esc(row.share)}</b></div>`;
           }).join('');
-        } else if (view === 'stacked_100') {
-          html = groups.map(group => {
-            const pieces = group.ids.map(id => {
+        } else if (vertical || view === 'stacked_100') {
+          const pitch = width / Math.max(1, groups.length);
+          const gap = Math.min(8, pitch * .12);
+          const slot = pitch - gap * 2;
+          const axis = vertical ? 'height:' : 'width:';
+          const track = 'display:flex;border-radius:4px;overflow:hidden;background:' + tint;
+          const direction = vertical ? ';flex-direction:column-reverse' : ';height:30px';
+          const band = vertical ? ';margin:0 ' + gap + 'px' : '';
+          const cols = groups.map((group, index) => {
+            const ids = selected(group);
+            const picked = focus < 0 ? null : rows[ids[0]];
+            const pieces = ids.map(id => {
               const row = rows[id];
+              const inset = vertical ? '0 -1px ' : '1px 0 ';
               const style =
-                'height:30px;box-sizing:border-box;display:grid;place-items:center;' +
-                'box-shadow:inset 1px 0 ' + back + ';background:' + row.tone +
-                ';width:' + row.percent +
-                '%;overflow:hidden';
-              const fits = (width - 14) * row.percent / 100 > row.share.length * 7 +
-                14;
+                'min-height:0;min-width:0;box-sizing:border-box;display:grid;place-items:center;' +
+                'box-shadow:inset ' + inset + back + ';background:' + row.tone +
+                ';' +
+                axis + row.percent + '%;overflow:hidden';
+              const room = row.share.length * 7 + 14;
+              const fits = vertical ? slot >= room && row.percent * (height -
+                legendHeight -
+                32) / 100 >= 24 : (width - 14) * row.percent / 100 > room;
               const badge = 'font-weight:600;background:' + back +
-                ';padding:1px 4px;border-radius:3px';
+                ';padding:1px 4px;border-radius:3px;white-space:nowrap';
               return `<div ${key(row)} style="${style}">` +
-                (fits && visible ?
+                (fits && visible && focus < 0 ?
                   `<span style="${badge};pointer-events:none">${esc(row.share)}</span>` :
                   '') +
                 '</div>';
-            });
-            const style = 'display:flex;border-radius:4px;overflow:hidden;background:' +
-              tint;
-            return '<div style="padding:6px 0"><div style="margin-bottom:4px">' + esc(
-                group.name) +
-              `</div><div style="${style}">${pieces.join('')}</div></div>`;
+            }).join('');
+            const hit = picked ? ' ' + key(picked) : '';
+            const share = picked?.share || '—';
+            if (!vertical) {
+              const detail = focus >= 0 && visible ? ' (' + esc(share) + ')' : '';
+              return '<div style="padding:6px 0"><div' + hit +
+                ' style="margin-bottom:4px">' +
+                esc(group.name) + detail +
+                `</div><div style="${track}${direction}">${pieces}</div></div>`;
+            }
+            // В выбранном ряду длина столбца по-прежнему выражает долю во всей группе.
+            const cell = 'grid-column:' + (index + 1) +
+              ';min-width:0;text-align:center;';
+            const top = cell + 'grid-row:1;font-weight:600;white-space:nowrap';
+            const detail = focus >= 0 && visible && pitch >= share.length * 7 + 4 ?
+              `<div${hit} style="${top}">${esc(share)}</div>` : '';
+            const empty = focus < 0 && ids.every(id => rows[id].value === 0);
+            const base = empty ? '<div ' + key(rows[ids[0]]) + '>—</div>' : pieces;
+            const col = cell + 'grid-row:2;' + track + direction + band;
+            const name = cell +
+              'grid-row:3;white-space:nowrap;text-overflow:ellipsis;' +
+              'overflow:hidden;margin:3px 2px 0';
+            return detail + `<div style="${col}">${base}</div>` +
+              `<div style="${name}" title="${esc(group.name)}">${esc(group.name)}</div>`;
           }).join('');
+          if (vertical) {
+            const grid =
+              'display:grid;flex:1;grid-template-rows:auto minmax(80px,1fr) auto;' +
+              'grid-template-columns:repeat(' + groups.length + ',minmax(0,1fr))';
+            return frame(`<div style="${grid}">${cols}</div>`, focus, canSelect(model));
+          }
+          html = cols;
         } else {
           // @include barColumns
           const pareto = view === 'pareto';
@@ -294,7 +349,9 @@ module.exports = function categoryChart(data, config, layout) {
           html = groups.map(group => {
             const grouped = view === 'grouped_bar';
             const title = grouped ? '<b>' + esc(group.name) + '</b>' : '';
-            return title + group.ids.map(id => bar(rows[id], grouped ? rows[id].series :
+            const ids = selected(group);
+            if (!ids.length) return title + '<div>—</div>';
+            return title + ids.map(id => bar(rows[id], grouped ? rows[id].series :
               group.name)).join('');
           }).join('');
           if (view === 'waterfall') {
@@ -308,7 +365,8 @@ module.exports = function categoryChart(data, config, layout) {
         }
         const heading = units ? '<div style="color:' + sub + ';text-align:right">' + esc(
           units) + '</div>' : '';
-        return frame(heading + '<div style="min-width:' + min + 'px">' + html + '</div>');
+        return frame(heading + '<div style="min-width:' + min + 'px">' + html + '</div>',
+          focus, canSelect(model));
       }
     })
   };

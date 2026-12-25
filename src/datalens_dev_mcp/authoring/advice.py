@@ -10,7 +10,7 @@ from typing import Any
 from datalens_dev_mcp.authoring.models import list_or_empty as _array
 from datalens_dev_mcp.authoring.models import mapping_or_empty as _mapping
 from datalens_dev_mcp.authoring.series import series_legend
-from datalens_dev_mcp.authoring.visual_advice import editor_display, wizard_display
+from datalens_dev_mcp.authoring.visual_advice import editor_display, render_check, wizard_display
 from datalens_dev_mcp.editor.analysis import has_copy_separator, source_advice
 
 
@@ -177,14 +177,8 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
                 )
             if not metric.get("direction") and not comparison.get("direction"):
                 add("metric_direction_unknown", "bindings/metric", "Уточните, означает ли рост показателя улучшение.")
-        if draft.get("recipe_id") in {
-            "kpi_sparkline",
-            "period_series",
-            "heatmap",
-            "time_comparison",
-            "categorical_bar",
-        }:
-            add("visual_review_required", "visual_contract/labels", "Проверьте подписи в реальных размерах виджета.")
+        if check := render_check(draft.get("recipe_id")):
+            add("visual_review_required", "visual_contract/labels", check)
     wizard = _mapping(draft.get("wizard"))
     roles = _mapping(wizard.get("roles"))
     wizard_display(wizard, roles, add)
@@ -493,6 +487,12 @@ def _chart_inputs(items):
     }
 
 
+def _hidden_title(path, add):
+    add("widget_title_hidden_review", path,
+        "Название виджета скрыто. Проверьте, что график или таблица показывает название внутри. "
+        "Иначе включите заголовок виджета и проверьте высоту. Общий заголовок дашборда задается отдельно.")
+
+
 def _native_widgets(data: Mapping, previous: Mapping, add) -> None:
     # Raw copies bypass the typed default. Leave explicit settings and unrelated patches alone.
     if (_array(data.get("tabs")) and _mapping(data.get("settings")).get("hideDashTitle") is False
@@ -536,10 +536,18 @@ def _native_widgets(data: Mapping, previous: Mapping, add) -> None:
                 if item.get("type") != "widget":
                     continue
                 old_tabs = _by_id(_widget_tabs(prior))
+                hidden = kind == "dashboard" and _mapping(item.get("data")).get("hideTitle") is True
+                was_hidden = _mapping(prior.get("data")).get("hideTitle") is True
                 for k, chart in enumerate(_widget_tabs(item)):
                     if not isinstance(chart, Mapping) or not isinstance(chart.get("id"), str):
                         continue
                     original = old_tabs.get(chart["id"])
+                    # A visibility-only patch can leave all the tab metadata unchanged.
+                    if hidden and chart.get("chartId") and (
+                        not was_hidden or (original or {}).get("chartId") != chart["chartId"]
+                    ):
+                        _hidden_title(f"{path}/items/{j}/data/hideTitle", add)
+                        hidden = False
                     if original is not None and all(
                         chart.get(key) == original.get(key) for key in ("chartId", "title", "hint", "enableHint")
                     ):
@@ -632,15 +640,23 @@ def _draft_widgets(spec: Mapping, registry, add) -> None:
                         )
             elif item.get("kind") == "chart":
                 try:
-                    policy = chart_presentation(spec, item)["hint"]
+                    presentation = chart_presentation(spec, item)
+                    policy = presentation["hint"]
                 except (ValueError, TypeError, OSError):
                     continue
+                title = presentation["visible_title"]
+                own = title.get("visible") and title.get("owner") in ("chart", "body")
+                native = title.get("visible") and title.get("owner") == "widget"
+                if not own and not item.get("show_title", native):
+                    _hidden_title(path + "/show_title", add)
                 _widget_copy(item, path, add, hint=item.get("hint", policy.get("text")))
                 if policy.get("enabled") and policy.get("owner") == "widget":
                     hint = item.get("hint", policy.get("text"))
                     if not isinstance(hint, str) or not hint.strip():
                         _missing_hint(path, add)
             elif item.get("kind") == "chart_group":
+                if item.get("show_title") is False:
+                    _hidden_title(path + "/show_title", add)
                 for k, chart in enumerate(_array(item.get("charts"))):
                     hint = _mapping(chart).get("hint")
                     _widget_copy(_mapping(chart), f"{path}/charts/{k}", add, hint=hint)

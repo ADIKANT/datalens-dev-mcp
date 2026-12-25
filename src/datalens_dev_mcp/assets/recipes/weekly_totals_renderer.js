@@ -156,7 +156,7 @@ module.exports = function renderWeeklyTotals(data, config) {
         const spacing = presentation.geometry.spacing;
         const style =
           'box-sizing:border-box;width:100%;height:100%;min-height:0;display:flex;' +
-          `flex-direction:column;padding:${spacing}px;background:${surface};color:${ink};` +
+          `flex-direction:column;padding:${spacing}px;color:${ink};` +
           'font-family:Inter,Arial,sans-serif;overflow:hidden';
         const scroll =
           'min-height:0;width:100%;overflow:auto;border-radius:8px;flex:1 1 auto';

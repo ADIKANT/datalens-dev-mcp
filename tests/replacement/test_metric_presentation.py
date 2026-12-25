@@ -36,6 +36,24 @@ def test_fraction_matrix_uses_points_for_gap_and_percent_for_change():
     assert out["raw"][1] == ["North", .8004, .8]
 
 
+def test_card_and_trend_tooltips_identify_the_measure_and_only_observed_periods():
+    def chart(**fields):
+        return compile_recipe("kpi_sparkline", {
+            "template": "kpi-value-sparkline", "metric": {"label": "Заявки <A>"},
+            "prepared_data": {"value": 128, "points": [{"date": "2025-06-15", "value": 79}], **fields},
+        })["draft"]
+
+    draft = chart(current_period="09.06–15.06")
+    summary = runtime(draft, focus="kpi-value")["tip"]
+    point = runtime(draft, focus="sparkline-point-0")["tip"]
+    for tip in (summary, point):
+        assert tip.count("Заявки &lt;A&gt;") == 1 and "<A>" not in tip
+    assert "09.06–15.06" in summary and "128" in summary
+    assert "2025-06-15" in point and "79" in point and "09.06–15.06" not in point
+    undated = runtime(chart(), focus="kpi-value")["tip"]
+    assert "Значение" in undated and "Период" not in undated and "2025-06-15" not in undated
+
+
 def test_units_keep_price_digits_and_round_only_the_volume_label():
     price = card({"number_kind": "unit_price", "unit": "€/kg"}, 107.29, 105.05)
     assert "107,29" in price["html"] and "105,05" in price["tip"]
@@ -48,6 +66,21 @@ def test_units_keep_price_digits_and_round_only_the_volume_label():
     count = card({"number_kind": "count"}, 1234, 1199)
     assert re.search(r">1 234<", count["html"])
     assert "01.05–07.05" in count["html"]
+
+
+def test_explicit_thousands_are_display_units_and_raw_counts_keep_their_scale():
+    for unit, kind in (("тыс. шт.", "count"), ("тыс. т", "volume"), ("тыс. ₽", None)):
+        metric = {"unit": unit, **({"number_kind": kind} if kind else {})}
+        scaled = card(metric, 154.26, 140.83)
+        assert "154,3" in scaled["html"] and "140,8" in scaled["tip"]
+        assert "154.26" in str(scaled["raw"])
+        assert "154,26" in card({**metric, "precision": 2}, 154.26, 140.83)["html"]
+        assert "154,3" not in card(metric, 154.26, 140.83, labels={"precision": 0})["html"]
+    assert "154,26" in card({"unit": "тыс. ₽", "number_kind": "unit_price"}, 154.26, 140.83)["html"]
+    paired = card({"unit": "тыс. заказов"}, 10.24, 10.22)
+    assert all(v in paired["html"] for v in ("10,24", "10,22"))
+    counts = card({"number_kind": "count", "unit": "шт."}, 10240, 10220)
+    assert "10 240" in counts["html"] and "10 220" in counts["html"]
 
 
 @pytest.mark.parametrize("scale,now,prior,left,right,delta", [
@@ -117,6 +150,41 @@ def test_period_legend_focus_restore_and_filter_change_do_not_reassign_data():
     assert "Red" in filtered["tip"] and "Teal" in filtered["tip"]
     hidden = runtime(build(["Red", "Blue"], legend={"mode": "hidden"}), focus="combo-bucket-0")
     assert 'data-id="legend-' not in hidden["html"] and "Red" in hidden["tip"]
+
+
+def test_targets_share_only_a_caption_and_keep_exact_values_on_hover_and_export():
+    def build(levels, **style):
+        return compile_recipe("period_series", {
+            "metric": {}, "date": {}, "comparison": {},
+            "prepared_data": {
+                "categories": ["East", "North", "South"],
+                "series": [{"name": "Count", "type": "bar", "values": [60, 71, 68]}] + [
+                    {"name": name, "type": "line", "values": values, "role": "target",
+                     "format": "percent", "unit": "%"} for name, values in levels.items()
+                ],
+            },
+        }, {"labels": {"percent_precision": 1}, **style})["draft"]
+
+    levels = {"Goal": [61.73] * 3, "Plan": [61.71] * 3}
+    chart = build(levels)
+    result = runtime(chart, focus="combo-bucket-2")
+    assert result["html"].count("61,7%") == 1
+    assert all(s in result["tip"] for s in ("South", "61,73%", "61,71%"))
+    assert "Период South" not in result["tip"] and "День South" not in result["tip"]
+    hidden = runtime(build(levels, labels={"visible": False, "percent_precision": 1}),
+                     focus="combo-bucket-1")
+    assert "61,7%" not in hidden["html"] and "61,73%" in hidden["tip"]
+    assert all(n in str(result["raw"]) for n in ("61.73", "61.71"))
+    focused = runtime(chart, focus="combo-bucket-2", clicks=["legend-2"])
+    assert "61,71%" in focused["tip"] and "61,73%" not in focused["tip"]
+    assert focused["html"].count("61,7%") == 1 and "font-weight=\"600\"" not in focused["html"]
+    assert focused["raw"] == result["raw"]
+    fixed = runtime(build({"Goal": [40] * 3}, legend={"mode": "hidden"}), width=720)
+    assert fixed["html"].count(">40,0%</text>") == 1
+    for changing in ([61.71, 61.73, 61.72], [61.71, None, 61.71]):
+        varied = runtime(build({"Goal": changing}), width=720)
+        assert "Goal 61,7%" not in varied["html"]
+        assert varied["model"]["series"][1]["values"] == changing
 
 
 def test_complete_and_partial_weeks_show_both_bounds_without_fabricating_days():

@@ -235,6 +235,51 @@ def test_alias_preserve_identity_and_its_dependencies():
     assert {x["object_id"] for x in preview["preserve"]} == {"chart", "data"}
 
 
+def test_cloud_admission_after_verified_delete_preserves_evidence_and_remaining_scope(monkeypatch):
+    from datalens_dev_mcp.api import discovery
+    from datalens_dev_mcp.config import DataLensConfig
+    from datalens_dev_mcp.operation_store import compact_operation
+
+    p, service = setup()
+    clock = 1000.0
+    # Control just the rolling window. Operation deadlines still use the real clock.
+    monkeypatch.setattr(discovery, "time", type("Clock", (), {"monotonic": lambda: clock}))
+    limits = discovery.InstallationCapabilities(DataLensConfig(installation="yacloud"), automatic=False)
+    for _ in range(60):
+        limits.admit("getEditorChart")
+    get = p.object_get
+
+    def read(kind, uid, **kwargs):
+        if "board" in p.absent and uid == "chart":
+            limits.admit("getEditorChart")
+        return get(kind, uid, **kwargs)
+
+    p.object_get = read
+    roots = [obj("dashboard", "protected")]
+    candidates = [obj("dash", "board"), obj("widget", "chart"), obj("dataset", "data")]
+    plan = service.preview(candidates, preserve_roots=roots)
+    clock += 58
+    receipt = service.apply(plan, confirmed_delete=plan["delete"])
+    checked = service.reconcile(receipt["operation_id"])
+    for result in (receipt, compact_operation(checked)):
+        assert "fresh cleanup preview" in result["next_action"]
+        done, limited, later = result["results"]
+        assert done["absence_verified"] and done["status"] == "deleted"
+        assert limited["code"] == "rate_limited" and limited["retry_after_sec"] == 2
+        assert limited["stage"] == "local_rate_limit" and limited["response_received"] is False
+        assert "http_status" not in limited and not limited.get("provider_code")
+        assert all(item["dispatch_state"] == "not_dispatched" and item["effect_outcome"] == "not_applied"
+                   for item in (limited, later))
+        assert later["status"] == "skipped"
+    assert not checked["write_replayed"] and p.calls == ["board"]
+    clock += 2
+    p.edges.pop("board")
+    remaining = service.preview(candidates[1:], preserve_roots=roots)
+    assert remaining["delete"] == candidates[1:]
+    assert service.apply(remaining, confirmed_delete=remaining["delete"])["ok"]
+    assert p.calls == ["board", "chart", "data"]
+
+
 def test_consumer_first_even_with_reversed_inventory():
     p, service = setup()
     get = p.object_get
