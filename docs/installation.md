@@ -74,6 +74,8 @@ codex plugin add datalens-dev-mcp@datalens-local
 4. Use the external [Cloud profile](access_en.md#cloud) with the supplied organization ID. With an authorized `yc` profile, set `DATALENS_ENABLE_TOKEN_REFRESH_ON_401=true` for that profile. The server obtains short-lived credentials. Leave interactive sign-in to the account holder. Keep the global CLI profile unchanged. For [Enterprise](access_en.md#enterprise) use the selected endpoint and one existing authentication method.
 5. Verify the launcher, the loaded skills and access as described above. If the open client still has an older version, report the local probe and that client separately. Reconnect just this MCP registration when available. Use only authorized reads to check access. Finish with the active version, authentication outcome and any remaining sign-in or restart step.
 
+The `stdio` launcher in the wheel handles Codex connection leases. When Codex negotiates `2026-07-28` and `codex/connection-lease`, the launcher reads the tool catalog with a temporary process and closes it. Each chat starts its own worker on the first tool call. Releasing the lease lets accepted calls finish and closes that worker. Clients that start with `initialize` keep the regular MCP session. Refresh the wheel and the plugin together. The existing `stdio` registration uses the updated launcher on its next connection.
+
 ## Candidate build attribution
 
 Build from a clean feature commit with `python -m build`. The setuptools build

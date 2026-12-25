@@ -4,7 +4,7 @@ import hashlib
 import json
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from copy import deepcopy
@@ -1764,7 +1764,7 @@ def _run_domain_request(request: dict[str, Any], cancellation: Event,
         request_cancellation.reset(token)
 
 
-def serve_stdio() -> None:
+def serve_stdio(lines: Iterable[str] | None = None) -> None:
     # One domain worker owns the SDK, credential refresh and runtime registry.
     # No domain queue: a slow provider cannot consume unbounded pending work.
     output_lock, active_lock = Lock(), Lock()
@@ -1795,7 +1795,7 @@ def serve_stdio() -> None:
                 active.pop(request.get("id"), None)
 
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="datalens-domain") as worker:
-        for line in sys.stdin:
+        for line in sys.stdin if lines is None else lines:
             try:
                 request = json.loads(line)
                 if not isinstance(request, dict):

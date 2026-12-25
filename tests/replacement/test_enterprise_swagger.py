@@ -250,7 +250,7 @@ def test_safe_cli_checks_swagger_without_credential_or_rpc(monkeypatch, capsys, 
     doc["components"]["schemas"]["GetWorkbookArgs"]["required"].append("private_field")
     path = _export(tmp_path, doc)
     cfg = config(DATALENS_SERVICE_ACCOUNT_KEY_FILE="private_unreadable_key", DATALENS_OPENAPI_FILE=path)
-    monkeypatch.setattr("datalens_dev_mcp.cli.DataLensConfig.from_env", lambda: cfg)
+    monkeypatch.setattr("datalens_dev_mcp.config.DataLensConfig.from_env", lambda: cfg)
 
     def no_network(*args, **kwargs):
         pytest.fail("Unexpected request during local comparison")

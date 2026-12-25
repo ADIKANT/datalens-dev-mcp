@@ -85,7 +85,7 @@ def test_named_compatibility_check_distinguishes_reviewed_extensions_from_unsupp
         assert rows[:len(present)] == verified
         assert all(r["availability"] == "not_available_in_installation" for r in rows[len(present):])
     cfg = installation("enterprise", api_version="2").runtime.config
-    monkeypatch.setattr("datalens_dev_mcp.cli.DataLensConfig.from_env", lambda: cfg)
+    monkeypatch.setattr("datalens_dev_mcp.config.DataLensConfig.from_env", lambda: cfg)
     assert main(["check-compatibility", shared]) == 2
     assert json.loads(capsys.readouterr().out)["error"] == "unknown_catalog_method"
 

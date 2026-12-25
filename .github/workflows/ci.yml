@@ -88,6 +88,7 @@ jobs:
           tests/replacement/test_runtime_owner.py
           tests/replacement/test_scope_and_version.py
           tests/replacement/test_sql_guards.py
+          tests/replacement/test_stdio_leases.py
           tests/replacement/test_subscriptions.py
           tests/replacement/test_tool_contracts.py::test_build_stamp_binds_checkout_and_survives_source_archive
           tests/replacement/test_validate_drafts.py
