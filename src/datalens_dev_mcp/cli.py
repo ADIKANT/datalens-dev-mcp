@@ -27,9 +27,7 @@ def _check_compatibility(methods: list[str], *, enterprise_url: str | None, open
     except (OSError, ValueError):
         print(json.dumps({"version": __version__, "error": "invalid_configuration"}))
         return 2
-    reviewed = caps.packaged.catalog()["operations"]
-    candidates = caps.packaged.metadata.get("release_candidates", ())
-    if any(name not in reviewed and name not in candidates for name in methods):
+    if any(not caps.recognizes(name) for name in methods):
         print(json.dumps({"version": __version__, "error": "unknown_catalog_method"}))
         return 2
     caps.refresh(force=True)

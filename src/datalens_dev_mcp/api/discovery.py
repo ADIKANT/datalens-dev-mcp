@@ -217,6 +217,9 @@ class InstallationCapabilities:
     def __init__(self, config: DataLensConfig, *, automatic: bool = True) -> None:
         self.config = config
         self.packaged = OperationRegistry.load(config.installation, "2" if config.api_version == "2" else "3")
+        self._extensions = (_ENTERPRISE_EXTENSIONS if config.installation == "enterprise" and config.api_version == "3"
+                            else frozenset())
+        self._reviewed_additions = self._extensions.union(self.packaged.metadata.get("release_candidates", ()))
         self.registry = self.packaged
         self.source = "bundled"
         self.status = "unverified"
@@ -239,6 +242,14 @@ class InstallationCapabilities:
         self._compared_version: str | None = None
         self._lock = threading.RLock()
         self._calls: deque[float] = deque()
+
+    def recognizes(self, method: str) -> bool:
+        """A reviewed name permits comparison only. Dispatch still requires the active contract."""
+        return method in self.packaged.catalog()["operations"] or method in self._reviewed_additions
+
+    @property
+    def unreviewed_methods(self) -> set[str]:
+        return {name for name in self.new if self.state(name) == "unreviewed"}
 
     def admit(self, method: str) -> None:
         """One user per active Cloud process, below the instance-wide ceiling too."""
@@ -372,10 +383,9 @@ class InstallationCapabilities:
             if name in rejected:
                 continue
             baseline = self.packaged
-            extension = (cfg.installation == "enterprise" and cfg.api_version == "3"
-                         and name in _ENTERPRISE_EXTENSIONS and name in self.new)
+            extension = name in self._extensions and name in self.new
             if name in self.new:
-                if not extension and name not in self.packaged.metadata.get("release_candidates", []):
+                if name not in self._reviewed_additions:
                     continue
                 # Use the reviewed shape for comparison only. The selected server
                 # supplies the actual contract, authorization and availability.
@@ -436,7 +446,7 @@ class InstallationCapabilities:
         self.status = "verified"
         if self.incompatible:
             self.warnings.add("incompatible_operations")
-        if self.new - set(self.registry.catalog()["operations"]):
+        if self.unreviewed_methods:
             self.warnings.add("unreviewed_operations")
 
     def state(self, method: str) -> str:
@@ -524,7 +534,7 @@ class InstallationCapabilities:
             "available_operations": None if self.available is None else len(self.registry.catalog()["operations"]),
             "incompatible_operations": len(self.incompatible),
             "provider_disabled_operations": len(self.disabled),
-            "unreviewed_operations": sum(self.state(name) == "unreviewed" for name in self.new),
+            "unreviewed_operations": len(self.unreviewed_methods),
             "incompatibility_reasons": dict(sorted(Counter(d["reason"] for d in self.diagnostics.values()).items())),
         }
 
