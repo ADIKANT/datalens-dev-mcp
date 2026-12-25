@@ -61,6 +61,9 @@ On a narrow screen, preserve the decision sequence. Keep each selector beside it
 
 ## Reading the chart
 
+- When lines overlap, identify the question before changing the chart. For a changing mix, use normalized columns with a complete additive base per period. Show the total and the contribution on hover. For absolute change, keep comparable scales or separate the trends. A flow needs observed links and their amounts. Never infer transfers from consecutive shares or stack independent rates.
+- Give a pie legend two aligned columns for category and amount. Place shares outside crowded slices or in the key. On a treemap use a normal-size key for each encoded measure. Keep the list switch apart from hover zones and verify the return to tiles. Leave categorical colors unscaled.
+
 - State the calculation first in a hint. For example, "Доля просроченных заказов равна числу заказов с опозданием, деленному на число доставленных заказов за выбранные дни." Add a short reading instruction or incomplete-data note only where useful. A hint that only describes hover, colors or partial periods leaves the measure unexplained.
 - Print resolved inclusive dates for both values. Use the same dates on points, hover, table columns, heatmap headers and raw export. Label a partial week with its actual bounds. Check the Monday crossing New Year, leap day, a custom comparison and reset. A week number needs its ISO year. A KPI benefits from a sparkline when there are comparable observations. Keep true gaps. A single aggregate cannot establish a trend.
 - Use the [metric examples](../../datalens-editor/references/metric-examples.md) for units. Reserve signal colors for outcomes. Keep a stable category mapping across adjacent charts, distinct from a target or a positive result. Check both themes. A heat scale needs its measure and unit next to its endpoints. Explain whether the domain is fixed or changes with the filter.

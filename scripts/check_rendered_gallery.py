@@ -114,6 +114,18 @@ def gallery(root: Path, *, palette_only=False):
         {"kpi": {"value_scale": "fraction", "delta_kind": "percentage_points"}, "labels": {"unit": "%"}},
     )
     register("line", "period_series", series(15), 355)
+    register("adaptive", "period_series", {
+        "categories": ["Север", "Восток", "Запад", "Алтай", "Урал", "Юг"],
+        "series": [
+            {"name": name, "type": kind, "role": role, "values": values, "unit": "%", "format": "percent"}
+            for name, kind, role, values in [
+                ("Принято", "bar", "actual", [72.5, 63.2, 76.6, 91.5, 93.1, 75.5]),
+                ("Доставлено", "bar", "actual", [60.1, 68.4, 68.0, 90.3, 86.3, 79.7]),
+                ("Цель", "line", "target", [81.7] * 6),
+                ("План", "line", "target", [81.72] * 6),
+            ]
+        ],
+    }, 300, {"labels": {"percent_precision": 1}})
     register("focus", "period_series", {
         "categories": dates(4),
         "series": [
@@ -363,6 +375,13 @@ rows => {
       return fn(ev, ...JSON.parse(JSON.stringify(handler.args)));
     };
     const draw = () => { shell.innerHTML = invoke(out.render, size); };
+    // Resize the original widget, keeping its click handler, state and data.
+    shell.resizeChart = (width, height=h) => {
+      shell.style.width = width ? width + 20 + 'px' : '';
+      shell.style.height = height + 20 + 'px';
+      Object.assign(size, {width:shell.clientWidth - 20, height});
+      draw();
+    };
     shell.style.height = h + 20 + 'px';
     draw();
     if (out.events?.click) shell.addEventListener('click', ev => invoke(out.events.click, ev));
@@ -517,6 +536,148 @@ def check_legend(page):
         raise RuntimeError("Clicking the selected key did not restore all series")
 
 
+def check_resizing(page):
+    chart = page.locator("#adaptive")
+    initial = chart.inner_html()
+    # Inspect actual paint bounds. A scrollable inner panel can hide part of a fitting widget.
+    samples = chart.evaluate("""el => {
+      const box = n => n.getBoundingClientRect();
+      return [920, 515, 434, 433, 432, 431, 430, 429, 350, 300, 288, 255, 432].map(width => {
+        el.resizeChart(width);
+        const svg = el.querySelector('svg'), frame = box(svg.parentNode);
+        const buckets = [...svg.querySelectorAll('[data-id^="combo-bucket-"]')];
+        const labels = [...svg.querySelectorAll('text[font-weight="600"]')].map(box);
+        const ticks = [...svg.querySelectorAll('text title')].map(t => t.textContent);
+        const visible = [...buckets, ...svg.querySelectorAll('text')].every(t => {
+          const r = box(t);
+          return r.width > 0 && r.left >= frame.left - 1 && r.right <= frame.right + 1 &&
+            r.top >= frame.top - 1 && r.bottom <= frame.bottom + 1;
+        });
+        const targets = [2, 3].map(i => box(el.querySelector('div[data-id="legend-' + i + '"]')));
+        const split = Math.abs(targets[0].top - targets[1].top) > 1;
+        // Adjacent percentages can run together even without a literal overlap.
+        const collide = labels.some((a,i) => labels.slice(i+1).some(b =>
+          Math.min(a.right,b.right) - Math.max(a.left,b.left) > -3 &&
+          Math.min(a.bottom,b.bottom) - Math.max(a.top,b.top) > 1));
+        return [width, buckets.length, labels.length, ticks, visible, collide, split];
+      });
+    }""")
+    for width, *result in samples:
+        if result != [6, 12, ["Север", "Восток", "Запад", "Алтай", "Урал", "Юг"], True, False, False]:
+            raise RuntimeError(f"Clipped plot, crowded values or split target keys at {width}px: {result}")
+    if chart.inner_text().count("81,7%") != 1:
+        raise RuntimeError("Repeating the rounded target")
+    last = chart.locator('[data-id="combo-bucket-5"]')
+    last.hover()
+    detail = page.evaluate("window.lastTooltip.text")
+    if not all(value in detail for value in ("Юг", "81,70%", "81,72%", "75,5%", "79,7%")):
+        raise RuntimeError("Last group or precise targets missing from the tooltip")
+    # Click the swatch, then resize the same chart in both dimensions before clicking the key text.
+    swatch = chart.locator('span[data-id="legend-2"]').first
+    swatch.hover()
+    if page.evaluate("window.lastTooltip.text"):
+        raise RuntimeError("A data tooltip can cover the legend or describe a stale action")
+    key = chart.locator('div[data-id="legend-2"]')
+    action = key.get_attribute("title")
+    swatch.click()
+    if not action or action == key.get_attribute("title"):
+        raise RuntimeError("Legend action did not change after selection")
+    for width, height in ((270, 228), (700, 340)):
+        chart.evaluate("(el,[w,h]) => el.resizeChart(w,h)", [width, height])
+        last.hover()
+        tip = page.evaluate("window.lastTooltip.text")
+        if "81,70%" not in tip or "81,72%" in tip or chart.locator('text[font-weight="600"]').count():
+            raise RuntimeError("Target selection lost or duplicated on resize")
+    chart.locator('span[data-id="legend-2"]').last.click()
+    chart.evaluate("el => el.resizeChart()")
+    if chart.inner_html() != initial:
+        raise RuntimeError("Unexpected change after resizing and restoring the selection")
+
+
+def check_row_actions(page):
+    # A successful API read cannot detect a button covered by another hover target.
+    tree = page.locator("#treemap")
+    initial = tree.inner_html()
+    toggle = tree.locator('[data-id="legend-view-list"]')
+    toggle.hover()
+    if page.evaluate("window.lastTooltip.text"):
+        raise RuntimeError("Unexpected hint on the list toggle")
+    toggle.click()
+    tree.evaluate("el => el.resizeChart(320,246)")
+    if tree.locator("svg").count() or tree.locator('div[data-id^="datum-"]').count() != 3:
+        raise RuntimeError("Treemap did not switch to its full list or lost it on resize")
+    tree.locator('div[data-id="datum-2"]').hover()
+    if "Юг" not in page.evaluate("window.lastTooltip.text"):
+        raise RuntimeError("List hover opened the wrong item")
+    tree.locator('[data-id="legend-view-tiles"]').click()
+    tree.evaluate("el => el.resizeChart()")
+    if tree.inner_html() != initial:
+        raise RuntimeError("Failed to return to the same treemap")
+    flow = page.locator("#sankey")
+    flow.evaluate("el => el.resizeChart(320,266)")
+    initial = flow.inner_html()
+    edge = flow.locator('path[data-id="datum-0"]')
+    other = flow.locator('path[data-id="datum-1"]')
+    geometry = other.get_attribute("d")
+    amount = other.get_attribute("stroke-width")
+    tone = other.get_attribute("stroke")
+    point = edge.evaluate(HIT_POINT)
+    if not point:
+        raise RuntimeError("The first flow is unreachable")
+    page.mouse.click(*point)
+    if (other.get_attribute("stroke") == tone or other.get_attribute("d") != geometry
+            or other.get_attribute("stroke-width") != amount):
+        raise RuntimeError("Flow selection is lost or changes the underlying quantities")
+    page.mouse.click(*point)
+    if flow.inner_html() != initial:
+        raise RuntimeError("Clicking the same flow did not restore all links")
+    flow.evaluate("el => el.resizeChart()")
+    stack = page.locator("#stacked-100")
+    original = stack.inner_html()
+    key = stack.locator('[data-id="legend-1"]')
+    key.click(position={"x": 5, "y": 7})
+    segment = stack.locator('[data-id="datum-1"]').last
+    ratio = segment.evaluate("el => el.getBoundingClientRect().width / el.parentNode.getBoundingClientRect().width")
+    segment.hover()
+    tip = page.evaluate("window.lastTooltip.text")
+    if (abs(ratio - 15.2 / (134.7 + 15.2)) > .001 or "10,1%" not in tip
+            or "149,9" not in tip or stack.locator('[data-id="datum-0"]').count()):
+        raise RuntimeError("Selected share changed its denominator, amount or hover target")
+    key.click()
+    if stack.inner_html() != original:
+        raise RuntimeError("The normalized bars did not return to the full selection")
+    columns = page.locator("#normalized-column")
+    original = columns.inner_html()
+    columns.locator('[data-id="legend-0"]').click()
+    columns.evaluate("el => el.resizeChart(282,230)")
+    mark = columns.locator('[data-id="datum-2"]').last
+    fraction = mark.evaluate("e => e.getBoundingClientRect().height / e.parentNode.getBoundingClientRect().height")
+    mark.hover()
+    tip = page.evaluate("window.lastTooltip.text")
+    if abs(fraction - .25) > .001 or any(v not in tip for v in ("Фев", "25,0%", "50", "200")):
+        raise RuntimeError("Selected column no longer shows the share in the original month")
+    columns.locator('[data-id="legend-0"]').click()
+    columns.evaluate("el => el.resizeChart()")
+    if columns.inner_html() != original:
+        raise RuntimeError("The monthly groups changed on restore")
+    for kind in ("donut", "pie"):
+        chart = page.locator("#" + kind)
+        before = chart.inner_html()
+        row = chart.locator('div[data-id="datum-1"]')
+        sector = chart.locator('svg [data-id="datum-1"]')
+        geometry = sector.get_attribute("d")
+        row.click()
+        if (sector.get_attribute("d") != geometry or sector.get_attribute("stroke-width") != "3"
+                or "36,2%" not in row.inner_text()):
+            raise RuntimeError(f"Selecting a row distorted the proportions in {kind}")
+        point = sector.evaluate(HIT_POINT)
+        if not point:
+            raise RuntimeError(f"Unreachable sector in {kind}")
+        page.mouse.click(*point)
+        if chart.inner_html() != before:
+            raise RuntimeError(f"Clicking a sector failed to restore {kind}")
+
+
 def check_kpi_palette(page, palette):
     """Read the rendered change even when only primary and secondary theme text colors exist."""
     page.evaluate(RENDER, palette)
@@ -617,6 +778,9 @@ def inspect(page, rows, output, width, skin, palette, tables):
     if page.locator('#annual-amount text[font-weight="600"]').count():
         raise RuntimeError("Wide actual labels span adjacent months on a compact comparison")
     check_legend(page)
+    if width == 1440:
+        check_resizing(page)
+        check_row_actions(page)
     fits = page.locator("#compact").evaluate("""el => {
       const rect = selector => el.querySelector(selector).getBoundingClientRect();
       const value = rect('[data-id="kpi-value"]');
@@ -661,10 +825,17 @@ def inspect(page, rows, output, width, skin, palette, tables):
       const moved = inside.filter(t => actual.has(t.textContent));
       if (!moved.length || moved.some(t => getComputedStyle(t).fill !== 'rgb(255, 255, 255)')) return false;
       const labels = inside.filter(t => targets.has(t.textContent));
+      // The widget's surface may differ from the theme background used for a halo.
+      // themeCheck measures the actual text against its painted halo in both themes.
+      const probe = document.createElement('span');
+      probe.style.background = 'var(--g-color-base-background)';
+      el.appendChild(probe);
+      const halo = getComputedStyle(probe).backgroundColor;
+      probe.remove();
       return labels.length > 0 && labels.every(t => {
         const style = getComputedStyle(t);
         return style.fill === getComputedStyle(t.ownerSVGElement).color &&
-          style.stroke === getComputedStyle(el.firstElementChild).backgroundColor &&
+          style.stroke === halo && parseFloat(style.strokeWidth) >= 2 &&
           style.fill !== style.stroke && style.paintOrder.startsWith('stroke');
       });
     }""")

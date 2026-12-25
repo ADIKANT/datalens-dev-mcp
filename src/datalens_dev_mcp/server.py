@@ -1222,7 +1222,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_authoring_defaults",
-        "description": "Omit family for editor_templates. For an Editor family read structuredContent.recipe_contract.templates for bindings.template and data roles. The text lists names only. Use explicit.color_plan for a shared brand, style, measures, dimensions and signals. Null measure or category entries allocate opaque marks for both themes. Hex pins stay exact. Check warnings, use theme text for labels and reuse values.color_plan across charts. For a registered recipe, recipe_contract exposes the compiler's bindings_schema, supported source routes, technology and distinct create/static/compiled-update inputs.",
+        "description": "Omit family for editor_templates. For an Editor family read structuredContent.recipe_contract.templates for bindings.template and data roles. Read recipe_contract.render_check for the browser check. The text lists names only. Use explicit.color_plan for a shared brand, style, measures, dimensions and signals. Null measure or category entries allocate opaque marks for both themes. Hex pins stay exact. Check warnings, use theme text for labels and reuse values.color_plan across charts. For a registered recipe, recipe_contract exposes the compiler's bindings_schema, supported source routes, technology and distinct create/static/compiled-update inputs.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1237,7 +1237,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_compile_recipe",
-        "description": "For new Editor charts use the packaged template and change data bindings only, unless the user requests a visual change. Compile to a compact local artifact reference without writing to DataLens. First read dl_authoring_defaults(family=recipe_id).recipe_contract for bindings_schema, source routes and distinct create/static/compiled-update inputs. Use placement.suggested_height for new KPI widgets. Map placement.consumers to external_selector.consumers by dashboard item ID. A prepared snapshot does not query the Dataset. Preserve existing placements.",
+        "description": "For new Editor charts use the packaged template and change data bindings only, unless the user requests a visual change. Compile to a compact local artifact reference without writing to DataLens. First read dl_authoring_defaults(family=recipe_id).recipe_contract for bindings_schema, source routes and distinct create/static/compiled-update inputs. Use placement.suggested_height for new KPI widgets. Map placement.consumers to external_selector.consumers by dashboard item ID. A prepared snapshot does not query the Dataset. Preserve existing placements. Follow recipe_contract.render_check on the same widget before and after resizing, including custom adaptations.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1265,11 +1265,13 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                        "Check each item by client_ref even when the batch fails. With destination and output_dir, prepare "
                        "a typed Dashboard or v3 Wizard request in a private local artifact. Provide top-level dataset_fields "
                        "for Wizard previews (static_validity_only, zero provider calls). In Cloud and Enterprise v3, keep "
-                       "filter-only ranks out of labels and formats. An Editor draft uses the observed variant "
+                       "filter-only ranks out of labels and formats. Omit destination and output_dir for Editor. "
+                       "An Editor draft uses the observed variant "
                        "and filename-keyed tabs (meta.json, params.js, etc.). Raw provider keys are invalid here. "
                        "Required tabs depend on subtype. For a joined Dataset use two CH_SUBSELECT sources, one LEFT "
                        "relation in relations and explicit source_alias on every direct field. Check warnings "
-                       "for query compatibility and row limits. Keep the full saved snapshot for edits.",
+                       "for query compatibility, row limits and SVG fit. Keep the full saved snapshot for edits. "
+                       "Verify resize, real pointer targets and restore in the widget separately.",
         "inputSchema": {
             "type": "object",
             "properties": {

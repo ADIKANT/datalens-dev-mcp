@@ -64,16 +64,27 @@ module.exports = function sankey(data, config, layout) {
   }
   if (queue.length !== nodes.size) throw new Error('Sankey requires an acyclic flow');
   model.levels = levels;
+  model.view = 'sankey';
+  // @include legendEvents
   return {
+    ...legendEvents(model, rows.map(row => [row.source, row.target]), 'flow'),
     tooltip: rowTooltip(rows),
     render: Editor.wrapFn({
       args: [model],
       fn: function(options, model) {
         // @include rowView
+        // @include legendFocus
+        const focus = legendFocus(model);
         const levels = model.levels;
         const gap = 44;
-        const widthUsed = Math.max(width, (levels.length - 1) * 192 + 150);
-        const step = (widthUsed - 150) / Math.max(1, levels.length - 1);
+        // Сначала ужимаем подписи до двух строк. Только длинная цепочка требует прокрутки.
+        const needed = levels.flat().reduce((w, n) => Math.max(w, String(n.name).length *
+          7.5 + 8, visible ? n.mark.length * 7.5 + 8 : 0), 54);
+        const minimum = Math.min(148, needed);
+        const span = Math.min(148, Math.max(minimum, width / levels.length - 6));
+        const widthUsed = Math.max(width, (minimum + 6) * levels.length - 6);
+        const step = (widthUsed - span) / Math.max(1, levels.length - 1);
+        const offset = (span - 14) / 2;
         const maxCount = Math.max(...levels.map(group => group.length));
         const h = Math.max(height - 8, maxCount * 78);
         const scale = Math.min(...levels.map(group => (h - gap * group.length) /
@@ -82,7 +93,7 @@ module.exports = function sankey(data, config, layout) {
         let bars = '',
           captions = '';
         for (const [level, nodes] of levels.entries()) {
-          const x = level * step + 66;
+          const x = level * step + offset;
           const used = nodes.reduce((sum, n) => sum + scale * n.value + gap, 0);
           let y = (h - used) / 2;
           for (const n of nodes) {
@@ -90,7 +101,7 @@ module.exports = function sankey(data, config, layout) {
             const title = esc(n.name) + (visible ?
               ' <span style="white-space:nowrap">' + esc(n.mark) + '</span>' : '');
             const box =
-              `position:absolute;left:${x-66}px;top:${y}px;width:148px;max-height:38px;` +
+              `position:absolute;left:${level*step}px;top:${y}px;width:${span}px;max-height:38px;` +
               'text-align:center;overflow:auto;font-weight:600;line-height:16px';
             captions +=
               `<div style="${box}"><span style="background:${back}">${title}</span></div>`;
@@ -120,8 +131,12 @@ module.exports = function sankey(data, config, layout) {
           const path = `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`;
           const border = `<path d="${path}" fill="none" stroke="${back}" ` +
             `stroke-width="${size + 2}" pointer-events="none"/>`;
+          // Подсвечиваем путь, сохраняя толщину остальных связей и положение узлов.
+          const selected = focus === row.id;
+          const shade = focus < 0 || selected ? row.tone : tint;
+          const pointer = canSelect(model) ? 'style="cursor:pointer" ' : '';
           return border +
-            `<path ${key(row)} d="${path}" fill="none" stroke="${row.tone}" ` +
+            `<path ${key(row)} ${pointer}d="${path}" fill="none" stroke="${shade}" ` +
             `stroke-width="${Math.max(1,size)}"/>`;
         });
         const style = `position:relative;width:${widthUsed}px;height:${h}px`;

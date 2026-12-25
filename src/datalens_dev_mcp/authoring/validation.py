@@ -218,6 +218,14 @@ def validate_drafts(
         for draft, item in zip(resolved, items, strict=True):
             if item["status"] != "valid":
                 continue
+            if draft.get("object_type") not in ("dashboard", "wizard_chart"):
+                item["status"] = "invalid"
+                item["errors"].append(_error(
+                    "wire_preparation_failed", f"drafts/{item['index']}/object_type",
+                    "Wire preview is available for typed dashboards and v3 Wizard charts. "
+                    "Validate this draft without destination and output_dir.",
+                ))
+                continue
             wizard = draft.get("object_type") == "wizard_chart"
             kind = "wizard" if wizard else "dashboard"
             project = prepare_wizard_wire if wizard else prepare_dashboard_wire

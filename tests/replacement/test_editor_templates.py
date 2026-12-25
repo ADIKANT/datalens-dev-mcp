@@ -175,7 +175,8 @@ for (const item of JSON.parse(require('node:fs').readFileSync(0, 'utf8'))) {
   let state = item.state || {};
   const Chart = {getState:()=>state, setState:next=>state={...state,...next}};
   const call = (handler,event) => vm.runInNewContext("("+handler.fn.toString()+")(event,...args)",
-    {Editor,Chart,event,args:JSON.parse(JSON.stringify(handler.args))},{timeout:2000});
+    {Editor,Chart:item.noState ? undefined : Chart,event,
+      args:JSON.parse(JSON.stringify(handler.args))},{timeout:2000});
   const result = {raw};
   if (out.render) {
     for (const id of item.clicks || []) {
@@ -301,8 +302,12 @@ def test_all_packaged_templates_compile_validate_and_run(tmp_path):
             check = validate_drafts([artifact, peer] if controls else [artifact], registry=registry)
             assert check["ok"], (slug, check["items"])
             issues = {w["code"] for w in check["items"][0]["warnings"]}
+            assert contract.get("render_check")
+            assert contract["render_check"] in [w["message"] for w in check["items"][0]["warnings"]
+                                                if w["code"] == "visual_review_required"]
             assert not issues.intersection({
                 "widget_copy_separator", "js_function_comment_missing", "editor_text_contrast_review",
+                "editor_svg_fit_review", "editor_hit_target_review", "editor_interaction_review",
                 "mark_contrast_low", "indicator_contrast_low", "table_bar_contrast_low",
             }), (slug, issues)
             jobs.append({"name": slug, "tabs": draft["tabs"], "params": {},

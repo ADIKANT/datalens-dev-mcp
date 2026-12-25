@@ -4,7 +4,7 @@ import re
 import subprocess
 
 import pytest
-from test_editor_templates import runtime
+from test_editor_templates import _render_jobs, runtime
 
 from datalens_dev_mcp.assets.recipes import ACTUAL, SIGNALS
 from datalens_dev_mcp.authoring.recipes import compile_recipe
@@ -125,8 +125,49 @@ def test_treemap_labels_include_quantity_without_repeating_a_complete_key():
     svg = out["html"].split("</svg>")[0]
     assert "60 kg" in svg and "West" in svg and "60,0%" in svg
     assert out["html"].count("West") == 1
-    dense = view("treemap", [*rows, {"label": "Entire small region", "value": 1}], width=248)
+    data = [*rows, {"label": "Entire small region", "value": 1}, {"label": "Zero", "value": 0}]
+    draft = compile_recipe("part_to_whole", {
+        "template": "treemap", "metric": {"label": "Weight"}, "prepared_data": {"rows": data},
+    })["draft"]
+    dense, = _render_jobs([{"tabs": draft["tabs"], "noState": True, "width": 248, "height": 270}])
     assert "Entire small region" in dense["html"].split("</svg>")[1]
+    assert "legend-view-list" not in dense["html"]
+    initial = runtime(draft, width=248)
+    assert 'data-id="legend-view-list"' in initial["html"] and "Zero" not in initial["html"]
+    ignored = runtime(draft, width=248, clicks=["datum-0", "legend-0", "chart-hint"])
+    assert ignored["html"] == initial["html"] and not ignored["state"]
+    listing = runtime(draft, width=248, clicks=["legend-view-list"], state={"other": True})
+    assert "<svg" not in listing["html"] and 'data-id="legend-view-tiles"' in listing["html"]
+    assert all(row["label"] in listing["html"] for row in data)
+    assert listing["raw"] == initial["raw"] and listing["state"]["other"]
+    restored = runtime(draft, width=248, clicks=["legend-view-tiles"], state=listing["state"])
+    assert restored["html"] == initial["html"]
+
+
+@pytest.mark.parametrize("template", ["stacked-100", "grouped-bar"])
+def test_group_focus_keeps_the_original_scale_denominator_and_export(template):
+    def build(names, **settings):
+        rows = [{"label": "North", "series": name, "value": value}
+                for name, value in zip(names, (3, 9), strict=True)]
+        return compile_recipe("category_chart", {
+            "template": template, "metric": {"label": "Count", "additive": True},
+            "prepared_data": {"rows": rows},
+        }, settings)["draft"]
+
+    chart = build(["A", "B"])
+    initial = runtime(chart, focus="datum-0")
+    focused = runtime(chart, focus="datum-0", clicks=["legend-0", "legend-2", "datum-1"])
+    assert 'data-id="datum-1"' in initial["html"] and 'data-id="datum-1"' not in focused["html"]
+    assert focused["model"]["hi"] == initial["model"]["hi"] == 9
+    assert focused["raw"] == initial["raw"] and focused["tip"] == initial["tip"]
+    if template == "stacked-100":
+        assert "width:25%" in focused["html"] and "25,0%" in focused["html"]
+        assert all(v in focused["tip"] for v in (">3<", "25,0%", ">12<"))
+    assert runtime(chart, clicks=["legend-0"], state=focused["state"])["html"] == initial["html"]
+    changed = runtime(build(["C", "D"]), state=focused["state"])
+    assert 'data-id="datum-1"' in changed["html"]
+    hidden = runtime(build(["A", "B"], legend={"mode": "hidden"}))
+    assert 'data-id="legend-' not in hidden["html"] and 'data-id="datum-1"' in hidden["html"]
 
 
 def test_bubble_legend_explains_area_and_both_coordinates_without_ambiguous_numbers():
@@ -138,3 +179,42 @@ def test_bubble_legend_explains_area_and_both_coordinates_without_ambiguous_numb
         assert part in out["html"]
     assert all(text in out["tip"] for text in ("138", "22,4", "103", "Weight, kg", "39"))
     assert out["raw"][1][-3:] == [22.4, 103, 39]
+    chart = compile_recipe("distribution", {
+        "template": "bubble", "metric": {"label": "Net"}, "x_label": "Item price", "y_label": "Orders",
+        "size_label": "Weight, kg", "prepared_data": {"rows": points},
+    })["draft"]
+    focused = runtime(chart, width=620, height=270, clicks=["legend-1"])
+    assert 'data-id="datum-0"' not in focused["html"] and focused["raw"] == out["raw"]
+    circle = re.compile(r'<circle data-id="datum-1"[^>]+>')
+    assert circle.search(focused["html"])[0] == circle.search(out["html"])[0]
+
+
+def test_normalized_columns_keep_period_order_and_distinguish_a_missing_group_from_zero():
+    rows = [{"label": month, "series": name, "value": n} for month, name, n in (
+        ("Jan", "Site", 2), ("Jan", "App", 6), ("Feb", "App", 0), ("Feb", "Site", 0),
+    )]
+
+    def build(data, **metric):
+        return compile_recipe("category_chart", {
+            "template": "normalized-column", "metric": {"label": "Orders", **metric},
+            "prepared_data": {"rows": data},
+        })["draft"]
+
+    for metric in ({}, {"additive": False}, {"additive": True, "unit": "%"},
+                   {"additive": True, "aggregation": "countd"}):
+        with pytest.raises(ValueError, match="additive"):
+            build(rows, **metric)
+    draft = build(rows, additive=True)
+    full = runtime(draft, focus="datum-0")
+    assert [g["name"] for g in full["model"]["groups"]] == ["Jan", "Feb"]
+    assert full["model"]["groups"][1]["ids"] == [3, 2]
+    assert [r["share"] for r in full["model"]["rows"]] == ["25,0%", "75,0%", "–", "–"]
+    focus = runtime(draft, clicks=["legend-0"], focus="datum-0")
+    assert "height:25%" in focus["html"] and "height:75%" not in focus["html"]
+    assert all(value in focus["tip"] for value in (">2<", ">8<", "25,0%"))
+    assert "100,0%" not in focus["html"] and focus["raw"] == full["raw"]
+    incomplete = runtime(build(rows[:-1], additive=True))
+    assert 'role="status"' in incomplete["html"] and "25,0%" not in incomplete["html"]
+    for invalid in (rows + rows[:1], [{**rows[0], "value": -1}, *rows[1:]]):
+        with pytest.raises(subprocess.CalledProcessError):
+            runtime(build(invalid, additive=True))

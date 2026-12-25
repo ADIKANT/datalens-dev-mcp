@@ -349,8 +349,9 @@ module.exports = function renderKpi(data, config) {
           } else {
             if (!['kpi-value', 'kpi-delta', 'kpi-previous'].includes(id)) return '';
             if (!model.comparisonEnabled && id !== 'kpi-value') return '';
-            const label = model.comparisonEnabled ?
-              (en ? 'Current' : 'Текущий') : (en ? 'Period' : 'Период');
+            const label = model.comparisonEnabled ? (en ? 'Current' : 'Текущий') :
+              prepared.current_period ? (en ? 'Period' : 'Период') : (en ? 'Value' :
+                'Значение');
             const priorPeriod = prepared.calendar ||
               presentation.comparison?.method === 'previous_period';
             const previous = priorPeriod ? (en ? 'Previous' : 'Предыдущий') : escape(model
@@ -381,6 +382,11 @@ module.exports = function renderKpi(data, config) {
                 body += `<div>${previous} ${escape(model.rawPrevious)}</div>`;
               }
             }
+          }
+          // Вынесенный в заголовок виджета показатель нужен и при наведении на точку.
+          const title = presentation.visible_title;
+          if (id !== 'kpi-hint' && title?.visible && title.text) {
+            body = '<div><strong>' + escape(title.text) + '</strong></div>' + body;
           }
           return Editor.generateHtml(`<div style="${style}">${body}</div>`);
         }

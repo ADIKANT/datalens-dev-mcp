@@ -396,6 +396,26 @@ def test_wizard_rejected_shape_supplies_allowed_values_for_one_repair():
 
 
 
+def test_wire_preview_points_to_the_unsupported_item_and_keeps_the_dashboard(tmp_path):
+    board = {"client_ref": "board", "object_type": "dashboard", "name": "Synthetic board",
+             "dashboard": {"tabs": [{"tab_id": "main", "title": "Main", "items": [
+                 {"kind": "chart", "chart_id": "sample", "title": "Volume", "at": [0, 0, 12, 8]},
+             ]}]}}
+    for edition in ("enterprise", "yacloud"):
+        out = tmp_path / edition
+        result = validate_drafts([VALID_EDITOR, board], installation=edition,
+                                 destination={"workbook_id": "sample"}, output_dir=str(out))
+        rejected, valid = result["items"]
+        assert not result["ok"] and result["provider_writes"] == 0
+        assert rejected["status"] == "invalid" and "prepared_request" not in rejected
+        issue, = rejected["errors"]
+        assert issue["path"] == "drafts/0/object_type"
+        assert "without destination and output_dir" in issue["message"]
+        assert valid["status"] == "valid" and valid["prepared_request"]["method"] == "createDashboard"
+        assert list(out.iterdir()) == [Path(valid["prepared_request"]["artifact_path"])]
+        assert validate_drafts([VALID_EDITOR], installation=edition)["ok"]
+
+
 def test_dashboard_wire_preparation_uses_actual_sdk_without_dispatch(tmp_path, monkeypatch):
     import hashlib
 

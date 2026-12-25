@@ -247,6 +247,65 @@ def _unsupported_attributes(nodes) -> dict[bytes, int]:
     return found
 
 
+_FIXED_SVG = re.compile(rb"""<svg\b[^>]*?\swidth\s*=\s*['"]?[1-9]\d{2,}(?:px)?(?=['"\s>])""", re.IGNORECASE)
+_CANVAS_FLOOR = re.compile(rb"(?:^|[;'\x22\s])min-width\s*:\s*(?:[1-9]\d{2,}px\b|$)", re.IGNORECASE)
+_ACTION_PROPERTY = Query(
+    LANGUAGE, "[(pair key: (_) @key) (method_definition name: (_) @key)]",
+)
+
+
+def _widget_advice(root, nodes, lines, add):
+    """Look for concrete layout risks. An AST cannot prove clipping or a successful hit."""
+    fragments = [(n, n.text.lower()) for n in nodes if n.type == "string_fragment"]
+    if any(b"<svg" in text for _, text in fragments):
+        for node, text in fragments:
+            fixed = _FIXED_SVG.search(text)
+            if fixed and re.search(rb"(?:max-)?width\s*:\s*100%", text[fixed.start():].split(b">", 1)[0]):
+                fixed = None
+            # A separate scrolling legend, a sticky header or a detail table can
+            # have its own minimum width inside an otherwise responsive chart.
+            canvas = (re.search(rb"<svg\b[^>]*$", text)
+                      or b"<" not in text and re.search(rb"\bheight\s*:\s*100%", text))
+            floor = _CANVAS_FLOOR.search(text) if canvas else None
+            if floor and text.rstrip().endswith(b":"):
+                # Only an unconditional floor, e.g. min-width: + width + px. A guarded
+                # fallback for an explicitly dense view needs a separate runtime check.
+                literal = node if node.parent.type == "template_string" else node.parent
+                sibling = literal.next_named_sibling
+                if not sibling or not re.fullmatch(rb"(?:\$\{)?\s*[\w.]+\s*\}?", sibling.text):
+                    floor = None
+            if fixed or floor:
+                add("editor_svg_fit_review", bisect_right(lines, node.start_byte + (fixed or floor).start()),
+                    "Проверьте ширину SVG при сужении виджета. Сравните границы области и последней группы "
+                    "до прокрутки. В render пересчитайте шкалу и размещение подписей по options.width и "
+                    "options.height. У таблицы с прокруткой проверьте доступ к последней колонке.")
+                break
+
+    pointers = [n for n, text in fragments if re.search(rb"\bcursor\s*:\s*pointer\b", text)]
+    if not pointers or not any(b"data-id" in text for _, text in fragments):
+        return
+    keys = {n.text.strip(b"'\"").lower() for n in QueryCursor(_ACTION_PROPERTY).captures(root).get("key", ())}
+    if keys.isdisjoint({b"click", b"onclick", b"mousedown", b"pointerdown"}) and not any(
+        b"<a " in text or b"href=" in text for _, text in fragments
+    ):
+        add("editor_interaction_review", bisect_right(lines, pointers[0].start_byte),
+            "У элемента с курсором для нажатия проверьте обработчик events.click. "
+            "Нажмите на знак и текст по отдельности. Убедитесь, что повторное нажатие возвращает исходный вид.")
+    elif b"tooltip" in keys:
+        for pointer in pointers:
+            literal = pointer.parent
+            while literal.parent and literal.parent.type in {"binary_expression", "parenthesized_expression"}:
+                literal = literal.parent
+            style = literal.text.lower()
+            button = re.search(rb"\bdisplay\s*:\s*inline-(?:flex|grid|block)\b|<button\b|\brole=['\x22]?button", style)
+            if (button and b"z-index" in style and re.search(rb"\bposition\s*:\s*(?:relative|absolute)", style)
+                    and not re.search(rb"\bpointer-events\s*:\s*none\b", style)):
+                add("editor_hit_target_review", bisect_right(lines, pointer.start_byte),
+                    "Проверьте, какой data-id получает нажатие по тексту и значку кнопки рядом с подсказкой. "
+                    "После изменения размера проверьте переключение и возврат к исходному виду.")
+                break
+
+
 def has_copy_separator(text: Any) -> bool:
     """Match a spaced separator while retaining embedded units and identifiers."""
     return isinstance(text, str) and bool(re.search(r"\s\u00b7\s", unescape(text)))
@@ -406,6 +465,10 @@ def source_advice(source: str, path: str) -> list[dict[str, str]]:
         n.type == "call_expression" and (fn := n.child_by_field_name("function")) and fn.text == b"Editor.generateHtml"
         for n in nodes
     )
+    if html and path.endswith("/prepare.js") and not root.has_error and (
+        "<svg" in lowered or "cursor" in lowered
+    ):
+        _widget_advice(root, nodes, lines, add)
     if html and ("rel" in lowered or "vector-effect" in lowered or "data-role" in lowered):
         positions = _unsupported_attributes(nodes)
         if b"data-role" in positions:

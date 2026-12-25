@@ -68,6 +68,30 @@ def test_visible_dashboard_title_on_import_never_hides_the_widget_or_changes_a_p
     assert not advice({"snapshot": {"data": data}})
 
 
+def test_hidden_widget_check_handles_visibility_only_patches_and_body_titles():
+    def paths(draft, prior=None):
+        return [w["path"] for w in advice(draft, current=prior) if w["code"] == "widget_title_hidden_review"]
+
+    tab = {"id": "view", "title": "Shipments", "chartId": "chart"}
+    item = {"type": "widget", "id": "tile", "data": {"hideTitle": False, "tabs": [tab]}}
+    board = {"entry": {"data": {"settings": {"hideDashTitle": True}, "tabs": [{"id": "main", "items": [item]}]}}}
+    shown = deepcopy(board)
+    assert not paths(board)
+    item["data"]["hideTitle"] = True
+    expected = ["dashboard/data/tabs/0/items/0/data/hideTitle"]
+    assert paths({"snapshot": board}) == paths(board, shown) == expected
+    unchanged = deepcopy(board)
+    tab["params"] = {"year": ["2026"]}
+    assert not paths(board, unchanged)
+    tab["chartId"] = "replacement"
+    assert paths(board, unchanged) == expected
+    typed = {"kind": "chart", "chart_id": "chart", "title": "Shipments", "show_title": False}
+    draft = {"dashboard": {"tabs": [{"items": [typed]}]}}
+    assert paths(draft) == ["dashboard/tabs/0/items/0/show_title"]
+    typed["presentation"] = {"visible_title": {"owner": "body", "visible": True, "text": "Shipments"}}
+    assert not paths(draft)
+
+
 @pytest.mark.parametrize(
     ("owner", "visible", "body_count", "native_count"),
     [

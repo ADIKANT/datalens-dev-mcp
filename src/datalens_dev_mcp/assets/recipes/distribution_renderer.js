@@ -79,12 +79,16 @@ module.exports = function distribution(data, config, layout) {
     label,
     color: color(label)
   }));
+  // @include legendEvents
   return {
+    ...legendEvents(model, [...names]),
     tooltip: rowTooltip(rows),
     render: Editor.wrapFn({
       args: [model],
       fn: function(options, model) {
         // @include rowView
+        // @include legendFocus
+        const focus = legendFocus(model);
         const {
           view,
           main
@@ -94,7 +98,6 @@ module.exports = function distribution(data, config, layout) {
         const high = values => nums(values).reduce((a, n) => Math.max(a, n), -Infinity);
         const low = values => nums(values).reduce((a, n) => Math.min(a, n), Infinity);
         const line = 'stroke="' + border + '" stroke-width="1"';
-        const minimum = Math.max(265, width);
         const style = 'font-weight:600;font-variant-numeric:tabular-nums';
         let body = '';
         // Высоты сравнимы при общей ширине интервала. Входные интервалы не склеиваем.
@@ -124,8 +127,8 @@ module.exports = function distribution(data, config, layout) {
           const axis = n => 6 + ((n - from) / (to - from || 1)) * 288;
           const caption = en ? 'Median' : 'Медиана';
           const grid =
-            'display:grid;gap:8px;grid-template-columns:26% minmax(115px,1fr) auto;' +
-            'align-items:center;margin:4px 0;min-width:250px';
+            'display:grid;gap:8px;grid-template-columns:26% minmax(60px,1fr) auto;' +
+            'align-items:center;margin:4px 0';
           body = `<div style="text-align:right;color:${sub}">${caption}</div>` +
             rows.map(row => {
               const [a, b, m, c, d] = [row.low, row.q1, row.median, row.q3, row.high].map(
@@ -151,7 +154,7 @@ module.exports = function distribution(data, config, layout) {
             maxY = high(y);
           const biggest = high(rows.map(row => row.size));
           const h = Math.max(148, height - 56 - (model.legend.length ? 30 : 0));
-          const w = minimum;
+          const w = width;
           // При единственном значении точку ставим посередине.
           const axis = (value, a, b) => a === b ? 0.5 : (value - a) / (b - a);
           const number = n => String(Number(n.toPrecision(5))).replace('.', en ? '.' : ',');
@@ -175,7 +178,10 @@ module.exports = function distribution(data, config, layout) {
             ticks +=
               `<text ${tick} text-anchor="end" x="${left-5}" y="${py(v)+3}">${number(v)}</text>`;
           }
-          const marks = [...rows].sort((a, b) => (b.size || 0) - (a.size || 0)).map(row => {
+          // При выборе ряда сохраняем обе шкалы и базу площади пузырей.
+          const points = rows.filter(row => focus < 0 ||
+            row.series === model.legend[focus].label);
+          const marks = points.sort((a, b) => (b.size || 0) - (a.size || 0)).map(row => {
             const r = view === 'bubble' ? Math.max(2, (radius - 1) * Math.sqrt(row
               .size / biggest)) : 5;
             return `<circle ${key(row)} cx="${px(row.x)}" cy="${py(row.y)}" r="${r}" ` +
@@ -193,7 +199,7 @@ module.exports = function distribution(data, config, layout) {
             ticks + marks.join('') + '</svg>' +
             `<div style="text-align:center">${esc(model.xLabel)}</div>`;
         }
-        return frame(body);
+        return frame(body, focus, canSelect(model));
       }
     })
   };

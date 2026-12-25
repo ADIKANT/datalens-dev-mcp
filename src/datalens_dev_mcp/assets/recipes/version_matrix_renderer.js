@@ -312,7 +312,7 @@ module.exports = function renderVersionMatrix(data, config) {
           '<div style="box-sizing:border-box;height:100%;min-height:0;' +
           'display:flex;flex-direction:column;gap:7px;font-family:Inter,Arial,sans-serif;padding:' +
           spacing +
-          'px;background:' + palette.surface + ';color:' + palette.text +
+          'px;color:' + palette.text +
           ';overflow:hidden">' + outer + '</div>');
       },
       args: [data, config, model, numeric, descriptions]

@@ -13,6 +13,8 @@ Start from the measure's metadata and the reader's decision. Keep explicit preci
 
 Keep a consistent unit, precision and signed direction across body and tooltip. An explicit format, including `precision=0`, takes precedence over presentation defaults. Use the raw quantity for sorting and export. A lower value can be favorable. Define direction only where verified.
 
+Use `тыс. шт.` or `thousand units` only when the source already supplies thousands. The default display uses one decimal. It never scales the source. Keep whole counts for close values when possible. For example, 10 240 and 10 220 convey more than two labels of 10.2 thousand. Check prices, thresholds, share changes and signs independently from axis ticks.
+
 ## A denominator that survives selection
 
 Both calls below are complete synthetic `dl_compile_recipe` inputs. Use an actual source and verified labels in a live delivery. Send each returned `draft_reference` to `dl_editor_validate`. Check the result on the intended runtime.
