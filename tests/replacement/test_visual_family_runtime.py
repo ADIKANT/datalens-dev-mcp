@@ -21,7 +21,7 @@ def _run_renderer(asset: str, data: dict, contract: dict, *, target_id: str = ""
         + "}}, ...exported.tooltip.renderer.args); }"
     )
     script += "console.log(JSON.stringify({html, tooltip}));"
-    return json.loads(subprocess.check_output(["node", "-e", script], text=True))
+    return json.loads(subprocess.check_output(["node", "-"], input=script, encoding="utf-8"))
 
 
 def test_period_series_profile_formats_without_reordering_data():

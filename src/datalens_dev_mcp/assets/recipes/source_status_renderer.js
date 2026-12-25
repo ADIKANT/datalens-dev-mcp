@@ -30,7 +30,7 @@ module.exports = function sourceStatus(data, config) {
         const missing = en ? 'Time unavailable' : 'Нет времени обновления';
         const narrow = Number(options.width) < 500;
         const border = 'var(--g-color-line-generic,#DEE4E8)';
-        const sub = 'var(--g-color-text-secondary,#68737F)';
+        const sub = '__SECONDARY_INK__';
         const rowStyle = 'display:grid;align-items:center;column-gap:12px;padding:5px 0;' +
           'border-bottom:1px solid ' + border + ';grid-template-columns:' +
           (narrow ? '1fr' : 'minmax(92px,1fr) minmax(86px,.8fr) minmax(160px,1.4fr)');

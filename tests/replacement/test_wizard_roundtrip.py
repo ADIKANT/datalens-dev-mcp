@@ -34,6 +34,41 @@ def _ids(view):
     return [item["layerSettings"]["id"] for item in view["layers"]]
 
 
+def test_layer_units_follow_bound_measures_without_decorating_other_fields(site):
+    chart = _map({**PINS, "labels": [VOLUME], "tooltips": [VOLUME]})
+    original, = _data(site, chart)["visualization"]["layers"]
+    assert "formatting" not in original["size"]["items"][0]
+    chart["wizard"]["formats"] = {VALUE: {"postfix": " km"}, VOLUME: {"postfix": " min"}}
+    layer, = _data(site, chart)["visualization"]["layers"]
+    assert layer["points"] == original["points"] and layer["layerSettings"] == original["layerSettings"]
+    for slot, suffix in (("size", " km"), ("labels", " min"), ("tooltip", " min")):
+        field, = layer[slot]["items"]
+        assert field["formatting"]["postfix"] == suffix
+        if slot == "labels":
+            assert field["formatting"]["labelMode"] == "absolute"
+    bad = [_map(PINS, formats={key: {"postfix": " km"}}) for key in (VOLUME, POINT, "unknown")]
+    result = site.invoke("editor_validate", drafts=[dict(d, client_ref=f"map-{i}")
+                                                   for i, d in enumerate([*bad, chart])])
+    assert all("wizard/formats" in str(i["errors"]) for i in result["items"][:-1])
+    assert result["items"][-1]["status"] == "valid" and not site.calls, result["items"][-1]["errors"]
+
+
+def test_copying_sources_does_not_pin_an_older_palette(site):
+    pins = {VALUE: "#017D72", VOLUME: "#B74739"}
+    chart = _example("area", {"x": [DAY], "y": [VALUE, VOLUME]}, measure_colors=pins)
+    original = _data(site, chart)
+    chart["wizard"]["expected_sources"] = original["sources"]
+    unpinned = deepcopy(chart)
+    unpinned["client_ref"] = "unbound"
+    del unpinned["wizard"]["measure_colors"]
+    assert _data(site, unpinned)["visualization"]["colors"] != original["visualization"]["colors"]
+    result = site.invoke("editor_validate", drafts=[unpinned, chart])
+    assert result["ok"] and not site.calls, [i["errors"] for i in result["items"]]
+    assert [any(w["code"] == "copy_palette_unverified" for w in item["warnings"])
+            for item in result["items"]] == [True, False]
+    assert _data(site, chart) == original
+
+
 def test_one_layer_and_repeated_layers_are_stable(site):
     for chart in (_map(PINS), _map(HEAT), _map(PINS, PINS),
                   _example("combined_chart", {"x": [DAY]},

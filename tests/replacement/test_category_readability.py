@@ -6,6 +6,7 @@ import subprocess
 import pytest
 from test_editor_templates import runtime
 
+from datalens_dev_mcp.assets.recipes import ACTUAL, SIGNALS
 from datalens_dev_mcp.authoring.recipes import compile_recipe
 
 
@@ -26,8 +27,9 @@ def test_target_color_describes_outcome_and_keeps_percentage_point_sign():
     assert ">%<" not in out["html"]
     assert "+0,04 п. п." in out["tip"] and "20,04%" in out["tip"]
     assert "−4,5 п. п." in out["html"]
-    assert "background:var(--g-color-text-danger" in out["html"].split('data-id="datum-1"')[0]
-    assert "background:var(--g-color-text-positive" in out["html"].split('data-id="datum-1"')[1]
+    for part, role in zip(out["html"].split('data-id="datum-1"'), ("negative", "positive"), strict=True):
+        assert f"background:{SIGNALS[role]}" in part
+        assert "--g-color-text-" + ("danger" if role == "negative" else "positive") in part
     assert "20,04%" in out["html"] and "%%" not in out["html"]
     rows[0]["target"] = .3
     neutral = view("bullet-actual-target", rows, metric={"value_scale": "fraction"})
@@ -40,7 +42,7 @@ def test_source_column_names_do_not_assign_an_outcome_to_neutral_bars():
     rows = [{"label": "One", "value": 19, "outcome": "#BA3548",
              "gap": {"ink": "#147657", "text": "unrelated column"}}]
     out = view("horizontal-bar", rows)
-    assert "unrelated column" not in out["html"] and "#3268AC" in out["html"]
+    assert "unrelated column" not in out["html"] and ACTUAL in out["html"]
     assert "#BA3548" not in out["html"] and "#147657" not in out["html"]
 
 

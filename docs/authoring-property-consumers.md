@@ -19,7 +19,9 @@ Recipe output is accepted only when the named consumer applies the property. A v
 | Legend | Wizard series settings or Editor renderer | Only the configured, visible semantic items appear in configured order. |
 | Comparison | Dataset fields/source prepare plus family renderer | Method, current/previous boundaries, cutoff, missing values and delta kind remain distinct. |
 | Table structure | Wizard table settings or Editor table renderer | Column order/widths, sticky headers/edges, totals and internal scrolling are rendered. |
-| Theme and geometry | DataLens theme tokens, dashboard widget geometry and renderer viewport | Auto inherits DataLens CSS variables; saved widget size is preserved on narrow updates. |
+| Theme and geometry | DataLens theme tokens, dashboard widget geometry and renderer viewport | Check the actual light and dark surfaces. Preserve saved widget size during narrow updates. |
+| Automatic and explicit colors | Wizard color bindings, Editor renderers and the shared color plan | Automatic marks reach 3:1 on the two reference backgrounds. Keep explicit colors, check both readings and verify actual text against its immediate background. |
+| KPI slots and value size | Effective template, source plan and KPI renderer | Check that only requested queries run and the longest signed value fits under the shared `presentation.kpi.max_value_size_px` limit. |
 | Selector semantics | Native SDK group members or external Editor params and dashboard bindings | Default, empty/clear, select-all and every declared consumer use the same parameter. |
 
 The [recipe implementation matrix](datalens/template_family_implementation_matrix.md)

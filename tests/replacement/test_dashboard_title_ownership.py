@@ -7,6 +7,7 @@ import pytest
 from datalens_sdk import DataLensClientYC, EntryLocation
 from datalens_sdk.converter.dashboard import DashboardConverter
 
+from datalens_dev_mcp.authoring.advice import advice
 from datalens_dev_mcp.authoring.recipes import compile_recipe
 from datalens_dev_mcp.authoring.typed_graph import dashboard_builder
 
@@ -49,7 +50,22 @@ def assemble(item):
             name="Synthetic overview",
             location=EntryLocation.workbook("workbook"),
         )
-        return DashboardConverter.from_domain_create(builder.to_spec()).to_payload()["entry"]["data"]["tabs"][0]
+        data = DashboardConverter.from_domain_create(builder.to_spec()).to_payload()["entry"]["data"]
+        assert data["settings"]["hideDashTitle"] is True
+        return data["tabs"][0]
+
+
+def test_visible_dashboard_title_on_import_never_hides_the_widget_or_changes_a_patch():
+    data = {"settings": {"hideDashTitle": False}, "tabs": [{"id": "page", "items": []}]}
+    for raw in ({"data": data}, {"entry": {"data": data}}):
+        initial = deepcopy(raw)
+        warnings = advice({"snapshot": raw})
+        assert [(w["code"], w["path"]) for w in warnings] == [
+            ("dashboard_title_visible", "dashboard/data/settings/hideDashTitle")]
+        assert not advice(raw, current=initial)
+        assert initial == raw
+    data["settings"]["hideDashTitle"] = True
+    assert not advice({"snapshot": {"data": data}})
 
 
 @pytest.mark.parametrize(

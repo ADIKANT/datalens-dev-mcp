@@ -16,6 +16,8 @@ from pathlib import Path
 
 REQUIRED_RUNTIME = ("server.py", "api/sdk_adapter.py", "assets/recipes/registry.json",
                     "assets/recipes/templates.json", "authoring/template_bindings.py",
+                    "authoring/visual_advice.py", "authoring/colors.py",
+                    "assets/recipes/theme_ink.js", "assets/recipes/label_ink.js",
                     "assets/recipes/iso_week.js", "assets/recipes/calendar_window.js",
                     "assets/recipes/project_day.js", "assets/recipes/bar_columns.js", "assets/recipes/legend_focus.js",
                     "assets/recipes/row_model.js", "assets/recipes/row_view.js", "assets/recipes/series_colors.js",
@@ -24,7 +26,7 @@ REQUIRED_RUNTIME = ("server.py", "api/sdk_adapter.py", "assets/recipes/registry.
                     "assets/recipes/editor_table_renderer.js", "assets/recipes/sankey_renderer.js",
                     "assets/recipes/selector_group_renderer.js", "assets/recipes/source_status_renderer.js",
                     "assets/recipes/temporal_prepare.js", "assets/recipes/number_format.js",
-                    "assets/recipes/comparison_format.js",
+                    "assets/recipes/comparison_format.js", "assets/recipes/compact_labels.js",
                     "assets/recipes/raw_data.js", "assets/recipes/data_status.js", "schemas/capability-coverage.json",
                     "schemas/supported-operations.json", "schemas/enterprise-schemas.json",
                     "schemas/yacloud-schemas.json", "schemas/yacloud-v2.json", "schemas/enterprise-v2.json",

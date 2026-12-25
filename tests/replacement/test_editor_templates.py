@@ -107,6 +107,33 @@ def test_template_kpi_needs_only_its_own_data():
     assert draft["visual_contract"]["kpi"]["sparkline"] is False
 
 
+def test_named_kpi_controls_inputs_without_changing_the_profile_or_explicit_choices(tmp_path):
+    profile = tmp_path / "settings.json"
+    stored = json.dumps({"defaults": {"kpi": {"sparkline": True, "max_value_size_px": 24},
+                                      "comparison": {"enabled": False}}})
+    profile.write_text(stored)
+    templates = get_authoring_defaults(family="kpi_sparkline", user_config_path=profile)["recipe_contract"]["templates"]
+    for key in ("kpi-value-only", "kpi-value-delta", "kpi-value-sparkline", "kpi-value-delta-sparkline"):
+        result = compile_recipe("kpi_sparkline", **templates[key], user_config_path=profile)
+        draft = result["draft"]
+        assert validate_drafts([draft])["ok"]
+        assert draft["visual_contract"]["kpi"]["sparkline"] is ("sparkline" in key)
+        assert draft["visual_contract"]["comparison"]["enabled"] is ("delta" in key)
+        if "sparkline" not in key:
+            assert any(w["code"] == "kpi_template_profile_override" for w in result["warnings"])
+    single = templates["kpi-value-only"]["bindings"]
+    for n in (12, 25678):
+        data = {**single, "prepared_data": {"value": n}}
+        result = compile_recipe("kpi_sparkline", data, user_config_path=profile)
+        assert 'data-id="kpi-value" style="font-size:24px' in runtime(result["draft"], width=510)["html"]
+    assert profile.read_text() == stored
+    with pytest.raises(ValueError, match="requires value and points"):
+        compile_recipe("kpi_sparkline", single, {"kpi": {"sparkline": True}}, user_config_path=profile)
+    for size in (True, 17, 25.5, 49):
+        with pytest.raises(ValueError, match="max_value_size_px"):
+            compile_recipe("kpi_sparkline", single, {"kpi": {"max_value_size_px": size}}, user_config_path=profile)
+
+
 def test_source_slot_keeps_the_recipe_boundary():
     base = {"template": "donut", "view": "donut", "metric": {"label": "Volume"}}
     source = {"meta": {"links": {"db": "one"}}, "sources_js": "module.exports = {};"}
@@ -274,7 +301,10 @@ def test_all_packaged_templates_compile_validate_and_run(tmp_path):
             check = validate_drafts([artifact, peer] if controls else [artifact], registry=registry)
             assert check["ok"], (slug, check["items"])
             issues = {w["code"] for w in check["items"][0]["warnings"]}
-            assert not issues.intersection({"widget_copy_separator", "js_function_comment_missing"}), (slug, issues)
+            assert not issues.intersection({
+                "widget_copy_separator", "js_function_comment_missing", "editor_text_contrast_review",
+                "mark_contrast_low", "indicator_contrast_low", "table_bar_contrast_low",
+            }), (slug, issues)
             jobs.append({"name": slug, "tabs": draft["tabs"], "params": {},
                          "records": records if "dataset_id" in sample["bindings"] else [],
                          "width": 352, "height": 244})

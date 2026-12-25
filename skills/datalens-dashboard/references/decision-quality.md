@@ -128,22 +128,28 @@ Call `dl_authoring_defaults` with `explicit.color_plan` or use version 2 project
   "color_plan": {
     "brand": ["#164982", "#8A6931"],
     "style": "pastel",
-    "measures": {"actual": null, "target": "#71618F"},
+    "measures": {"actual": null, "target": "#C560A3"},
     "dimensions": {
       "region": {"East": null, "West": null},
       "category": {"Basic": null, "Plus": null}
     },
     "seeds": {"region": "#16888C", "category": "#6368B1"},
-    "signals": {"positive": "#147657", "negative": "#BA3548", "neutral": "#728095"}
+    "signals": {"positive": "#19956E", "negative": "#D15F6F", "neutral": "#778599"}
   }
 }
 ```
 
 - Choose a tint family for each dictionary. Reuse a value's color across sorts, slices, dates and technologies. A shared label in two dictionaries does not imply a shared identity. Check neighboring widgets together. A reason code, a sales channel and a product should not each start with the same sequence of colors. A measure such as returns has one independent color.
-- Pick `pastel` for broad filled areas, `muted` for dense backgrounds, `balanced` for ordinary comparisons or `vivid` for a small focal set. Brand and manual assignments keep their original tones. Use thin separations or darker outlines for pale fills. Pair light fills with dark text. For many series, emphasize the selected few, mute context, offer a legend toggle or split the view. A single ranked metric seldom needs a color per bar. Use a monotone scale for magnitude and a diverging scale only around a meaningful center.
+- Pick `pastel` for broad filled areas, `muted` for dense backgrounds, `balanced` for ordinary comparisons or `vivid` for a small focal set. For automatic assignments, `brand` and `seeds` guide the hue. The plugin adjusts lightness for both reference surfaces. Pin a hex code to keep an exact color. For pale fills add a visible boundary or direct labels. For many series, emphasize the selected few, mute context, offer a legend toggle or split the view. A single ranked metric seldom needs a color per bar. Use a monotone scale for magnitude and a diverging scale only around a meaningful center.
 - In Wizard, bind `roles.colors` to one category field for `dimension_colors`. For series by measure leave this role empty and supply all measure GUIDs in the shared map. Check the resulting `mountedColors`, title aliases and actual rendered marks. Native gradients, chart-specific colors and explicit legend placement take precedence.
 - In `period_series` set `presentation.color_plan.series_dimension` to the key for a category series. Names must match the source values. For measure series pass the measure GUID as `item.guid` or use a matching name. Explicit `item.color` wins. In custom JavaScript project just the chart's required assignments into the draft. Look up by stable key before sorting, never by row position. Resolve favorable direction and use the signals map for custom deviations. Preserve exact metric and threshold logic.
-- Inspect light and dark themes, unfiltered and single-value selections, small displays and adjacent widgets. Act on `color_role_collision`, `color_domain_dense` and `color_contrast_review` as advice. Verify distinction without color alone using text, line style, shape or ordering. Do not silently overwrite a brand choice to remove an advisory.
+- Inspect light and dark themes, unfiltered and single-value selections, small displays and adjacent widgets. Act on `color_role_collision`, `color_domain_dense` and `color_contrast_review` as advice. Verify distinction without color alone using text, line style, shape or ordering. Keep explicit assignments. Offer a tested alternative if the color is hard to read.
+
+#### Check the color against what touches it
+
+- For a new indicator prefer the theme's text color or allocate a color for its **large** value. The plugin checks opaque marks against white and `#343535`. At the actual size compare strokes, points, bars, labels and legend keys against their own backgrounds. Recheck a custom dashboard background, selection, dimmed series, overlays and tooltips separately.
+- Use [3:1 for essential graphical distinctions](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html) and [4.5:1 for normal text or 3:1 for large text](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) before rounding. Large means at least 24 CSS px regular or 18⅔ px bold. A single solid swatch cannot reach 4.5:1 on both reference surfaces. Use theme text for small labels. Recalculate after blending opacity or placing text over a fill.
+- Check actual versus target at a crossing. Use a dash or direct name as well as hue. For pies, stacked areas and maps inspect adjacent regions, small slices, outlines and the legend. For heatmaps distinguish zero, missing and the midpoint. For tables inspect signs, totals, status, the shortest and longest bars and selected rows. [Keep meaning available without color](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html).
 
 A color plan supplies separate KPI signals for favorable, adverse and neutral changes. Set the metric direction first. Review both identical colors and near-duplicates across roles. Keep pinned values until an edit is explicitly in scope.
 
@@ -187,6 +193,11 @@ Use these defaults for new dashboards in Cloud and Enterprise. Respect a specifi
 
 ### Labels, scales, numbers and themes
 
+- On migration preserve the original question, grouping, order and relationships. Unless exact styling is requested, apply the target dashboard's style to the same layout. Start with clear value labels and no redundant grid. Use the established detail table, group repeated labels and preserve the factual rows. Verify filters, links and export independently.
+- Align the outer edges of a selector block with its neighboring KPI row. Keep comparable values on one baseline at the same visible type size. Check the widest amount, missing value, date range, comparison and alternative views together. Adjust space, units or line breaks before shrinking one number. Inspect a clean link as well as a saved filter state. A dense saved interval can survive a change to the opening interval.
+- Compare every pair after formatting. If different numbers collapse to the same short label, restore the minimum necessary precision within the agreed scale. Keep equal figures equal. Try inside, staggered or adjacent labels for narrow columns and small segments. A partial series needs explicit hover values. Avoid showing only the first measure in every group. Test both signs, a long period and a narrow widget.
+- Use one labeled reference line for a single constant target on a shared scale. Check that it stays constant after filtering. Keep a varying target as a separate series. Skip a redundant number if it repeats the same target for every period.
+
 - When a line crosses a value label, move the text above or below the mark. Check the neighboring line segments, text width, bar fill and both themes. Keep every requested value legible by widening the plot or making it scroll when necessary. Name both ends of a color scale, specify the unit and explain what is aggregated.
 
 - For a comparison card, reserve room to the right of the main number for the signed change. Put the comparison period and its value below in smaller type. Use a percentage only for a relative change. Label an absolute difference in its own units and a change in share in percentage points when requested. At the actual card size check that a long number leaves room for the trend. If the badge wraps, keep the chart legible.
@@ -214,10 +225,13 @@ Use the relevant rows. For a change across a dashboard include every analogous v
 | Change | What to verify |
 | --- | --- |
 | Shared selectors | Use a slice with different totals. [Check group readiness, Apply, Reset and links](#apply-reset-and-shared-links). Change the time step, switch tabs and compare every affected view. Restore the original selection. |
-| Periods and source dates | Recalculate the current and prior windows, including a partial period and the ISO year boundary when relevant. Compare cutoff and verified update time for each source. A missing time must stay unknown. |
+| Independent units | Change the chart unit alone, then the table unit alone and both together. Check that each receiver changes exactly once. Verify its axis, scale, tooltip and export, then reset each control separately. |
+| Dimensions and choices | Compare keys and two named groups, even when totals agree. Derive choices from the intended facts and comparison window. Separate an invalid option, a valid empty slice and a genuine zero. Recheck whether the denominator follows this filter. |
+| Periods and source dates | Distinguish a completed calendar week from a rolling seven days. Recalculate the current and prior windows, including a partial period and the ISO year boundary when relevant. Compare cutoff and verified update time for each source. A missing time must stay unknown. |
 | Amounts, deltas and colors | Try a shortfall with positive growth, then the reverse. The sign is arithmetic. Color follows the metric direction. Check a zero denominator and a missing baseline. Verify the visible unit, tooltip precision and raw export separately. |
+| Layout | At laptop width (including 1280 px), open the longest selector and date range. Check buttons, clipped values, wrapping and the first row of consumers. |
 | Labels and legends | Inspect the closest bar and line, first and last hover, long labels, legend insets, funnel numbers and denominator. Change heatmap units and check the explanation and scale again. |
-| Detail table | Check adjacent repeated labels, a group boundary and the last row. Confirm every exported fact still exists exactly once after grouping. |
+| Detail table | Check a group boundary, the actual last page and last key against the row count. Verify that Next and Last reach different pages on a long table. Switch the data block, filter and reset. Check that the offset is valid and all rows render after the title and query finish. Verify exported keys and multiplicities after grouping. |
 | Speed | Keep data, filters and concurrency comparable. Separate a first load from warm repeats and local work from network, source, server-side JavaScript and visible completion. Identify a missing request as unmeasured. Follow [timeout and data checks](../../datalens-inspect/references/direct-reads.md#chart-query-evidence) before a bounded retry. |
 
 ### Apply, Reset and shared links

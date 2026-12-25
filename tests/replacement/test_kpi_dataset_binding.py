@@ -107,6 +107,12 @@ def test_kpi_profile_changes_regenerate_owned_sources_and_detect_drift(tmp_path)
     full = compile_recipe("kpi_sparkline", binding, project_root=project, user_config_path=user,
                           presentation={"comparison": {"enabled": True}, "kpi": {"sparkline": True}})
     assert len(full["summary"]["source_plan"]["queries"]) == 3
+    named = compile_recipe("kpi_sparkline", {**binding, "template": "kpi-value-delta-sparkline"},
+                           project_root=project, user_config_path=user)
+    assert named["summary"]["source_plan"]["queries"] == full["summary"]["source_plan"]["queries"]
+    assert {note["path"] for note in named["warnings"] if note["code"] == "kpi_template_profile_override"} == {
+        "presentation/kpi/sparkline", "presentation/comparison/enabled"}
+    assert validate_drafts([named["draft"]])["ok"]
     compact["draft"]["visual_contract"]["kpi"]["sparkline"] = True
     report = validate_drafts([compact["draft"]])
     assert any(error["code"] == "recipe_payload_drift" for item in report["items"] for error in item["errors"])

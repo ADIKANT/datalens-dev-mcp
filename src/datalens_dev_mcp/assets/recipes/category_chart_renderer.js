@@ -1,9 +1,11 @@
 // Каждая группа сохраняет исходные значения для подсказки и выгрузки.
 module.exports = function categoryChart(data, config, layout) {
   // @include displayNumber
+  // @include compactLabels
   // @include comparisonFormat
   // @include dataMessages
   // @include seriesColors
+  // @include themeInk
   // @include rowModel
   const helpers = rowModel(data, config, layout, ["value", "previous", "target"]);
   const {
@@ -24,6 +26,18 @@ module.exports = function categoryChart(data, config, layout) {
   const view = layout.view;
   model.view = view;
   const stacked = view === 'stacked_100';
+  if (!stacked && config.labels.visible) {
+    const {
+      unit,
+      precision,
+      value_scale: scale
+    } = config.labels;
+    const format = scale || (unit === '%' ? 'percent' : 'decimal' + (precision ?? 0));
+    const refined = distinctAmounts(rows.map(row => row.value), config, format, unit, '');
+    for (const row of rows) {
+      if (refined.has(row.value)) row.mark = refined.get(row.value);
+    }
+  }
   const grouped = stacked || view === 'grouped_bar';
   const categories = new Map();
   const names = new Set();
@@ -87,7 +101,7 @@ module.exports = function categoryChart(data, config, layout) {
         gap.text, gap.ink
       ]);
       row.gap = gap;
-      if (gap.signal && !config.color_plan?.measures?.[layout.measure]) row.outcome = gap.ink;
+      if (gap.signal && !config.color_plan?.measures?.[layout.measure]) row.outcome = gap.mark;
     }
     if (value != null && previous != null) {
       row.tip.push([config.comparison.label || (en ? 'Previous' : 'Предыдущий период'), amount(
@@ -142,7 +156,7 @@ module.exports = function categoryChart(data, config, layout) {
     const common = rows.every(row => row.target === rows[0].target);
     model.legend.push({
       label: (en ? 'Target' : 'План') + (common ? ' ' + amount(rows[0].target) : ''),
-      color: '#983777',
+      color: '__TARGET_MARK__',
       marker: true
     });
   }
@@ -155,6 +169,7 @@ module.exports = function categoryChart(data, config, layout) {
       args: [model],
       fn: function(options, model) {
         // @include rowView
+        // @include labelInk
         const {
           view,
           groups,
@@ -186,7 +201,8 @@ module.exports = function categoryChart(data, config, layout) {
             const portion = hi ? 100 * row.value / hi : 0;
             const line = space + 'grid-template-columns:36% 1fr 56px;min-height:' +
               size + 'px';
-            const badge = 'background:' + main + ';color:white;border-radius:4px;' +
+            const badge = 'background:' + main + ';color:' + labelInk(main) +
+              ';border-radius:4px;' +
               'text-align:center;padding:3px;min-width:15px;font-weight:600';
             const title =
               'display:flex;gap:7px;align-items:center;padding:5px;border-radius:5px;' +
@@ -211,7 +227,8 @@ module.exports = function categoryChart(data, config, layout) {
               const row = rows[id];
               const style =
                 'height:30px;box-sizing:border-box;display:grid;place-items:center;' +
-                'background:' + row.tone + ';width:' + row.percent +
+                'box-shadow:inset 1px 0 ' + back + ';background:' + row.tone +
+                ';width:' + row.percent +
                 '%;overflow:hidden';
               const fits = (width - 14) * row.percent / 100 > row.share.length * 7 +
                 14;
@@ -250,8 +267,8 @@ module.exports = function categoryChart(data, config, layout) {
               ';width:' + length + '%;left:' + start + '%';
             const title = 'pointer-events:none;padding:5px 0';
             const rule =
-              'position:absolute;top:-3px;height:26px;border-left:3px solid #983777;' +
-              'left:calc(' + pos(row.target) + '% - 1px)';
+              'position:absolute;top:-3px;height:26px;border-left:3px solid __TARGET_MARK__;' +
+              'box-shadow:0 0 0 1px ' + back + ';left:calc(' + pos(row.target) + '% - 1px)';
             const reference = row.target != null ? `<span style="${rule}"></span>` : '';
             const signed = row.gap && visible ?
               `<div style="font-size:11px;color:${row.gap.ink}">${esc(row.gap.text)}</div>` :

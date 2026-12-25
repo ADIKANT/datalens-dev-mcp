@@ -70,12 +70,14 @@ module.exports = function renderWeeklyTotals(data, config) {
         const dark = theme === 'dark';
         const surface = dark ? '#202124' : theme === 'light' ? '#ffffff' :
           'var(--g-color-base-background,#ffffff)';
-        const ink = dark ? '#f1f3f5' : 'var(--g-color-text-primary,#101828)';
+        const ink = dark ? '#f1f3f5' : theme === 'light' ? '#101828' :
+          'var(--g-color-text-primary,#101828)';
         const line = 'var(--g-color-line-generic,#d0d5dd)';
-        const header = dark ? '#303134' : 'var(--g-color-base-generic,#f8fafc)';
-        const total = dark ? '#26364f' :
+        const header = dark ? '#303134' : theme === 'light' ? '#f8fafc' :
+          'var(--g-color-base-generic,#f8fafc)';
+        const total = dark ? '#26364f' : theme === 'light' ? '#e8effb' :
           'var(--g-color-base-info-light,rgba(60,120,214,.12))';
-        const alternate = dark ? '#292a2d' :
+        const alternate = dark ? '#292a2d' : theme === 'light' ? '#f7f8fa' :
           'var(--g-color-base-generic-ultralight,rgba(124,136,160,.06))';
 
         // Непрозрачная подложка защищает закрепленные ячейки при горизонтальной прокрутке.
@@ -169,6 +171,7 @@ module.exports = function renderWeeklyTotals(data, config) {
         fn: function(event, prepared, presentation, sourceTotals) {
           // @include displayNumber
           // @include isoWeek
+          const tipStyle = '__TIP_STYLE__';
           // Экранируем текст из источника до вставки в разметку.
           const escape = value => String(value ?? '').replace(/&/g, '&amp;')
             .replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -194,7 +197,7 @@ module.exports = function renderWeeklyTotals(data, config) {
             } else return '';
             if (unit && !['from_field', 'count'].includes(unit)) lines.push(unit);
             return Editor.generateHtml(
-              '<div style="padding:10px;max-width:320px;overflow-wrap:anywhere">' +
+              '<div style="' + tipStyle + ';max-width:320px;overflow-wrap:anywhere">' +
               lines.filter(Boolean).map(escape).join('<br>') + '</div>');
           }
           const match = id.match(/^weekly-(row-label|row-total|cell)-(\d+)(?:-(\d+))?$/);
@@ -220,7 +223,7 @@ module.exports = function renderWeeklyTotals(data, config) {
               '</div>';
           }
           return Editor.generateHtml(
-            `<div style="padding:10px;white-space:pre-wrap">${content}</div>`);
+            `<div style="${tipStyle};white-space:pre-wrap">${content}</div>`);
         }
       })
     }

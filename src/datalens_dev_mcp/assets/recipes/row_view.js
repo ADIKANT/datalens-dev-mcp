@@ -2,7 +2,7 @@
 const width = Math.max(100, (Number(options.width) || 560) - 24);
 const height = Math.max(64, (Number(options.height) || 320) - 20);
 const ink = 'var(--g-color-text-primary,#17242B)';
-const sub = 'var(--g-color-text-secondary,#64717C)';
+const sub = '__SECONDARY_INK__';
 const border = 'var(--g-color-line-generic,#DFE5E9)';
 const back = 'var(--g-color-base-background,#fff)';
 const tint = 'var(--g-color-base-generic,#EFF3F5)';

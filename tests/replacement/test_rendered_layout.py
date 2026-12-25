@@ -49,15 +49,21 @@ def test_line_labels_on_bars_use_the_theme_and_keep_series_colors():
     bars = [rect for rect in svg.iter("rect") if rect.get("fill") == bar["color"]]
     labels = [t for t in _labels(svg) if t.text in {"102", "104"}]
     assert len(labels) == len(bars) == 2
-    assert next(svg.iter("polyline")).get("stroke") == line["color"]
+    halo, mark = svg.iter("polyline")
+    assert mark.get("stroke") == line["color"] and "--g-color-base-background" in halo.get("stroke")
+    assert mark.get("points") == halo.get("points")
+    assert float(halo.get("stroke-width")) > float(mark.get("stroke-width"))
     for tag, rect in zip(labels, bars, strict=True):
         assert float(rect.get("x")) < float(tag.get("x")) < float(rect.get("x")) + float(rect.get("width"))
         assert float(rect.get("y")) < float(tag.get("y")) < float(rect.get("y")) + float(rect.get("height"))
         assert "--g-color-text-primary" in tag.get("fill")
         assert "--g-color-base-background" in tag.get("stroke")
         assert tag.get("paint-order") == "stroke"
-    plain = _labels(_svg([line], 2, 480))
-    assert plain and all(t.get("fill") == line["color"] and t.get("stroke") is None for t in plain)
+    single = _svg([line], 2, 480)
+    assert any(t.get("stroke") == line["color"] for t in single.iter("polyline"))
+    plain = _labels(single)
+    assert plain and all(line["color"] in t.get("fill") and "--g-color-text-primary" in t.get("fill")
+                         and t.get("stroke") is None for t in plain)
 
 
 @pytest.mark.parametrize(
@@ -97,7 +103,8 @@ def test_dense_bars_never_overlap_other_time_intervals_and_totals_are_readable()
         for x, name, color in [(19, "Positive", "#126086"), (-4, "Correction", "#784A8C")]
     ]
     svg = _svg(bars, 100, 392, stacked=True)
-    rects = [tag for tag in svg.iter("rect") if tag.get("opacity") == "0.90"]
+    rects = [tag for tag in svg.iter("rect") if tag.get("rx") is not None]
+    assert len(rects) == 200 and all(float(r.get("opacity", "1")) == 1 for r in rects)
     for i in range(2, len(rects), 2):
         left = float(rects[i - 2].get("x"))
         assert left + float(rects[i - 2].get("width")) <= float(rects[i].get("x")) + 0.12

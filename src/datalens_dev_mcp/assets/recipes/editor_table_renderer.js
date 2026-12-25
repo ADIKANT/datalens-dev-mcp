@@ -1,6 +1,7 @@
 // Нативная таблица объединяет соседние подписи на экране, сохраняя все исходные строки.
 module.exports = function editorTable(data, config) {
   // @include displayNumber
+  // @include themeInk
   // @include comparisonFormat
   const columns = config.table.columns;
   const facts = data.rows || [];
@@ -117,7 +118,7 @@ module.exports = function editorTable(data, config) {
           warning: 'warning'
         } [role];
         css['font-weight'] = '600';
-        if (tone) css.color = 'var(--g-color-text-' + tone + ')';
+        if (tone) css.color = themeInk('var(--g-color-text-' + tone + ',currentColor)');
       }
       return {
         value,
@@ -158,8 +159,8 @@ module.exports = function editorTable(data, config) {
         lower_is_better: -1
       } [column.direction] || 0;
       const effect = direction * number;
-      if (effect) css.color = effect > 0 ? 'var(--g-color-text-positive)' :
-        'var(--g-color-text-danger)';
+      if (effect) css.color = themeInk(effect > 0 ? 'var(--g-color-text-positive,#137854)' :
+        'var(--g-color-text-danger,#B72C43)');
       formattedValue = displayChange(number, config, format, column.unit || '').replace(/^-/,
         '−');
     }
@@ -168,7 +169,7 @@ module.exports = function editorTable(data, config) {
       formattedValue,
       type: footer ? 'number' : head[index].type,
       ...(!footer && head[index].type === 'bar' ? {
-        barColor: 'rgba(72, 130, 196, 0.28)'
+        barColor: 'rgba(72, 130, 196, 0.20)'
       } : {}),
       css
     };

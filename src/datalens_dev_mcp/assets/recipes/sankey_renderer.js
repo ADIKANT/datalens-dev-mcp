@@ -4,6 +4,7 @@ module.exports = function sankey(data, config, layout) {
   // @include comparisonFormat
   // @include dataMessages
   // @include seriesColors
+  // @include themeInk
   // @include rowModel
   const helpers = rowModel(data, config, layout, ["value"]);
   const {
@@ -117,8 +118,11 @@ module.exports = function sankey(data, config, layout) {
           from.output += size;
           to.input += size;
           const path = `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`;
-          return `<path ${key(row)} d="${path}" fill="none" stroke="${row.tone}" ` +
-            `stroke-opacity=".48" stroke-width="${Math.max(1,size)}"/>`;
+          const border = `<path d="${path}" fill="none" stroke="${back}" ` +
+            `stroke-width="${size + 2}" pointer-events="none"/>`;
+          return border +
+            `<path ${key(row)} d="${path}" fill="none" stroke="${row.tone}" ` +
+            `stroke-width="${Math.max(1,size)}"/>`;
         });
         const style = `position:relative;width:${widthUsed}px;height:${h}px`;
         return frame(`<div style="${style}"><svg width="${widthUsed}" height="${h}">` +

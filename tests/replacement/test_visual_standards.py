@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 
 import pytest
@@ -152,8 +153,9 @@ def test_hourly_heatmap_keeps_zeros_and_does_not_fill_missing_hours():
     html = _run_renderer("heatmap_renderer.js", data, contract)["html"]
     assert html.count('<th scope="col"') == 24
     assert html.index("00:00") < html.index("12:00") < html.index("23:00")
-    assert 'title="Пн, 00:00\n0"' in html and ">0</td>" in html
-    assert 'title="Пн, 23:00\nНет наблюдений"' in html
+    for time, title, label in [("00:00", "0", "0"), ("12:00", "9", "9"), ("23:00", "Нет наблюдений", "")]:
+        cell = html.split(f'title="Пн, {time}\n{title}"', 1)[1].split(">", 1)[1].split("</td>", 1)[0]
+        assert re.sub(r"<[^>]*>", "", cell) == label
     assert "overflow:auto" in html
 
 

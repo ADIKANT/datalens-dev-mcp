@@ -101,13 +101,13 @@ module.exports = function renderVersionMatrix(data, config) {
             header: '#f4f7fb',
             line: '#C9D3E0',
             text: '#102A56',
-            muted: '#667085'
+            muted: '#505A6A'
           } : {
             surface: 'var(--g-color-base-background,#ffffff)',
             header: 'var(--g-color-base-generic,#f4f7fb)',
             line: 'var(--g-color-line-generic,#C9D3E0)',
             text: 'var(--g-color-text-primary,#102A56)',
-            muted: 'var(--g-color-text-secondary,#667085)'
+            muted: '__SECONDARY_INK__'
           };
         const statusPalette = {
           noChange: 'var(--g-color-base-positive-light,#B8F6D6)',
@@ -124,12 +124,17 @@ module.exports = function renderVersionMatrix(data, config) {
         };
         const floating = theme === 'auto' ? 'var(--g-color-base-float,#ffffff)' : palette
           .surface;
+        // @include themeInk
         const statusText = {
-          noChange: 'var(--g-color-text-positive,#237A57)',
-          hwChange: 'var(--g-color-text-warning,var(--g-color-text-primary,#8A5A00))',
-          swChange: 'var(--g-color-text-info,var(--g-color-text-primary,#0054B8))',
-          blChange: 'var(--g-color-text-danger,#B42318)',
-          config_error: 'var(--g-color-text-danger,#B42318)',
+          noChange: themeInk('var(--g-color-text-positive,#237A57)', palette.text),
+          hwChange: themeInk(
+            'var(--g-color-text-warning,var(--g-color-text-primary,#8A5A00))', palette
+            .text),
+          swChange: themeInk(
+            'var(--g-color-text-info,var(--g-color-text-primary,#0054B8))', palette.text
+          ),
+          blChange: themeInk('var(--g-color-text-danger,#B42318)', palette.text),
+          config_error: themeInk('var(--g-color-text-danger,#B42318)', palette.text),
           missing: palette.muted,
           manual_not_applicable: palette.muted
         };
@@ -315,6 +320,7 @@ module.exports = function renderVersionMatrix(data, config) {
     tooltip: {
       renderer: Editor.wrapFn({
         fn: function(event, prepared, numeric, descriptions) {
+          const tipStyle = '__TIP_STYLE__';
           // Экранируем текст из источника до вставки в разметку.
           const escape = value => String(value ?? '').replace(/&/g, '&amp;')
             .replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -325,7 +331,8 @@ module.exports = function renderVersionMatrix(data, config) {
             const column = prepared.columns?.[Number(head[2])];
             if (!column?.hint) return '';
             return Editor.generateHtml(
-              '<div style="padding:10px;max-width:320px;overflow-wrap:anywhere"><strong>' +
+              '<div style="' + tipStyle +
+              ';max-width:320px;overflow-wrap:anywhere"><strong>' +
               (column.headers || []).map(escape).join('<br>') + '</strong><div>' +
               escape(column.hint) + '</div></div>');
           }
@@ -342,7 +349,7 @@ module.exports = function renderVersionMatrix(data, config) {
           const description = Object.hasOwn(descriptions, status) ?
             descriptions[status] : descriptions.unknown;
           const context = cell.tooltip || cell.provenance || '';
-          return Editor.generateHtml('<div style="padding:10px"><strong>' + escape(row
+          return Editor.generateHtml('<div style="' + tipStyle + '"><strong>' + escape(row
               .label) +
             '</strong><div>' + (column.headers || []).map(escape).join('<br>') +
             '</div><div>' +

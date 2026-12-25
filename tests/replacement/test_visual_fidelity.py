@@ -11,7 +11,7 @@ def render(recipe, bindings, size, presentation=None):
     script = "global.Editor={wrapFn:({fn,args})=>(o)=>fn(o,...args),generateHtml:x=>x};\n"
     script += bundle["draft"]["tabs"]["prepare.js"]
     script += "\nconsole.log(JSON.stringify(module.exports.render(" + json.dumps(size) + ")));"
-    return json.loads(subprocess.check_output(["node", "-e", script], text=True))
+    return json.loads(subprocess.check_output(["node", "-"], input=script, encoding="utf-8"))
 
 
 def test_kpi_responsive_badge_previous_and_area():
@@ -243,7 +243,7 @@ def test_kpi_previous_keeps_metric_unit_without_inventing_missing_value():
     bindings["prepared_data"]["previous"] = None
     missing = render("kpi_sparkline", bindings, {"width": 320, "height": 180})
     previous = missing.split('data-id="kpi-previous"', 1)[1].split("</div>", 1)[0]
-    assert ">—" in previous and "%" not in previous
+    assert previous.split(">", 1)[1] == "—"
 
 
 def test_weekly_long_multiline_row_label_remains_accessible_at_420():

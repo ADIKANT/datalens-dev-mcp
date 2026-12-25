@@ -23,9 +23,19 @@ def render(value, previous, *, comparison_enabled=True, tooltip_target='kpi-delt
     return json.loads(subprocess.check_output(['node','-e',script],text=True))
 
 
-@pytest.mark.parametrize('current,previous,direction,color', [(240,200,'lower_is_better','#B3261E'),(200,240,'lower_is_better','#0B8043'),(120,100,'higher_is_better','#0B8043'),(120,100,'neutral','#5F6368')])
-def test_direction(current, previous, direction, color):
-    assert color in render(current,previous,direction=direction)['body']
+@pytest.mark.parametrize('current,previous,direction,ink,background', [
+    (240, 200, 'lower_is_better', 'danger', 'danger-light'),
+    (200, 240, 'lower_is_better', 'positive', 'positive-light'),
+    (120, 100, 'higher_is_better', 'positive', 'positive-light'),
+    (120, 100, 'neutral', 'primary', 'generic'),
+])
+def test_direction(current, previous, direction, ink, background):
+    body = render(current, previous, direction=direction)['body']
+    badge = body.split('data-id="kpi-delta"', 1)[1].split('>', 1)[0]
+    assert f'var(--g-color-base-{background},' in badge
+    assert f'color:color-mix(in srgb,var(--g-color-text-{ink},' in badge
+    if direction == 'neutral':
+        assert '--g-color-text-positive' not in badge and '--g-color-text-danger' not in badge
 
 
 @pytest.mark.parametrize('current,previous,scale',[(84,80,'percent'),(.84,.8,'fraction')])

@@ -4,6 +4,7 @@ module.exports = function partToWhole(data, config, layout) {
   // @include comparisonFormat
   // @include dataMessages
   // @include seriesColors
+  // @include themeInk
   // @include rowModel
   const bars = ['share_bars', 'share_column'].includes(layout.view);
   const helpers = rowModel(data, config, layout, bars ? ["value", "total"] : ["value"]);
@@ -75,11 +76,12 @@ module.exports = function partToWhole(data, config, layout) {
           // Не растягиваем мелкие сегменты ради текста. Процент можно прочесть справа.
           for (const row of parts) {
             const id = row.id == null ? '' : key(row);
-            const tone = row.tone || border;
+            const tone = row.tone || '__NEUTRAL_MARK__';
             const size = row.fraction * h;
             const inside = visible && size >= 25 && row.share.length * 8 + 12 < w;
             const box = 'display:grid;place-items:center;box-sizing:border-box;' +
-              'background:' + tone + ';height:' + size + 'px';
+              'box-shadow:inset 0 1px ' + back + ';background:' + tone + ';height:' + size +
+              'px';
             const tag = 'padding:1px 4px;border-radius:3px;pointer-events:none;' +
               'white-space:nowrap;background:' + back;
             const text = inside ? '<b style="' + tag + '">' + esc(row.share) + '</b>' : '';

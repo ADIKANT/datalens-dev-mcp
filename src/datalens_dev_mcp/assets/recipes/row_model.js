@@ -51,7 +51,10 @@ function rowModel(data, config, layout, numericKeys) {
     const effect = n * sign;
     const role = effect > 0 ? 'positive' : effect < 0 ? 'negative' : 'neutral';
     const custom = signals[role];
-    const ink = /^#[a-f0-9]{6}$/i.test(custom) ? custom : effect > 0 ?
+    const pinned = /^#[a-f0-9]{6}$/i.test(custom);
+    const mark = pinned ? custom : effect > 0 ? '__POSITIVE_MARK__' : effect < 0 ?
+      '__NEGATIVE_MARK__' : '__NEUTRAL_MARK__';
+    const ink = pinned ? custom : effect > 0 ?
       'var(--g-color-text-positive,#137854)' : effect < 0 ?
       'var(--g-color-text-danger,#B72C43)' : 'var(--g-color-text-primary,#19242C)';
     const points = !percent && (format === 'fraction' || format === 'percent');
@@ -60,7 +63,8 @@ function rowModel(data, config, layout, numericKeys) {
         en ? 'pp' : 'п. п.') : displayChange(n, config, format, unit);
     return {
       text: text.replace(/^-/, '−'),
-      ink,
+      mark,
+      ink: themeInk(ink),
       signal: effect !== 0
     };
   }
@@ -89,7 +93,7 @@ function rowModel(data, config, layout, numericKeys) {
     pct,
     color,
     delta,
-    main: measure || '#3268AC'
+    main: measure || '__ACTUAL_MARK__'
   };
 }
 
@@ -110,7 +114,7 @@ function rowTooltip(rows) {
         // Имена и значения из источника не считаем разметкой.
         const escape = value => String(value ?? '').replace(/&/g, '&amp;')
           .replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-        const label = 'color:var(--g-color-text-secondary,#63707D)';
+        const label = 'color:' + '__SECONDARY_INK__';
         const line =
           'display:flex;gap:14px;justify-content:space-between;align-items:baseline';
         const style =

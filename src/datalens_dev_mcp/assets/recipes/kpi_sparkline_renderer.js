@@ -51,11 +51,10 @@ module.exports = function renderKpi(data, config) {
   const color = config.color_plan?.signals?.[role];
   const signal = /^#[0-9a-f]{6}$/i.test(color || '') ? color : null;
   // Смешиваем цвет изменения с цветом текста темы, чтобы сохранить контраст на темном фоне.
-  const mixInk = ink => `color-mix(in srgb, ${ink} 46%, var(--g-color-text-primary,#111827))`;
-  const changeInk = signal ? mixInk(signal) :
-    assessment > 0 ? `var(--g-color-text-positive,${mixInk('#0B8043')})` :
-    assessment < 0 ? `var(--g-color-text-danger,${mixInk('#B3261E')})` :
-    'var(--g-color-text-secondary,var(--g-color-text-primary,#5F6368))';
+  // @include themeInk
+  const changeInk = themeInk(signal || (assessment > 0 ?
+    'var(--g-color-text-positive,#0B8043)' : assessment < 0 ?
+    'var(--g-color-text-danger,#B3261E)' : 'var(--g-color-text-primary,#111827)'));
 
   // На точках других дат сохраняем обычную точность показателя.
   function pointLabel(point) {
@@ -107,9 +106,9 @@ module.exports = function renderKpi(data, config) {
           return Editor.generateHtml('<div role="status">' + messages[state] + '</div>');
         }
         const text = 'var(--g-color-text-primary,#111827)';
-        const muted = 'var(--g-color-text-secondary,#667085)';
+        const muted = '__SECONDARY_INK__';
         const accent = /^#[0-9a-f]{6}$/i.test(presentation.kpi.accent || '') ?
-          presentation.kpi.accent : '#4E79A7';
+          presentation.kpi.accent : '__ACTUAL_MARK__';
         const width = Number(options.width) > 0 ? Number(options.width) : 320;
         const height = Number(options.height) > 0 ? Number(options.height) : 200;
         const compact = width < 520 || height < 210;
@@ -149,9 +148,10 @@ module.exports = function renderKpi(data, config) {
         const ideal = tight ? (wrap ? 18 : 24) : short && wrap ? 20 :
           dense ? 32 : compact ? 40 : 48;
         const available = wrap ? innerWidth : innerWidth - badge;
-        const valueSize = Math.max(minimum, Math.min(ideal, Math.floor(available / (
-          characters *
-          0.59))));
+        // Общая граница выравнивает числа в ряду. Узкий виджет сохраняет адаптивное сжатие.
+        const limit = Math.min(ideal, presentation.kpi.max_value_size_px ?? ideal);
+        const valueSize = Math.max(minimum, Math.min(limit, Math.floor(available / (
+          characters * 0.59))));
         const previousSize = Math.min(valueSize, tight ? (wrap ? 14 : 16) :
           short && wrap ? 16 : narrow ? 17 : dense ? 20 : compact ? 24 : 28);
         const labelSize = dense ? 11 : 12;
@@ -278,7 +278,7 @@ module.exports = function renderKpi(data, config) {
             const first = segment[0];
             const last = segment[segment.length - 1];
             const shade = `${first.x},${zero} ${coords} ${last.x},${zero}`;
-            const stroke = previous ? 'opacity="0.45" stroke-dasharray="4 3"' : '';
+            const stroke = previous ? 'stroke-dasharray="4 3"' : '';
             const line = `<polyline fill="none" stroke="${accent}" stroke-width="2.2" ` +
               `stroke-linecap="round" stroke-linejoin="round" ` +
               `${stroke} points="${coords}" />`;
@@ -289,7 +289,7 @@ module.exports = function renderKpi(data, config) {
               const only = segment.length === 1;
               if (previous && !only) return '';
               const id = previous ? '' : `data-id="sparkline-point-${point.i}"`;
-              const opacity = only ? (previous ? 0.45 : 1) : 0.001;
+              const opacity = only ? 1 : 0.001;
               return `<circle ${id} cx="${point.x}" cy="${point.y}" r="${only ? 2.5 : 5}" ` +
                 `fill="${accent}" opacity="${opacity}" />`;
             });
