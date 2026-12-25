@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.18.1
+
+- Load the DataLens catalog once per Codex connection. Start a separate worker on each chat's first tool call, finish accepted calls on release and report failures without replay. Clients that use MCP `initialize` keep the regular stdio session.
+
 ## 1.18.0
 
 - Fit Editor plots to the current widget size, keep both labels in narrow pairs and show a constant target once. Distinct targets retain separate keys, values on hover and raw export.
