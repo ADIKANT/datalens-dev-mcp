@@ -11,7 +11,7 @@ def render(recipe, bindings, size, presentation=None):
     script = "global.Editor={wrapFn:({fn,args})=>(o)=>fn(o,...args),generateHtml:x=>x};\n"
     script += bundle["draft"]["tabs"]["prepare.js"]
     script += "\nconsole.log(JSON.stringify(module.exports.render(" + json.dumps(size) + ")));"
-    return json.loads(subprocess.check_output(["node", "-e", script], text=True))
+    return json.loads(subprocess.check_output(["node", "-"], input=script, encoding="utf-8"))
 
 
 def test_kpi_responsive_badge_previous_and_area():

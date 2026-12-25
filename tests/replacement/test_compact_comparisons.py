@@ -64,7 +64,7 @@ console.log(JSON.stringify([
   run(chart.tooltip.renderer,{target:{getAttribute:()=>'kpi-value'}})
 ]));
 """
-    return json.loads(subprocess.check_output(["node", "-e", js], text=True))
+    return json.loads(subprocess.check_output(["node", "-"], input=js, encoding="utf-8"))
 
 
 def test_million_card_separates_labels_and_tooltips():
@@ -138,7 +138,7 @@ const html=module.exports.render({width:540,height:320});
 const tip=module.exports.tooltip.renderer({target:{getAttribute:()=>'combo-bucket-0'}});
 console.log(JSON.stringify([html,tip]));
 """
-    html, tip = json.loads(subprocess.check_output(["node", "-e", code], text=True))
+    html, tip = json.loads(subprocess.check_output(["node", "-"], input=code, encoding="utf-8"))
     assert re.search(r">126</text>", html) and re.search(r">138</text>", html)
     assert re.search(r"125[.,]6 млн ₽", tip)
     with pytest.raises(ValueError, match="compact_millions"):
