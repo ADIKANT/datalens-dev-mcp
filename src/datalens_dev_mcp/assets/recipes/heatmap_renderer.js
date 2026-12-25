@@ -82,7 +82,8 @@ module.exports = function renderHeatmap(data, presentation, metricLabel) {
           String(x).length), 1) * size * 0.65 + 8);
         const minimum = rowWidth + labels.length * cellWidth + (labels.length + 2) * 3;
         const width = Math.max(Number(presentation.geometry.minimum_width) || 0, minimum);
-        const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color : '#4E79A7';
+        const color = /^#[0-9a-f]{6}$/i.test(settings.color) ? settings.color :
+          '__ACTUAL_MARK__';
         const channels = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
         const rgb = channels.join(',');
         // У шкалы и ячеек одна функция насыщенности. Знак остается в числовой подписи.
@@ -126,8 +127,12 @@ module.exports = function renderHeatmap(data, presentation, metricLabel) {
               'color:' + ink;
             const shown = compactAmount(value, presentation, format, unit, '', text(
               value));
-            const body = presentation.labels.visible && value !== null ? esc(shown) :
-              '';
+            // Подложка за цифрами сохраняет шкалу цвета вокруг подписи.
+            const plate =
+              'border-radius:2px;padding:0 2px;background:color-mix(in srgb,' +
+              base + ' 78%,transparent)';
+            const body = presentation.labels.visible && value !== null ?
+              '<span style="' + plate + '">' + esc(shown) + '</span>' : '';
             const key = `heat-${row}-${column}`;
             return `<td data-id="${key}" title="${title}" style="${style}">${body}</td>`;
           });

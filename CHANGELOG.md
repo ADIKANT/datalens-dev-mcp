@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.17.0
+
+- Choose automatic series and KPI colors against light and dark DataLens backgrounds. Keep explicit colors and report both contrast ratios, the affected theme and an alternative where a single color can work.
+- Adapt Editor labels to the theme and to the fill underneath them. Separate close values within the selected precision, keep comparison labels on narrow charts and support a shared upper font size for a row of KPIs.
+- Respect the data needs of named KPI templates even when a profile selects a different layout. Keep explicit overrides. Review mixed units, percentage scaling, native table bars and dashboard title ownership before saving.
+- Exercise light and dark themes in Chrome, including table cells, tooltips, narrow comparisons and selector state changes.
+
 ## 1.16.1
 
 - Recognize reviewed Enterprise v3 access and SQL extensions in named compatibility checks. Show when a schema still needs verification and distinguish an incompatible extension from an unreviewed method. Keep execution restricted to the selected provider contract.

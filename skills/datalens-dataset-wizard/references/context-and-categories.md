@@ -22,7 +22,7 @@ For a dimension with values currently hidden by filters, define [additional colo
 
 ```json
 {
-  "dimension_colors": {"2025": "#46556D", "2026": "#456BAC"},
+  "dimension_colors": {"2025": "#A06ADA", "2026": "#2385E7"},
   "dimension_shapes": {"2025": {"dash": "Solid"}, "2026": {"dash": "Dash", "line_width": 3}},
   "additional_values": {"colors": ["2026"], "shapes": ["2026"]}
 }

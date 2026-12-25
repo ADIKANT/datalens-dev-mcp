@@ -5,10 +5,47 @@ import re
 import subprocess
 
 import pytest
+from test_editor_templates import runtime
 from test_rendered_layout import _labels, _svg
 
 from datalens_dev_mcp.assets.recipes import renderer_source
 from datalens_dev_mcp.authoring.recipes import compile_recipe, list_recipes
+
+
+def test_compact_volume_labels_restore_only_the_digits_needed_for_a_comparison():
+    metric = {"number_kind": "volume", "label": "Shipments", "unit": "t"}
+    numbers = [124.11, 124.14, 566.14, 566.24, 744.12, 744.12]
+    rows = [{"label": str(i), "value": value} for i, value in enumerate(numbers)]
+    horizontal = compile_recipe("category_chart", {"metric": metric, "template": "horizontal-bar",
+                                "prepared_data": {"rows": rows}})["draft"]
+    model = runtime(horizontal)["model"]
+    assert [r["mark"] for r in model["rows"]] == ["124,11", "124,14", "566,1", "566,2", "744", "744"]
+    series = [{"name": "Actual", "type": "bar", "values": numbers[:2]}]
+    vertical = compile_recipe("period_series", {"metric": metric, "date": {}, "comparison": {},
+                              "prepared_data": {"categories": ["2025-01-01", "2026-01-01"],
+                                                "series": series}})["draft"]
+    result = runtime(vertical, focus="combo-bucket-0")
+    assert all(f">{caption}</text>" in result["html"] for caption in ("124,11", "124,14"))
+    assert "124,11" in result["tip"] and result["model"]["series"][0]["values"] == numbers[:2]
+    assert "124.11" in str(result["raw"]) and "124.14" in str(result["raw"])
+
+
+def test_tight_bar_pairs_and_small_stacked_segments_keep_their_own_labels():
+    pair = [{"name": "First", "type": "bar", "values": [12347, 11239]},
+            {"name": "Second", "type": "bar", "values": [12358, 11248]}]
+    svg = _svg(pair, 2, 280)
+    labels = _labels(svg)
+    assert [t.text for t in labels] == ["12 347", "12 358", "11 239", "11 248"]
+    for bar, label in zip(svg.findall("rect")[:4], labels, strict=True):
+        x = float(bar.get("x")) + float(bar.get("width")) / 2
+        assert float(label.get("x")) == pytest.approx(x, abs=.15)
+    assert abs(float(labels[0].get("y")) - float(labels[1].get("y"))) >= 15
+    pair[1]["values"] = [158, 248]
+    svg = _svg(pair, 2, 420, stacked=True)
+    assert {t.text for t in _labels(svg)} == {"12 347", "158", "12 505", "11 239", "248", "11 487"}
+    short = next(t for t in _labels(svg) if t.text == "158")
+    first, second = svg.findall("rect")[:4:2]
+    assert float(first.get("x")) + float(first.get("width")) < float(short.get("x")) < float(second.get("x"))
 
 
 def _card(value, previous, unit="млн ₽", compact=True, direction="higher_is_better"):
@@ -44,11 +81,13 @@ def test_million_card_separates_labels_and_tooltips():
 
 
 @pytest.mark.parametrize(
-    "direction,color", [("higher_is_better", "positive"), ("lower_is_better", "danger"), ("neutral", "secondary")]
+    "direction,color", [("higher_is_better", "positive"), ("lower_is_better", "danger"), ("neutral", "primary")]
 )
 def test_tooltip_mirrors_card_assessment(direction, color):
     _, tip = _card(150, 125, direction=direction)
     assert "+20%" in tip and "--g-color-text-" + color in tip
+    if direction == "neutral":
+        assert "--g-color-text-positive" not in tip and "--g-color-text-danger" not in tip
     assert "--g-color-text-danger" in _card(125, 150)[1]
     assert "--g-color-text-danger" not in _card(150, None)[1]
 

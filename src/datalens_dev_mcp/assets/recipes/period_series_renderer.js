@@ -16,16 +16,24 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
   const incoming = prepared.series || [];
   // Для меры используем постоянный идентификатор, для разреза ключ справочника.
   const identity = item => dimension ? item.name : (item.guid || item.name);
-  const color = seriesColors(colors, incoming.map(identity));
   const assigned = dimension ? colors.dimensions?.[dimension] : colors.measures;
-  // Например, план в комбинированном графике и в строке с отметкой использует один цвет.
-  function seriesColor(item) {
-    const explicit = item.color || assigned?.[identity(item)];
-    if (explicit) return explicit;
-    if (item.role === 'target') return '#983777';
-    if (item.role === 'actual') return '#3268AC';
-    return color(identity(item));
+  const pinned = item => [item.color, assigned?.[identity(item)]].find(
+    value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value));
+  const reserved = incoming.map(pinned).filter(Boolean);
+  // Если для роли есть несколько рядов или ее оттенок уже занят, различаем ряды по ключу.
+  const roleMarks = new Map();
+  for (const [role, swatch] of [
+      ['actual', '__ACTUAL_MARK__'],
+      ['target', '__TARGET_MARK__']
+    ]) {
+    const matching = incoming.filter(item => item.role === role);
+    if (matching.length === 1 && !pinned(matching[0]) &&
+      !reserved.some(value => nearSwatch(swatch, value))) {
+      roleMarks.set(role, swatch);
+      reserved.push(swatch);
+    }
   }
+  const color = seriesColors(colors, incoming.map(identity), reserved);
   const visible = incoming.map(item => {
     const comparisonEnabled = comparisonRequested && item.comparisonEnabled !== false &&
       (presentation.comparison.enabled === true || observed(item.comparisonValues));
@@ -42,8 +50,9 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           .value_scale) ||
         (unit === '%' ? 'percent' : Number.isInteger(digits) ? 'decimal' + digits :
           'integer'),
-      color: seriesColor(item),
-      explicitInk: Boolean(item.color),
+      color: pinned(item) || roleMarks.get(item.role) || color(identity(item)),
+      comparisonColor: /^#[0-9a-f]{6}$/i.test(item.comparisonColor) ? item.comparisonColor :
+        null,
       values,
       comparisonEnabled
     };
@@ -109,8 +118,8 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           neutral: 'var(--g-color-base-generic,#F2F4F7)',
           neutralAlt: 'var(--g-color-base-generic-medium,#EEF2F6)',
           text: 'var(--g-color-text-primary,#111827)',
-          textSecondary: 'var(--g-color-text-secondary,#667085)',
-          textHint: 'var(--g-color-text-hint,#98A2B3)',
+          textSecondary: '__SECONDARY_INK__',
+          textHint: '__SECONDARY_INK__',
           border: 'var(--g-color-line-generic,#EAECF0)',
           grid: 'var(--g-color-line-generic,#E5E7EB)'
         };
@@ -124,37 +133,39 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             .replace(/"/g, '&quot;');
         }
 
-        // Заменяем служебные цвета палитры переменными активной темы.
-        function themedColor(value) {
-          const raw = String(value || '');
-          const normalized = raw.toUpperCase();
-          if (normalized === '#111827') return theme.text;
-          if (normalized === '#5F6368' || normalized === '#667085') return theme
-            .textSecondary;
-          if (normalized === '#D0D5DD') return theme.border;
-          return raw || '#2B75E2';
-        }
-
-        // Для светлой заливки выбираем темную подпись по относительной яркости.
-        function labelInk(color) {
-          if (color === '#D0D5DD') return theme.textSecondary;
-          if (!/^#[a-f0-9]{6}$/i.test(color)) return '#FFFFFF';
-          const [r, g, b] = [1, 3, 5].map(offset => {
-            const c = parseInt(color.slice(offset, offset + 2), 16) / 255;
-            return c <= .04045 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4);
-          });
-          return .2126 * r + .7152 * g + .0722 * b > .179 ? '#000000' : '#FFFFFF';
-        }
-
+        // @include themeInk
+        // @include labelInk
         // @include displayNumber
+        // @include compactLabels
 
         // Все подписи, включая нулевую отметку оси, следуют одной шкале чисел.
         function numberText(value, format, unit) {
           return displayNumber(value, presentation, format, unit);
         }
 
+        // Сравниваем только столбцы на одной шкале с одинаковыми единицами.
+        const refined = new Map();
+        if (presentation.labels.visible && !data.normalized) {
+          const groups = new Map();
+          for (const item of data.series) {
+            if (item.type !== 'bar' || item.showBarLabels === false) continue;
+            const key = JSON.stringify([item.axis, item.format, item.unit, item.labelUnit]);
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(item);
+          }
+          for (const group of groups.values()) {
+            const first = group[0];
+            const numbers = group.flatMap(item => item.values.map(n => n == null ||
+              String(n).trim() === '' ? null : Number(n)));
+            const labels = distinctAmounts(numbers, presentation, first.format, first.unit,
+              first.labelUnit);
+            if (labels.size) group.forEach(item => refined.set(item, labels));
+          }
+        }
+
         // В подсказке и на оси остается исходная точность. Единица может быть в заголовке.
         function markText(value, item) {
+          if (refined.get(item)?.has(value)) return refined.get(item).get(value);
           const format = item.format || data.primaryFormat || 'integer';
           const suffix = item.labelUnit !== undefined ? item.labelUnit : item.unit || '';
           const unit = item.unit || suffix || presentation.labels.unit;
@@ -178,7 +189,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             'var(--g-color-text-positive,#0B8043)';
           const badgeStyle = 'padding:4px 8px;border-radius:999px;font-size:12px;' +
             'line-height:15px;font-weight:800;white-space:nowrap;' +
-            `background:${statusBackground};color:${statusColor}`;
+            `background:${statusBackground};color:${themeInk(statusColor)}`;
           const status = data.status ?
             `<div style="${badgeStyle}">${esc(data.status)}</div>` : '';
           const hintStyle =
@@ -555,7 +566,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               `width="${width.toFixed(1)}" height="${Math.max(0, height).toFixed(1)}"`;
             const radius = Math.min(3, width / 6, height / 4);
             return `<rect ${position} ${size} rx="${radius}" ` +
-              `fill="${esc(color)}" opacity="0.90" />`;
+              `fill="${esc(color)}" />`;
           }
           let lineMarks = '';
           // При пропуске начинаем отдельную ломаную, не интерполируем неизвестные даты.
@@ -582,32 +593,36 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             return segments;
           }
           // Изолированная точка остается видимой даже при выключенных маркерах.
-          function marker(point, color, opacity = 1) {
+          function marker(point, color) {
             blockStroke(point, point, 5);
             const center = `cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}"`;
             return `<circle ${center} r="3.2" fill="${theme.surface}" stroke="${esc(color)}" ` +
-              `stroke-width="2.2" opacity="${opacity}" />`;
+              `stroke-width="2.2" />`;
           }
 
           // Сравнимый период показан пунктиром независимо от цвета текущей серии.
           function lineSegment(segment, color, previous = false, target = false) {
-            if (segment.length === 1) return marker(segment[0], color, previous ? 0.5 : 1);
+            if (segment.length === 1) return marker(segment[0], color);
             for (let i = 1; i < segment.length; i++) {
               blockStroke(segment[i - 1], segment[i], 2.6);
             }
             const points = segment.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(
               ' ');
-            const stroke = previous ?
-              'opacity="0.50" stroke-width="2.2" stroke-dasharray="6 5"' :
-              target ? 'stroke-width="2.4" stroke-dasharray="4 5"' : 'stroke-width="2.4"';
-            return `<polyline fill="none" stroke="${esc(color)}" ${stroke} ` +
-              `stroke-linecap="round" stroke-linejoin="round" points="${points}" />`;
+            const pattern = previous ? ' stroke-dasharray="6 5"' :
+              target ? ' stroke-dasharray="4 5"' : '';
+            // Одинаковый пунктир у контура и линии сохраняет видимые просветы.
+            const draw = (ink, width) =>
+              `<polyline fill="none" stroke="${esc(ink)}" stroke-width="${width}"${pattern} ` +
+              ` stroke-linecap="round" stroke-linejoin="round" points="${points}" />`;
+            // Контур отделяет линию от заливки, даже если их яркость совпадает.
+            return (bars.length ? draw(theme.background, 4.4) : '') + draw(color, previous ?
+              2.2 : 2.4);
           }
 
           const lineLabels = categories.map(() => []);
           lines.forEach(item => {
-            const itemColor = themedColor(item.color);
-            const comparisonColor = themedColor(item.comparisonColor || item.color);
+            const itemColor = item.color;
+            const comparisonColor = item.comparisonColor || itemColor;
             const scale = item.axis === 'right' ? secondaryScale : primaryScale;
             const segments = pointSegments(item.values || [], scale);
             const comparisonSegments = !item.comparisonEnabled || item
@@ -656,9 +671,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                 lineLabels[point.index].push({
                   point,
                   text: pointText,
-                  color: item.explicitInk || bars.length ? itemColor :
-                    'color-mix(in srgb, ' + itemColor + ' 45%, ' + theme.text +
-                    ')',
+                  color: themeInk(itemColor),
                   offset: labelOffset,
                   priority
                 });
@@ -673,6 +686,18 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             }, 0)
           );
           const barLabelIndices = valueLabelIndexSet(barLabelMagnitudes);
+          // Расстояние между рядами одинаково для всех дат, включая даты с пропусками.
+          let groupedPitch = 0;
+          if (!data.stacked && bars.length > 1 && presentation.labels.visible) {
+            for (const item of bars) {
+              if (item.showBarLabels === false) continue;
+              for (const raw of item.values) {
+                const n = finiteValue(raw);
+                if (n !== null) groupedPitch = Math.max(groupedPitch, labelWidth(markText(n,
+                  item), 11) + 4);
+              }
+            }
+          }
 
           categories.forEach((_category, categoryIndex) => {
             const centerX = centerAt(categoryIndex);
@@ -680,9 +705,10 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               let positiveTotal = 0;
               let negativeTotal = 0;
               const labeled = new Set();
+              const beside = [];
               const renderedBarWidth = Math.min(38, spacing * 0.72);
               bars.forEach(item => {
-                const itemColor = themedColor(item.color);
+                const itemColor = item.color;
                 const numeric = finiteValue(item.values?.[categoryIndex]);
                 if (numeric === null) return;
                 const value = numeric;
@@ -695,14 +721,26 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                 const segmentText = markText(value, item);
                 const font = renderedBarWidth < 22 ? 11 : 12;
                 if (presentation.labels.visible && item.showBarLabels !== false &&
-                  value !== 0 && barHeight >= 17 &&
-                  segmentText.length * font * .6 + 4 <= renderedBarWidth &&
-                  barLabelIndices[categoryIndex] && reserveLabel(centerX, y +
-                    barHeight / 2 + 4, segmentText, font)) {
-                  labeled.add(value);
-                  const segmentTextColor = labelInk(item.color);
-                  valueLabels += labelAt(centerX, y + barHeight / 2 + 4,
-                    segmentText, segmentTextColor, font);
+                  value !== 0 && barLabelIndices[categoryIndex]) {
+                  const middle = y + barHeight / 2 + 4;
+                  const length = labelWidth(segmentText, font);
+                  const sideWidth = labelWidth(segmentText, 11);
+                  const side = centerX + (renderedBarWidth + sideWidth) / 2 + 5;
+                  if (barHeight >= 17 && length + 2 <= renderedBarWidth &&
+                    reserveLabel(centerX, middle, segmentText, font)) {
+                    labeled.add(value);
+                    valueLabels += labelAt(centerX, middle, segmentText, labelInk(
+                        item.color),
+                      font);
+                  } else if (!lines.length && (spacing - renderedBarWidth) / 2 >=
+                    sideWidth + 6) {
+                    beside.push({
+                      side,
+                      middle,
+                      segmentText,
+                      value
+                    });
+                  }
                 }
                 if (value >= 0) positiveTotal = end;
                 else negativeTotal = end;
@@ -720,22 +758,40 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                   Math.min(height - plot.bottom + 16, scaleY(stackedTotal) + 15);
                 const text = markText(stackedTotal, bars[0]);
                 if (reserveLabel(centerX, labelY, text)) {
+                  labeled.add(stackedTotal);
                   valueLabels += labelAt(centerX, labelY, text, theme
                     .textSecondary);
                 }
               });
+              // Оставляем место для итога до размещения боковых подписей.
+              for (const {
+                  side,
+                  middle,
+                  segmentText,
+                  value
+                }
+                of beside) {
+                if (labeled.has(value) && (positiveTotal === value || negativeTotal ===
+                    value))
+                  continue;
+                if (reserveLabel(side, middle, segmentText, 11)) {
+                  valueLabels += labelAt(side, middle, segmentText, theme.text, 11);
+                }
+              }
             } else {
-              const barWidth = Math.min(mixed ? 72 : 36, spacing * 0.8 / Math.max(1,
-                bars.length));
+              const slotWidth = spacing * 0.8 / Math.max(1, bars.length);
+              const barWidth = Math.min(mixed ? 72 : 36, slotWidth);
+              // Число над столбцом может быть шире него. Используем свободное место группы.
+              const pitch = Math.min(slotWidth, Math.max(barWidth, groupedPitch));
               const gap = Math.min(1.5, barWidth * 0.08);
               bars.forEach((item, barIndex) => {
-                const itemColor = themedColor(item.color);
+                const itemColor = item.color;
                 const numeric = finiteValue(item.values?.[categoryIndex]);
                 if (numeric === null) return;
                 const value = numeric;
                 const barHeight = Math.abs(scaleY(value) - zeroY);
-                const x = centerX - (barWidth * bars.length) / 2 + barWidth *
-                  barIndex;
+                const x = centerX + pitch * (barIndex - (bars.length - 1) / 2) -
+                  barWidth / 2;
                 const y = Math.min(zeroY, scaleY(value));
                 marks += barAt(x + gap, y, barWidth - 2 * gap, barHeight,
                   itemColor);
@@ -752,6 +808,14 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                 if (reserveLabel(labelX, barLabelY, barLabelText, 11)) {
                   valueLabels += labelAt(labelX, barLabelY, barLabelText, theme
                     .textSecondary, 11);
+                } else if (!lines.length && bars.length === 2 &&
+                  labelWidth(barLabelText, 11) < spacing * .8) {
+                  // Второе близкое значение занимает следующую свободную строку над парой.
+                  const alternate = barLabelY + (value > 0 ? -17 : 17);
+                  if (reserveLabel(labelX, alternate, barLabelText, 11)) {
+                    valueLabels += labelAt(labelX, alternate, barLabelText, theme
+                      .text, 11);
+                  }
                 } else if (lines.length) {
                   // При пересечении с линией ищем место внутри столбца и над его краем.
                   // Границы, отрезки и уже поставленные подписи проверяем при каждой попытке.
@@ -842,8 +906,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                 if (reserveLabel(x, y, text)) {
                   const ink = bars.length && lines.length === 1 ? theme.text :
                     color;
-                  const outline = bars.length && /^#[0-9a-f]{6}$/i.test(ink) ?
-                    labelInk(ink) : bars.length ? theme.background : '';
+                  const outline = bars.length ? theme.background : '';
                   valueLabels += labelAt(x, y, text, ink, 12, outline);
                   previousY = y;
                   budget--;
@@ -955,13 +1018,12 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             const en = presentation.locale === 'en';
             const hint = selected ? (en ? 'Show all series' : 'Показать все ряды') :
               (en ? 'Show only this series' : 'Показать только этот ряд');
-            const emphasis = selected ? ';font-weight:700' :
-              focus >= 0 ? ';opacity:0.65' : '';
+            const emphasis = selected ? ';font-weight:700;text-decoration:underline' : '';
             const attrs = action ? ' title="' + hint + '"' : '';
             return '<div' + key + attrs + ' style="' + style + emphasis +
               (action ? ';cursor:pointer' : '') + '">' +
               '<span' + key + ' style="flex:0 0 14px;' + swatch + ' ' +
-              esc(themedColor(color)) + '"></span>' +
+              esc(color) + '"></span>' +
               '<span' + key + ' style="overflow-wrap:anywhere">' + esc(name) +
               '</span></div>';
           }
@@ -989,7 +1051,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           // @include seriesToolbar
           const bannerStyle = 'padding:7px 9px;border-radius:10px;font-size:12px;' +
             'background:var(--g-color-base-warning-light,#FFF4E5);' +
-            'color:var(--g-color-text-warning,#9A6700);font-weight:700';
+            'color:' + themeInk('var(--g-color-text-warning,#9A6700)') + ';font-weight:700';
           const canvas =
             'display:block;width:100%;height:100%;min-width:' + width +
             'px;overflow:hidden;' +
@@ -1039,9 +1101,10 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           const en = presentation.locale === 'en';
           const tooltip = presentation.tooltip;
           const options = tooltip.comparison;
+          // @include themeInk
           const ink = 'var(--g-color-text-primary,#111827)';
-          const muted = 'var(--g-color-text-secondary,#667085)';
-          const hint = 'var(--g-color-text-hint,#98A2B3)';
+          const muted = '__SECONDARY_INK__';
+          const hint = '__SECONDARY_INK__';
           const border = 'var(--g-color-line-generic,#EAECF0)';
 
           // @include displayNumber
@@ -1127,7 +1190,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             const text = values.join(', ');
             const label = plan ? (en ? 'Actual minus plan' : 'Факт минус план') :
               (en ? 'Change' : 'Изменение');
-            return `<div style="margin-top:3px;font-size:11px;color:${color}">` +
+            return `<div style="margin-top:3px;font-size:11px;color:${themeInk(color)}">` +
               `${label} ${escapeHtml(text)}</div>`;
           }
 
@@ -1162,7 +1225,8 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               format, item.unit || '');
             const currentLabel = compare ? (en ? 'Current' : 'Текущий') : '';
             const previousLabel = en ? 'Previous' : 'Предыдущий';
-            const tone = /^#[a-f0-9]{6}$/i.test(item.color) ? item.color : muted;
+            const tone = /^#[a-f0-9]{6}$/i.test(item.color) ? themeInk(item.color, ink,
+              42) : muted;
             return `<div style="padding-top:8px;margin-top:8px;border-top:1px solid ${border}">` +
               `<span style="color:${tone}">● </span>${escapeHtml(item.name)}` +
               `<div style="${layout}">` + cell(currentLabel, now) +

@@ -7,26 +7,15 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
-from datalens_dev_mcp.authoring.colors import (
-    INDICATOR_DARK,
-    INDICATOR_LIGHT,
-    LARGE_TEXT_MIN_CONTRAST,
-    indicator_contrast_ratios,
-)
+from datalens_dev_mcp.authoring.models import list_or_empty as _array
+from datalens_dev_mcp.authoring.models import mapping_or_empty as _mapping
 from datalens_dev_mcp.authoring.series import series_legend
+from datalens_dev_mcp.authoring.visual_advice import editor_display, wizard_display
 from datalens_dev_mcp.editor.analysis import has_copy_separator, source_advice
 
 
 def unique(rows: list[dict]) -> list[dict]:
     return list({(item["code"], item["path"], item["message"]): item for item in rows}.values())
-
-
-def _mapping(value: Any) -> Mapping:
-    return value if isinstance(value, Mapping) else {}
-
-
-def _array(value: Any) -> list:
-    return value if isinstance(value, list) else []
 
 
 def _ambiguous_months(bindings: Mapping) -> bool:
@@ -100,69 +89,6 @@ def _window_date_advice(draft, wizard, add):
                 "Проверьте исполнение чарта для обеих веток и тип параметра на этом этапе.")
 
 
-def _effective_wizard(wizard):
-    from datalens_dev_mcp.wizard.authoring import resolve_wizard_presentation
-
-    try:
-        return resolve_wizard_presentation(wizard)[0]
-    except (OSError, TypeError, ValueError, AttributeError, KeyError):
-        return {}  # The typed validator owns invalid specifications and profiles.
-
-
-def _contrast_label(ratio: float) -> str:
-    # A value below the threshold must not display as passing after rounding.
-    places = 3
-    while ratio < LARGE_TEXT_MIN_CONTRAST <= round(ratio, places):
-        places += 1
-    return f"{ratio:.{places}f}:1".replace(".", ",")
-
-
-def _indicator_advice(wizard, add):
-    style = _mapping(wizard.get("indicator_style"))
-    path = "wizard/indicator_style/color"
-    if "color" not in style:
-        # Use the same measure binding and inherited plan as the prepared request.
-        style = _mapping(_effective_wizard(wizard).get("indicator_style"))
-        path = "wizard/presentation/color_plan/measures"
-    color = style.get("color")
-    if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-        return
-    light, dark = indicator_contrast_ratios(color)
-    if min(light, dark) >= LARGE_TEXT_MIN_CONTRAST:
-        return
-    background = "светлом" if light < dark else "темном"
-    add("indicator_contrast_low", path,
-        f"Контраст цвета {color} на {background} фоне ниже порога {LARGE_TEXT_MIN_CONTRAST}:1 для крупного текста. "
-        f"Расчет на эталонных фонах дает {_contrast_label(light)} на светлом {INDICATOR_LIGHT} "
-        f"и {_contrast_label(dark)} на темном {INDICATOR_DARK}. "
-        "Проверьте в обеих темах DataLens, хорошо ли видно число в виджете.")
-
-
-def _wizard_display(wizard, roles, add):
-    visual = wizard.get("visualization")
-    style = _mapping(wizard.get("presentation"))
-    if visual == "indicator":
-        _indicator_advice(wizard, add)
-        return
-    normalized = visual in ("bar_100p", "column_100p", "area_100p")
-    lines = visual == "line" and len(_array(roles.get("y"))) + len(_array(roles.get("y2"))) > 1
-    if not (normalized or lines):
-        return
-    labels = _mapping(style.get("labels")).get("visible")
-    if labels is None:
-        labels = _mapping(_effective_wizard(wizard).get("roles")).get("labels")
-    if not labels:
-        return
-    if normalized:
-        add("normalized_labels_review", "wizard/roles/labels",
-            "Подписи могут показывать суммы на процентной шкале. Сверьте одну долю и ее знаменатель. "
-            "Если значения мешают чтению, задайте presentation.labels.visible=false.")
-    if lines:
-        add("line_labels_review", "wizard/roles/labels",
-            "Проверьте подписи в местах пересечения линий. Если они перекрываются, "
-            "оставьте значения в подсказке и задайте presentation.labels.visible=false.")
-
-
 def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", registry: Any = None) -> list[dict]:
     from datalens_dev_mcp.editor.formatting import source_tabs
 
@@ -213,6 +139,7 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
         ):
             add("widget_hint_missing", "placement/hint", "Укажите методику расчета в подсказке виджета.")
         bindings = _mapping(draft.get("bindings"))
+        editor_display(draft.get("recipe_id"), bindings, contract, add)
         if (bindings.get("view") in ("grouped_bar", "stacked_100") and bindings.get("row_fields")
                 and not bindings.get("sort") and not bindings.get("category_order")
                 and _mapping(bindings.get("metric")).get("additive") is None):
@@ -260,7 +187,7 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
             add("visual_review_required", "visual_contract/labels", "Проверьте подписи в реальных размерах виджета.")
     wizard = _mapping(draft.get("wizard"))
     roles = _mapping(wizard.get("roles"))
-    _wizard_display(wizard, roles, add)
+    wizard_display(wizard, roles, add)
     if wizard and registry is not None and registry.enterprise_wizard_v3_draft:
         _window_date_advice(draft, wizard, add)
     if (wizard.get("visualization") == "flat_table" and roles.get("columns")
@@ -567,6 +494,12 @@ def _chart_inputs(items):
 
 
 def _native_widgets(data: Mapping, previous: Mapping, add) -> None:
+    # Raw copies bypass the typed default. Leave explicit settings and unrelated patches alone.
+    if (_array(data.get("tabs")) and _mapping(data.get("settings")).get("hideDashTitle") is False
+            and _mapping(previous.get("settings")).get("hideDashTitle") is not False):
+        add("dashboard_title_visible", "dashboard/data/settings/hideDashTitle",
+            "Включен общий заголовок дашборда. Если он дублирует название, задайте hideDashTitle=true. "
+            "В типовом черновике это settings.hide_dash_title. Сохраните названия вкладок и виджетов.")
     # Resolve identity at all three levels. The same chart may be used twice with different explanations.
     for kind, section in (("dashboard", "tabs"), ("report", "slideGroups")):
         old_groups = _by_id(previous.get(section))

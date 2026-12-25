@@ -266,3 +266,103 @@ def test_invalid_native_choices_stay_local_to_the_rejected_chart(site, tmp_path)
     visual = json.loads(Path(last["prepared_request"]["artifact_path"]).read_bytes())["data"]["visualization"]
     assert visual["labels"]["items"][0]["guid"] == VALUE
     assert visual["chartSettings"]["tooltipSum"] == "on"
+
+
+def test_wizard_colors_match_the_request_and_explain_each_actual_background(site, tmp_path):
+    def table(bars):
+        return _example("flat_table", {"columns": [CATEGORY, VALUE]},
+                        column_styles={VALUE: {"hint": "Amount", "bars": bars}})
+
+    line = {"x": [DAY], "y": [VALUE, VOLUME]}
+    colors = {VALUE: "#112244", VOLUME: "#FFFEDD"}
+    by_group = {"x": [DAY], "y": [VALUE], "colors": [CATEGORY]}
+    formats = {VALUE: {"postfix": " kg"}, VOLUME: {"postfix": " min"}}
+    indicator = _example("indicator", {"measures": [VALUE]}, presentation={"color_plan": {
+        "measures": {VALUE: None}, "brand": ["#164982"]}})
+    samples = [
+        (indicator, set()),
+        (_example("line", line, measure_colors=colors, formats=formats),
+         {"mark_contrast_low", "axis_units_mixed"}),
+        (_example("bar", {"x": [VALUE, VOLUME], "y": [CATEGORY]},
+                  presentation={"color_plan": {"measures": colors}},
+                  formats={VALUE: {"format": "percent"}, VOLUME: {"postfix": "%"}}),
+         {"mark_contrast_low", "percent_scale_mixed"}),
+        (_example("column", by_group, dimension_colors={"A": "#123456", "B": "#133557"}),
+         {"mark_contrast_low", "color_roles_similar"}),
+        (_example("combined_chart", {"x": [DAY]}, layers=[
+            {"type": "column", "y": VALUE}, {"type": "line", "y2": VOLUME}], formats=formats), set()),
+        (table({"color": "#99C3D8"}), {"table_bar_contrast_low"}),
+        (table({"positive": "#99C3D8", "negative": "#398AD7", "show_labels": False}), {"mark_contrast_low"}),
+        (table({"color": "#398AD7", "show_labels": False}), set()),
+        (_example("indicator", {"measures": [VALUE]}, metricComparison={
+            "items": [{"guid": VOLUME, "datasetId": "synthetic-dataset"}],
+            "settings": {"positiveColor": {"type": "custom", "color": "#DEF"}}}),
+         {"comparison_contrast_review"}),
+    ]
+    # Enterprise 26.10 has no metricComparison section. The negative case
+    # below verifies that a Cloud setting still fails before dispatch.
+    if site.config.installation == "enterprise":
+        unsupported, _ = samples.pop()
+        refusal = site.invoke("editor_validate", drafts=[unsupported])
+        assert not refusal["ok"] and "native_feature_unavailable" in str(refusal["items"][0]["errors"])
+    drafts = [dict(d, client_ref=f"visual-{index}") for index, (d, _) in enumerate(samples)]
+    initial = deepcopy(drafts)
+    result = site.invoke("editor_validate", drafts=drafts, destination={"workbook_id": "book"},
+                         output_dir=str(tmp_path))
+    assert result["ok"], [(r["index"], r["errors"]) for r in result["items"] if r["errors"]]
+    assert not site.calls and result["provider_writes"] == 0 and initial == drafts
+    checked = set.union(*(warn for _, warn in samples), {"indicator_contrast_low"})
+    views = []
+    for index, (item, (_, expected)) in enumerate(zip(result["items"], samples, strict=True)):
+        body = json.loads(Path(item["prepared_request"]["artifact_path"]).read_bytes())
+        site.registry.validate("createWizardChart", body)
+        views.append(body["data"]["visualization"])
+        notices = [w for w in item["warnings"] if w["code"] in checked]
+        assert {w["code"] for w in notices} == expected, (index, notices)
+        assert all(w["path"].startswith(f"drafts/{index}/wizard/") for w in notices)
+    assert views[0]["chartSettings"]["metricFontColor"] == "#3685DD"
+    for view in views[1:3]:
+        assert view["colors"]["settings"]["mountedColors"] == {"Revenue": colors[VALUE], "Orders": colors[VOLUME]}
+    for index in (5, 6, 7):
+        column = views[index]["columns"]["items"][1]
+        assert column["hintSettings"]["text"] == "Amount" and column["barsSettings"]["showLabels"] is (index == 5)
+    first, second = views[4]["layers"]
+    assert first["y"]["items"][0]["formatting"]["postfix"] == " kg"
+    assert second["y2"]["items"][0]["formatting"]["postfix"] == " min"
+    if site.config.installation == "yacloud":
+        assert views[8]["metricComparison"]["settings"]["positiveColor"]["color"] == "#DEF"
+    bad = table({"color": "#99C3D8", "show_labels": "false"})
+    rejected = site.invoke("editor_validate", drafts=[bad])
+    assert not rejected["ok"] and "show_labels" in str(rejected["items"][0]["errors"]) and not site.calls
+
+
+def test_ready_percent_and_fraction_use_distinct_formatting(site):
+    def share(multiplier, fmt):
+        return _example("indicator", {"measures": ["rate"]}, local_fields=[{
+            "guid": "rate", "title": "Rate", "type": "MEASURE", "data_type": "float",
+            "formula": "[Revenue] / [Orders]" + multiplier}], formats={"rate": fmt})
+
+    percent = {"format": "percent"}
+    charts = [
+        share(" * 100", percent), share(" * 100", {"postfix": "%"}), share("", percent),
+        share("", {**percent, "postfix": "%"})]
+    result = site.invoke("editor_validate", drafts=[dict(d, client_ref=f"share-{i}") for i, d in enumerate(charts)])
+    assert result["ok"] and not site.calls, [i["errors"] for i in result["items"]]
+    assert [any(w["code"] == "percent_scale_review" for w in row["warnings"])
+            for row in result["items"]] == [True, False, False, True]
+
+
+def test_combined_layer_budget_is_separate_from_unit_compatibility():
+    from datalens_dev_mcp.authoring.advice import advice
+
+    items = [{"type": "line", "y": f"field-{i}"} for i in range(6)]
+    formats = {field["y"]: {"postfix": " kg"} for field in items}
+    chart = _example("combined_chart", {"x": [DAY]}, layers=items[:5], formats=formats)
+    def issues():
+        return {w["code"] for w in advice(chart) if w["path"].startswith("wizard/")}
+
+    assert not issues().intersection({"axis_units_mixed", "combined_layers_review"})
+    chart["wizard"]["layers"].append(items[-1])
+    assert "combined_layers_review" in issues()
+    chart["wizard"]["formats"]["field-5"] = {"postfix": " min"}
+    assert {"axis_units_mixed", "combined_layers_review"} <= issues()

@@ -4,6 +4,7 @@ module.exports = function distribution(data, config, layout) {
   // @include comparisonFormat
   // @include dataMessages
   // @include seriesColors
+  // @include themeInk
   // @include rowModel
   const helpers = rowModel(data, config, layout, ["value", "from", "to", "x", "y", "size", "low",
     "q1", "median", "q3", "high"
@@ -178,7 +179,7 @@ module.exports = function distribution(data, config, layout) {
             const r = view === 'bubble' ? Math.max(2, (radius - 1) * Math.sqrt(row
               .size / biggest)) : 5;
             return `<circle ${key(row)} cx="${px(row.x)}" cy="${py(row.y)}" r="${r}" ` +
-              `stroke="${back}" fill="${row.tone}" fill-opacity="0.8"/>`;
+              `stroke="${back}" fill="${row.tone}"/>`;
           });
           const area = view === 'bubble' ? (en ? 'Bubble area' : 'Площадь круга') +
             ' (' + esc(model.sizeLabel) + ')' : '';

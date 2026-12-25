@@ -12,7 +12,8 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from datalens_dev_mcp.api.errors import InputContractError
-from datalens_dev_mcp.authoring.colors import wizard_colors
+from datalens_dev_mcp.assets.recipes import ACTUAL, TARGET
+from datalens_dev_mcp.authoring.colors import series_colors, wizard_colors
 from datalens_dev_mcp.authoring.models import DraftBundle
 from datalens_dev_mcp.authoring.profiles import _deep_merge, get_authoring_defaults
 from datalens_dev_mcp.authoring.template_bindings import (
@@ -226,7 +227,7 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
             "dataset_binding": {"fields": "Saved Dataset field readback, including every selected/filter GUID",
                                 "field_references": "Use exact field_guid; preview does not save calculated fields",
                                 "kpi_value_mode": "last or additive sum; periods requires aggregate and current selector; previous only when effective comparison is enabled",
-                                "kpi_needs": "Effective user/project/explicit presentation controls Sources: current total always, trend only for sparkline, previous total only for comparison. Date remains required for period filters."},
+                                "kpi_needs": "Always request current total. Request trend only for a sparkline and previous total only for comparison. A named KPI selects these slots over inherited defaults. Explicit presentation or reference wins. Period filters require a date."},
             "artifact_inputs": {
                 "create": {"tool": "dl_object_create", "input": "Supply typed drafts or unchanged draft_reference objects in drafts. Assign each client_ref once and bind dependencies with depends_on."},
                 "static_editor": {"tool": "dl_editor_validate", "input": "Use draft for a variant with filename-keyed tabs. Send compiled draft_reference objects together in drafts."},
@@ -288,10 +289,26 @@ def _assemble_recipe(
     values = defaults["values"]
     bindings, layout = select_template(recipe_id, bindings, values["locale"])
     contract = _apply_profile(recipe["visual_contract"], values)
+    template_notices = []
     if "presentation" in layout:
         for section, options in layout["presentation"].items():
             for key, value in options.items():
-                if key not in defaults["overrides"].get(section, {}):
+                # A named KPI explicitly selects its data consumers. A generic profile must
+                # not add a query to a value-only card or remove a requested comparison.
+                kpi_slot = recipe_id == "kpi_sparkline" and (section, key) in {
+                    ("kpi", "sparkline"), ("comparison", "enabled")}
+                inherited = key in defaults["overrides"].get(section, {})
+                if kpi_slot and inherited and not any(
+                    key in (source or {}).get(section, {}) for source in (presentation, reference)
+                ):
+                    if contract[section].get(key) != value:
+                        template_notices.append({
+                            "code": "kpi_template_profile_override", "path": f"presentation/{section}/{key}",
+                            "message": f"Шаблон {bindings['template']} задает {section}.{key}={str(value).lower()}. "
+                                       "Чтобы выбрать другое поведение для этой карточки, укажите его в presentation.",
+                        })
+                    contract[section][key] = value
+                elif not inherited:
                     contract[section][key] = value
     if "searchable" in layout:
         contract["selector"]["searchable"] = layout["searchable"]
@@ -336,7 +353,7 @@ def _assemble_recipe(
         if (isinstance(guid, str) and guid in color_plan["measures"]
                 and key not in defaults["overrides"].get(section, {})):
             contract[section][key] = color_plan["measures"][guid]
-    if color_plan and recipe.get("row_shapes"):
+    if color_plan and (recipe.get("row_shapes") or recipe_id == "period_series"):
         contract["color_plan"]["signals"] = color_plan["signals"]
     input_bindings = deepcopy(dict(bindings))
     if recipe_id == "kpi_sparkline" and contract["comparison"]["enabled"] is False:
@@ -437,7 +454,8 @@ def _assemble_recipe(
             previous = wizard.pop("measure_colors", None)
             wizard_colors(wizard, color_plan)
             if previous and not wizard.get("dimension_colors"):
-                wizard.setdefault("measure_colors", previous)
+                # A partial project plan must not lose its one pinned measure.
+                wizard.setdefault("measure_colors", series_colors(list(previous), color_plan))
         _wizard_options(draft["wizard"], bindings, contract)
         draft["wizard"]["family"] = recipe_id
         if (recipe_id == "native_detail_table" and registry is not None and registry.enterprise_wizard_v3_draft
@@ -494,7 +512,7 @@ def _assemble_recipe(
         "ok": True,
         "recipe_id": recipe_id,
         "draft": draft,
-        "warnings": list(defaults.get("warnings", [])),
+        "warnings": [*defaults.get("warnings", []), *template_notices],
         "files": {},
         "summary": {
             "technology": technology,
@@ -595,7 +613,7 @@ def _time_comparison_draft(bindings: Mapping[str, Any], contract: Mapping[str, A
         "client_ref": str(bindings.get("client_ref") or "time_comparison"),
         "wizard": {
             "visualization": "line",
-            "measure_colors": {refs["metric"]: "#4E79A7", refs["comparison"]: "#9CA3AF"},
+            "measure_colors": {refs["metric"]: ACTUAL, refs["comparison"]: TARGET},
             "dataset_id": dataset_id,
             "roles": {"x": [refs["date"]], "y": [refs["metric"], refs["comparison"]],
                       **({"labels": [refs["metric"], refs["comparison"]]} if contract["labels"]["visible"] else {})},

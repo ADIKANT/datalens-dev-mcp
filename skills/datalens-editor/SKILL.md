@@ -17,7 +17,7 @@ Inspect the returned `placement`. Mark fixed examples in the widget hint when `s
 
 Reuse the same selection for equivalent widgets. A layout change needs an explicit user request. When a required behavior has no matching template, identify the exact gap and preserve the closest supported structure. Never silently replace a chart with handwritten rendering code. These rules apply after choosing the technology and leave small updates to existing objects on the narrow edit path.
 
-Use the dashboard's [shared color plan](../datalens-dashboard/references/decision-quality.md#shared-color-plan) in generated and custom charts. For categorical `period_series`, set `color_plan.series_dimension`. For custom code key color lookup by stable identity before filtering. Keep pastel fills legible with contrast, place the key beside the controls and check narrow layouts. Follow [compact figures](../datalens-dashboard/references/decision-quality.md#reading-order-and-compact-figures).
+Use the dashboard's [shared color plan](../datalens-dashboard/references/decision-quality.md#shared-color-plan) in generated and custom charts. For categorical `period_series`, set `color_plan.series_dimension`. For custom code key color lookup by stable identity before filtering. Check [text and marks](references/templates.md#check-the-rendered-result) separately on both themes. Keep the key beside the controls and check narrow layouts. Follow [compact figures](../datalens-dashboard/references/decision-quality.md#reading-order-and-compact-figures).
 
 Apply [widget copy and calendars](../datalens-dashboard/references/decision-quality.md#widget-copy-and-calendars) to visible text and time windows. Test both direct calendar input and a link carrying the same date interval. For dense matrices keep row labels visible while moving through columns. Check narrow layouts after switching series and clearing a selection.
 
@@ -34,6 +34,8 @@ For interactions and data export, verify [client activities and empty slices](re
 Each `dl_compile_recipe` call creates a separate private directory under the selected output root. Give each chart a unique `client_ref`. Pass the returned `draft_reference` unchanged to validation and creation. For an update combine both `artifact_path` and `artifact_sha256` with the exact target identity and fresh saved revision. On a digest mismatch inspect the change and rebuild from the reviewed inputs.
 
 For a small edit to one existing tab, use its observed contents. Reuse the packaged renderers. New KPI, period and table recipes use the widget's title and hint. Supply the calculation in `bindings.hint` and carry it into the placement. Keep business labels, units and source IDs in bindings or project overrides.
+
+Choose the named KPI template that matches the intended comparison and sparkline. Its slots take precedence over inherited defaults. Verify the effective queries before saving.
 
 For a new calendar KPI, start with `placement.suggested_height` from `dl_compile_recipe`. [Check both dates and the trend](references/templates.md#check-the-rendered-result) in the space below the widget title. Preserve existing placements unless the task includes resizing.
 

@@ -166,9 +166,13 @@ def gallery(root: Path, *, palette_only=False):
         },
         348,
     )
-    # Exercise each packaged HTML renderer, including the calendar presets
-    # that normally read a Dataset. Native controls and tables export objects
-    # for the host to draw and are checked against their inputs in pytest.
+    for key, second in (("paired-bars", [12358, 11248]), ("thin-stack", [158, 248])):
+        register(key, "period_series", {
+            "categories": ["2025-01-01", "2026-01-01"], "stacked": key == "thin-stack",
+            "series": [{"type": "bar", "name": "Первый", "values": [12347, 11239]},
+                       {"type": "bar", "name": "Второй", "values": second}],
+        }, 325)
+    # Exercise each HTML renderer, including presets that normally read a Dataset.
     first, last = date(2024, 1, 1), date(2026, 1, 4)
     records = [{"Дата": (first + timedelta(days=i)).isoformat(), "Сумма": 10 + i % 7}
                for i in range((last - first).days + 1)]
@@ -224,6 +228,20 @@ def gallery(root: Path, *, palette_only=False):
     return rows
 
 
+THEME_CHECK = Path(__file__).with_name("check_theme_contrast.js").read_text(encoding="utf-8")
+
+
+def table_samples(root):
+    samples = editor_examples()["editor_table"]
+    sample = samples["detail-table"]["bindings"]
+    sample["columns"][-1].update(kind="delta", direction="higher_is_better", data_bar=True)
+    sample["prepared_data"]["rows"][-1]["total"] = -7
+    sample["prepared_data"]["total"] = {"region": "Total", "total": 11}
+    return {key: compile_recipe("editor_table", **item, project_root=root,
+                                user_config_path=root / "absent.json")["draft"]["tabs"]["prepare.js"]
+            for key, item in samples.items()}
+
+
 CSS = """
 * {
   box-sizing:border-box
@@ -257,6 +275,8 @@ section {
 #compact-trend {
   max-width:290px
 }
+#paired-bars { max-width:300px }
+#thin-stack { max-width:440px }
 #calendar, #calendar-amount {
   max-width:663px;
   font:13px/18px Arial,sans-serif
@@ -266,41 +286,48 @@ section {
   #compact { width:186px }
   #calendar { max-width:220px }
 }
+/* Reference DataLens surfaces include translucent text, status tints and grid lines. */
 :root {
-  --g-color-base-background:white;
-  --g-color-base-float:white;
-  --g-color-base-generic:#eff1f5;
-  --g-color-base-generic-ultralight:#fbfcfd;
-  --g-color-base-generic-medium:#d7dbe0;
-  --g-color-text-primary:#252528;
-  --g-color-text-secondary:#5c5c63;
-  --g-color-text-hint:#6c707d;
-  --g-color-line-generic:#dfe0e5;
-  --g-color-base-danger-light:#ffdfdf;
-  --g-color-base-warning-light:#fff0c3;
-  --g-color-base-positive-light:#d0f7d9;
-  --g-color-text-positive:#138340;
-  --g-color-text-danger:#da3834
+  --g-color-base-background:#fff;
+  --g-color-base-float:#fff;
+  --g-color-base-generic:#0000000d;
+  --g-color-base-generic-ultralight:#fafafa;
+  --g-color-base-generic-medium:#00000026;
+  --g-color-text-primary:#000000d9;
+  --g-color-text-secondary:#00000080;
+  --g-color-text-hint:#0000004d;
+  --g-color-line-generic:#0000001a;
+  --g-color-base-danger-light:#ff6a5933;
+  --g-color-base-warning-light:#ffca2b4d;
+  --g-color-base-positive-light:#7fd16933;
+  --g-color-text-positive:#76bf62;
+  --g-color-text-danger:#e96254;
+  --g-color-text-warning:#d3a729;
+  --g-color-text-info:#027bfe;
+  --g-color-base-info-light:#027bfe1a;
 }
 .dark {
   background:#28292d;
-  --g-color-base-background:#15171a;
-  --g-color-base-float:#26282b;
-  --g-color-base-generic:#2e3137;
-  --g-color-base-generic-ultralight:#191a21;
-  --g-color-base-generic-medium:#363939;
-  --g-color-text-primary:#eeeef1;
-  --g-color-text-secondary:#acafb7;
-  --g-color-text-hint:#9da2af;
-  --g-color-line-generic:#36383d;
-  --g-color-base-danger-light:#4f2534;
-  --g-color-base-warning-light:#4e3d24;
-  --g-color-base-positive-light:#223527;
-  --g-color-text-positive:#40ca86;
-  --g-color-text-danger:#f87875
+  --g-color-base-background:#1d1e1f;
+  --g-color-base-float:#28292a;
+  --g-color-base-generic:#ffffff1a;
+  --g-color-base-generic-ultralight:#222323;
+  --g-color-base-generic-medium:#ffffff40;
+  --g-color-text-primary:#ffffffd9;
+  --g-color-text-secondary:#ffffff80;
+  --g-color-text-hint:#ffffff4d;
+  --g-color-line-generic:#ffffff26;
+  --g-color-base-danger-light:#ff6a5933;
+  --g-color-base-warning-light:#ffca2b33;
+  --g-color-base-positive-light:#7fd16926;
+  --g-color-text-positive:#7fd169;
+  --g-color-text-danger:#ff6a59;
+  --g-color-text-warning:#ffca2b;
+  --g-color-text-info:#027bfe;
+  --g-color-base-info-light:#027bfe33;
 }
-.dark section  {
-  background:var(--g-color-base-background);
+.dark section {
+  background:#343535;
   color:var(--g-color-text-primary)
 }
 @media(max-width:780px) {
@@ -545,11 +572,15 @@ def check_calendar_card(page, key, current, previous, delta, *, wrapped):
         raise RuntimeError(f"{key} lost a period, value or trend: {result}")
 
 
-def inspect(page, rows, output, width, skin, palette):
+def inspect(page, rows, output, width, skin, palette, tables):
     errors = []
     page.on("pageerror", lambda exc: errors.append(str(exc)[:135]))
     page.route("**/*", lambda route: route.abort())
     page.set_content(f'<!doctype html><html><style>{CSS}</style><body class="{skin}"><main></main></body></html>')
+    page.evaluate(THEME_CHECK)
+    cells = page.evaluate("sources => inspectTables(sources)", tables)
+    if cells["failures"] or not cells["bars"] or cells["tables"] != len(tables):
+        raise RuntimeError(f"Check table text on the bar and on the surrounding cell in {skin}: {cells}")
     check_toolbar(page)
     check_kpi_palette(page, palette)
     page.evaluate(RENDER, rows)
@@ -559,11 +590,20 @@ def inspect(page, rows, output, width, skin, palette):
     if page.locator("main [data-role]").count():
         raise RuntimeError("DataLens Cloud rejects data-role in generated HTML. Use data-id for event targets.")
     state = page.evaluate(CHECK)
+    report = page.evaluate("() => themeCheck(document.querySelector('main'))")
+    if report["labels"] < len(rows) or report["failures"]:
+        raise RuntimeError(f"Low label contrast at {width}px in {skin}: {report['failures'][:5]}")
+    tip_labels = 0
     if page.locator('main [role="status"]').count():
         raise RuntimeError("Synthetic chart with data rendered an empty or error state")
     failures = [item for item in state if any(item[1:5])]
     if failures:
         raise RuntimeError(f"Unexpected overflow or intersecting labels: {failures}")
+    for key, amounts in (("paired-bars", ["12 347", "12 358", "11 239", "11 248"]),
+                         ("thin-stack", ["12 347", "158", "12 505", "11 239", "248", "11 487"])):
+        actual = page.locator(f'#{key} svg text[font-weight="600"]').all_text_contents()
+        if sorted(actual) != sorted(amounts):
+            raise RuntimeError(f"Lost a visible amount in {key} at {width}px: {actual}")
     if page.locator("#compact-trend svg").evaluate("e => e.getBoundingClientRect().height") < 17:
         raise RuntimeError("Comparison squeezed the visible sparkline below its minimum height")
     if page.locator("#comparison-matrix [role=columnheader]").evaluate_all(
@@ -607,7 +647,7 @@ def inspect(page, rows, output, width, skin, palette):
             raise RuntimeError(f"Sparkline misses KPI content edges in {key} at {width}px: {edges}")
     readable = page.locator("#mixed").evaluate("""el => {
       const boxes = selector => [...el.querySelectorAll(selector)];
-      const bars = boxes('rect[opacity="0.90"]').map(b => b.getBoundingClientRect());
+      const bars = boxes('rect[rx]').map(b => b.getBoundingClientRect());
       const all = boxes('text[font-weight="600"]');
       const actual = new Set(['105', '95', '118', '120', '110', '113']);
       const targets = new Set(['102', '98', '117', '121', '108', '111']);
@@ -624,7 +664,7 @@ def inspect(page, rows, output, width, skin, palette):
       return labels.length > 0 && labels.every(t => {
         const style = getComputedStyle(t);
         return style.fill === getComputedStyle(t.ownerSVGElement).color &&
-          style.stroke === getComputedStyle(el).backgroundColor &&
+          style.stroke === getComputedStyle(el.firstElementChild).backgroundColor &&
           style.fill !== style.stroke && style.paintOrder.startsWith('stroke');
       });
     }""")
@@ -728,29 +768,16 @@ def inspect(page, rows, output, width, skin, palette):
                 "1 000 000 120" not in tip["text"] or "1 200 000 012" not in tip["text"]
             ):
                 raise RuntimeError("Last month lost an exact amount")
+            sample = page.evaluate("html => inspectTip(html)", tip["text"])
+            if not sample["labels"] or sample["failures"]:
+                raise RuntimeError(f"Tooltip contrast in {key}, {skin} at {width}px: {sample['failures'][:3]}")
+            tip_labels += sample["labels"]
             if key == "bullet-actual-target":
-                # Use the same theme and CSS cascade as the chart. The sample has
-                # a shortfall with growth, then a surplus with negative growth.
-                signals = section.evaluate("""(el, html) => {
-                  const pop = document.createElement('div');
-                  pop.style.cssText = 'position:absolute;visibility:hidden';
-                  pop.innerHTML = html;
-                  el.append(pop);
-                  const values = [...pop.querySelectorAll('strong')].slice(1);
-                  const probe = document.createElement('span');
-                  pop.append(probe);
-                  const match = (i, sign, role) => {
-                    probe.style.color = 'var(--g-color-text-' + role + ')';
-                    return values[i]?.textContent.startsWith(sign) &&
-                      getComputedStyle(values[i]).color === getComputedStyle(probe).color;
-                  };
-                  const ok = el.querySelector('[data-id]').getAttribute('data-id') ===
-                    window.lastTooltip.id ? match(2,'−','danger') && match(4,'+','positive') :
-                    match(2,'+','positive') && match(4,'−','danger');
-                  pop.remove();
-                  return ok;
-                }""", tip["text"])
-                if not signals:
+                # First a shortfall with growth, then a surplus with negative growth.
+                expected = [["−", -1], ["+", 1]]
+                if target != edges[0]:
+                    expected.reverse()
+                if sample["changes"][2:5:2] != expected:
                     raise RuntimeError(f"Wrong comparison sign or visible color in {skin} at {tip['id']}")
             ids.add(tip["id"])
             hovers += 1
@@ -764,7 +791,9 @@ def inspect(page, rows, output, width, skin, palette):
         raise RuntimeError(f"Rendering or scroll failure: {errors}")
     if output:
         page.screenshot(path=output / f"end-{width}-{skin}.png", full_page=True)
-    print(json.dumps({"width": width, "theme": skin, "widgets": len(state), "hovers": hovers, "end": True}))
+    print(json.dumps({"width": width, "theme": skin, "widgets": len(state), "hovers": hovers,
+                      "labels": report["labels"], "tooltip_labels": tip_labels, "tables": cells["tables"],
+                      "table_labels": cells["labels"], "end": True}))
 
 
 def main():
@@ -790,13 +819,14 @@ def main():
             with tempfile.TemporaryDirectory() as tmp:
                 rows = gallery(Path(tmp))
                 palette = gallery(Path(tmp), palette_only=True)
+                tables = table_samples(Path(tmp))
             for width in [420, 1440, 1920]:
                 for skin in ("light", "dark"):
                     page = browser.new_page(
                         viewport={"width": width, "height": 870}, color_scheme=skin, service_workers="block"
                     )
                     try:
-                        inspect(page, rows, args.output, width, skin, palette)
+                        inspect(page, rows, args.output, width, skin, palette, tables)
                     finally:
                         page.close()
         finally:

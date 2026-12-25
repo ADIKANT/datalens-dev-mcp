@@ -1222,7 +1222,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_authoring_defaults",
-        "description": "Omit family for editor_templates. For an Editor family read structuredContent.recipe_contract.templates for bindings.template and data roles. The text lists names only. Use explicit.color_plan for a shared brand, style, measures, dimensions and signals. Pin values.color_plan across related charts. For a registered recipe, recipe_contract exposes the compiler's bindings_schema, supported source routes, technology and distinct create/static/compiled-update inputs.",
+        "description": "Omit family for editor_templates. For an Editor family read structuredContent.recipe_contract.templates for bindings.template and data roles. The text lists names only. Use explicit.color_plan for a shared brand, style, measures, dimensions and signals. Null measure or category entries allocate opaque marks for both themes. Hex pins stay exact. Check warnings, use theme text for labels and reuse values.color_plan across charts. For a registered recipe, recipe_contract exposes the compiler's bindings_schema, supported source routes, technology and distinct create/static/compiled-update inputs.",
         "inputSchema": {
             "type": "object",
             "properties": {

@@ -22,7 +22,7 @@ def bar(values, color="#123456"):
 
 
 def rects(svg):
-    return [r for r in svg.findall("rect") if r.get("opacity") == "0.90"]
+    return [r for r in svg.findall("rect") if r.get("rx") is not None]
 
 
 def zero_y(svg):

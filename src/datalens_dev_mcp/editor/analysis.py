@@ -184,6 +184,34 @@ _ADVICE = Query(
 
 
 _SVG_ELEMENTS = frozenset(b"svg g polyline path line rect polygon circle ellipse text use".split())
+_FRAGILE_INK = re.compile(
+    rb"""(?:^|[;"'\s])color\s*:\s*(?:var\(\s*--g-color-text-(?:secondary|hint|positive|danger|warning)\b|"""
+    rb"""#[0-9a-f]{3}(?:[0-9a-f]{3})?(?=[;\s"']|$))""", re.IGNORECASE,
+)
+
+
+def _unmixed_text(fragment: Node, html: bool) -> bool:
+    text = fragment.text
+    if html and _FRAGILE_INK.search(text):
+        return True
+    if not text.startswith(b"var(--g-color-text-"):
+        return False
+    parent = fragment.parent.parent if fragment.parent else None
+    if parent is None:
+        return False
+    if html and parent.type == "variable_declarator":
+        name = parent.child_by_field_name("name")
+        return (name is not None and name.text in {b"muted", b"secondary", b"hint", b"sub"}
+                and text.startswith((b"var(--g-color-text-secondary", b"var(--g-color-text-hint")))
+    if parent.type == "ternary_expression":
+        parent = parent.parent
+    if parent is None or parent.type != "assignment_expression":
+        return False
+    target = parent.child_by_field_name("left")
+    return (target is not None and target.text in {b"css.color", b"style.color"}
+            and not text.startswith(b"var(--g-color-text-primary"))
+
+
 _HTML_PARTS = re.compile(
     rb"""<([a-z][\w:-]*)(?=\s|$)|[>"']|(?<!\S)(rel|vector-effect|data-role)\s*=""", re.IGNORECASE,
 )
@@ -374,10 +402,11 @@ def source_advice(source: str, path: str) -> list[dict[str, str]]:
     lowered = source.lower()
     if path.endswith("/sources.js") and not root.has_error and "select" in lowered:
         result.extend(_sql_warnings(root, path, lines))
-    if ("rel" in lowered or "vector-effect" in lowered or "data-role" in lowered) and any(
+    html = "generateHtml" in source and any(
         n.type == "call_expression" and (fn := n.child_by_field_name("function")) and fn.text == b"Editor.generateHtml"
         for n in nodes
-    ):
+    )
+    if html and ("rel" in lowered or "vector-effect" in lowered or "data-role" in lowered):
         positions = _unsupported_attributes(nodes)
         if b"data-role" in positions:
             add("js_html_attribute", bisect_right(lines, positions[b"data-role"]),
@@ -390,6 +419,16 @@ def source_advice(source: str, path: str) -> list[dict[str, str]]:
             add("js_svg_attribute", bisect_right(lines, positions[b"vector-effect"]),
                 "В DataLens Cloud атрибут vector-effect останавливает отрисовку SVG. "
                 "Уберите его и проверьте ширину и толщину линии в Editor.")
+    if path.endswith("/prepare.js") and "color" in lowered:
+        # A literal is evidence of a style to inspect. Custom JS can still
+        # compute another surface or override the style at render time.
+        for node in nodes:
+            if node.type == "string_fragment" and _unmixed_text(node, html):
+                add("editor_text_contrast_review", bisect_right(lines, node.start_byte),
+                    "Проверьте цвет подписи на фактической подложке в обеих темах. "
+                    "Учитывайте прозрачность текста, фон ячейки и подсказки. "
+                    "Для мелкого текста нужен контраст 4,5:1. Начните с var(--g-color-text-primary).")
+                break
     for index, line in enumerate(source.splitlines()):
         if len(line) > 150 and not line.lstrip().startswith(("//", "/*")):
             add("js_long_expression", index, "Разбейте длинное выражение на строки, сохранив текст литералов.")

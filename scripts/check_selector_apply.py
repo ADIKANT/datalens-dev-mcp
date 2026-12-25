@@ -31,7 +31,7 @@ def groups(edition):
 # without relying on a machine's speed or claiming that the provider uses this sequence.
 PAGE = """<!doctype html><meta charset="utf-8"><title>Selector checks</title>
 <form id="areas"></form><form id="other"></form>
-<p>Sum <output id="total"></output> Rows <output id="count"></output></p>
+<p>Sum <output id="total"></output> Rows <span id="heading"></span> <output id="count"></output></p>
 <script>
 const rows = {North: [11, 19], South: [7]};
 const query = new URLSearchParams(location.search);
@@ -52,7 +52,10 @@ function mount(id, settings) {
         form.append(b);
         return b;
     }
-    function paintSum() { document.querySelector("#total").value = rows[applied].reduce((a, b) => a + b); }
+    function paintSum() {
+        document.querySelector("#total").value = rows[applied].reduce((a, b) => a + b);
+        document.querySelector("#heading").textContent = applied;
+    }
     function paintCount() { document.querySelector("#count").value = rows[applied].length; }
     function link() {
         const url = new URL(location.href);
@@ -136,7 +139,9 @@ def verify_selector_apply(browser, edition):
                 # A separate user action in this fixture, only after proven non-application.
                 apply.click()
             clicks = 2 if scenario == "pending" else 1
-            assert view(page) == ("South", "7", "2", "South")
+            # The next tile already has the new title while its previous body is still visible.
+            assert page.locator("#heading").inner_text() == "South"
+            assert view(page) == ("South", "7", "2", "South") != south
             page.evaluate("area.paintCount()")
             assert view(page) == south and reset.is_disabled() and other.is_enabled()
             assert replay(page.url) == north
@@ -157,4 +162,4 @@ def verify_selector_apply(browser, edition):
         finally:
             page.close()
     print(json.dumps({"selector_apply": edition, "ordinary": True, "quick": True, "explicit_recovery": True,
-                      "reset": True, "link_replay": True}))
+                      "reset": True, "title_precedes_body": True, "link_replay": True}))

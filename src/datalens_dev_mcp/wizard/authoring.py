@@ -115,7 +115,10 @@ def _style_builder(builder, spec, lookup):
             field = lookup(guid) if lookup else None
             if field is not None and field.type != "MEASURE":
                 raise ValueError("wizard/column_styles/bars: expected a measure")
-            bars = closed(style["bars"], {"color", "positive", "negative"}, "column_styles/bars")
+            bars = dict(closed(style["bars"], {"color", "positive", "negative", "show_labels"}, "column_styles/bars"))
+            show_labels = bars.pop("show_labels", True)
+            if type(show_labels) is not bool:
+                raise ValueError("wizard/column_styles/bars/show_labels: expected a boolean")
             if set(bars) == {"color"}:
                 settings = {"color": hex_color(bars["color"])}
             elif set(bars) == {"positive", "negative"}:
@@ -124,7 +127,7 @@ def _style_builder(builder, spec, lookup):
             else:
                 raise ValueError("wizard/column_styles/bars: supply color or both positive and negative")
             if builder is not None:
-                builder.column_bars(field, **settings)
+                builder.column_bars(field, show_labels=show_labels, **settings)
 
 
 def _format_roles_only(visualization, registry) -> bool:
@@ -132,6 +135,21 @@ def _format_roles_only(visualization, registry) -> bool:
     # Layers can own visible fields outside roles and have their own projection.
     return (visualization not in {"combined_chart", "geolayer"} and registry is not None
             and registry.metadata.get("api_version") == "3")
+
+
+def _layer_format_guids(spec):
+    """Only explicit formats extend to v3 layer measures. Preserve unstyled layers."""
+    requested = spec.get("formats")
+    if not isinstance(requested, Mapping) or not requested:
+        return set()
+    slots = {"combined_chart": ("y", "y2"), "geolayer": ("size", "color", "tooltips", "labels")}
+    visible = set()
+    for layer in spec["layers"]:
+        for key in slots[spec["visualization"]]:
+            field = layer.get(key)
+            if field is not None:
+                visible.update(field if isinstance(field, list) else [field])
+    return visible.intersection(requested)
 
 
 def _configure_wizard(client, dataset, specification, profile, *, name, location, registry=None):
@@ -270,6 +288,9 @@ def _configure_wizard(client, dataset, specification, profile, *, name, location
         _setter(builder, "labels_position")(mode=specification["labels_position"])
     labels = profile["values"]["labels"]
     format_guids = set(placed if _format_roles_only(visualization, registry) else used_guids)
+    if (visualization in {"combined_chart", "geolayer"} and registry is not None
+            and registry.metadata.get("api_version") == "3"):
+        format_guids = set(placed) | _layer_format_guids(specification)
     formats = specification.get("formats", {})
     if not isinstance(formats, Mapping) or set(formats) - {
         field.get("guid") for field in schema

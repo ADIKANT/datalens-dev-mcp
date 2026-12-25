@@ -217,7 +217,7 @@ def _validate_presentation(value: Mapping[str, Any]) -> None:
         for recipe in registry["recipes"].values():
             fields.update(recipe.get("visual_contract", {}).get(section, {}))
         fields.update({"table": {"totals_additive", "page_size", "size", "freeze_columns"},
-                       "kpi": {"accent"}, "object_name": {"value"},
+                       "kpi": {"accent", "max_value_size_px"}, "object_name": {"value"},
                        "selector": {"searchable", "title_placement", "show_title", "empty_selection", "options"},
                        "comparison": {"direction", "field_guid", "label", "current_period", "previous_period", "cutoff", "periods_overlap"}}.get(section, set()))
         shapes[section] = fields
@@ -240,6 +240,10 @@ def _validate_presentation(value: Mapping[str, Any]) -> None:
                        ("labels", "small_percent"), ("labels", "stack_totals"), ("labels", "compact_millions")):
         if field in value.get(key, {}) and type(value[key][field]) is not bool:
             raise ValueError(f"presentation/{key}/{field}: expected a boolean")
+    if "max_value_size_px" in value.get("kpi", {}):
+        size = value["kpi"]["max_value_size_px"]
+        if type(size) is not int or not 18 <= size <= 48:
+            raise ValueError("presentation/kpi/max_value_size_px: expected integer from 18 to 48")
     precision = value.get("labels", {}).get("percent_precision")
     if value.get("labels", {}).get("value_scale") not in (None, "fraction", "percent"):
         raise ValueError("presentation/labels/value_scale: expected fraction or percent")

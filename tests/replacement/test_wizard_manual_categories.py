@@ -13,7 +13,7 @@ from datalens_dev_mcp.wizard.native import validate_native_change, wizard_featur
 CATEGORY = DATE["guid"]
 METRIC = REVENUE["guid"]
 ROLES = {"x": [CATEGORY], "y": [METRIC], "colors": [CATEGORY], "shapes": [CATEGORY]}
-COLORS = {"2025": "#46556D", "2026": "#456BAC"}
+COLORS = {"2025": "#A06ADA", "2026": "#2385E7"}
 SHAPES = {"2025": {"dash": "Solid"}, "2026": {"dash": "Dash", "line_width": 3}}
 SETTINGS = {"roles": ROLES, "dimension_shapes": SHAPES, "dimension_colors": COLORS,
             "additional_values": {"colors": ["2026"], "shapes": ["2026"]}}
