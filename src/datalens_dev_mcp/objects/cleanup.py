@@ -67,7 +67,8 @@ def _relation_failure(response: dict[str, Any], phase: str) -> DataLensApiError:
         method=response.get("method") or "getEntriesRelations",
         http_status=response.get("http_status"), response_received=response.get("response_received"),
         dispatch_state=response.get("dispatch_state"),
-        remote_code=response.get("provider_code") or response.get("code") or "incomplete_relations",
+        remote_code=("" if response.get("stage") == "local_rate_limit" else
+                     response.get("provider_code") or response.get("code") or "incomplete_relations"),
         stage=response.get("stage") or phase, retry_after_sec=response.get("retry_after_sec"),
         request_id=response.get("request_id"), trace_id=response.get("trace_id"),
     )
@@ -422,7 +423,17 @@ class CleanupService:
                   else "partial" if "skipped" in statuses else "completed_with_absent" if "already_absent" in statuses
                   else "completed")
         record.update(status=status, ok=status in {"completed", "completed_with_absent"}, progress=budget.progress())
-        if not record["ok"]:
+        if status == "failed" and any(
+            row.get("code") == "rate_limited" and row.get("dispatch_state") == "not_dispatched"
+            for row in record["results"]
+        ):
+            record["next_action"] = (
+                "Respect retry_after_sec on the affected read. Verify the original inventory, "
+                "exclude confirmed deletions and keep all preserve roots. For remaining targets "
+                "with not_dispatched and not_applied, take a fresh cleanup preview. "
+                "Use its ordered confirmed_delete and a new operation_id. Reconcile any unknown effect first."
+            )
+        elif not record["ok"]:
             record["next_action"] = "Inspect this operation_id and reconcile exact targets; do not replay an unknown delete."
         else:
             record.pop("next_action", None)

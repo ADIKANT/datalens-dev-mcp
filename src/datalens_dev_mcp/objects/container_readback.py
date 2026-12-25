@@ -124,7 +124,7 @@ def _reason(runtime, targets, check):
                 return stage + "_budget_exhausted"
             if error.remote_code == "operation_cancelled":
                 return stage + "_cancelled"
-            if error.http_status == 429:
+            if error.rate_limited:
                 return stage + "_rate_limited"
         return stage + "_unavailable"
     return "absence_verified"

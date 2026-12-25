@@ -1681,7 +1681,7 @@ def _readback_contains(actual: Any, expected: Any) -> bool:
 
 
 def _defer_rate_limited(items: list[dict[str, Any]], index: int, exc: Exception) -> bool:
-    if not isinstance(exc, DataLensApiError) or exc.http_status != 429:
+    if not isinstance(exc, DataLensApiError) or not exc.rate_limited:
         return False
     for pending in items[index + 1:]:
         if pending.get("status") == "pending":

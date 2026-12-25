@@ -260,7 +260,8 @@ class InstallationCapabilities:
             while self._calls and self._calls[0] <= now - 60:
                 self._calls.popleft()
             if len(self._calls) >= 60:
-                raise DataLensApiError("Cloud user request budget exhausted", method=method, http_status=429,
+                raise DataLensApiError("Local Cloud request budget exhausted", method=method,
+                                       stage="local_rate_limit", response_received=False,
                                        dispatch_state="not_dispatched", retry_after_sec=self._calls[0] + 60 - now)
             self._calls.append(now)
 

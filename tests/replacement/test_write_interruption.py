@@ -602,7 +602,8 @@ def test_publish_rate_limit_keeps_verified_items_and_defers_rest_without_sending
     assert [request["object_id"] for _, request in backend.calls] == ["done", "limited", "deferred"]
 
 
-def test_rate_limit_stops_wizard_preflight_and_update_without_masking_independent_failures(tmp_path):
+@pytest.mark.parametrize("local", [False, True])
+def test_rate_limit_stops_wizard_preflight_and_update_without_masking_independent_failures(tmp_path, local):
     from datalens_dev_mcp.api.sdk_adapter import SdkAdapter
 
     class Reader:
@@ -611,7 +612,12 @@ def test_rate_limit_stops_wizard_preflight_and_update_without_masking_independen
 
         def object_get(self, kind, uid, *, branch="saved"):
             self.calls.append(uid)
-            raise DataLensApiError("unavailable", http_status=403 if uid == "forbidden" else 429)
+            if uid == "forbidden":
+                raise DataLensApiError("forbidden", http_status=403)
+            if local:
+                raise DataLensApiError("local", stage="local_rate_limit", response_received=False,
+                                       dispatch_state="not_dispatched", retry_after_sec=2)
+            raise DataLensApiError("unavailable", http_status=429, response_received=True)
 
     adapter = SdkAdapter()
     reader = Reader()
@@ -619,12 +625,15 @@ def test_rate_limit_stops_wizard_preflight_and_update_without_masking_independen
     ids = ["forbidden", "limited", "later"]
     failures = adapter.validate_create_batch(
         [{"object_type": "wizard_chart", "wizard": {"dataset_id": uid}} for uid in ids], {"workbook_id": "w"})
-    assert [exc.http_status for _, exc in failures] == [403, 429] and reader.calls == ids[:2]
+    status = None if local else 429
+    assert [exc.http_status for _, exc in failures] == [403, status] and reader.calls == ids[:2]
     reader.calls.clear()
     backend = FakeBackend([])
     result = service(tmp_path, reader, backend).update_objects(
         [{"object_type": "dashboard", "object_id": uid, "expected_revision": "r1", "patch": {"name": "New"}}
          for uid in ids], operation_id="change")
-    assert [row.get("http_status") for row in result["results"]] == [403, 429, None]
+    assert [row.get("http_status") for row in result["results"]] == [403, status, None]
+    assert result["results"][1]["code"] == "rate_limited"
+    assert result["results"][1]["response_received"] is (not local)
     assert result["results"][-1]["code"] == "rate_limit_deferred"
     assert not backend.calls and reader.calls == ids[:2]

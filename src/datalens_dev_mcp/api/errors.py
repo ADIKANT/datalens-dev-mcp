@@ -209,6 +209,11 @@ class DataLensApiError(RuntimeError):
         self.provider_diagnostics = provider_diagnostics
         self.compatibility = compatibility
 
+    @property
+    def rate_limited(self) -> bool:
+        """Both cases stop a batch, but only the provider can return an HTTP status."""
+        return self.http_status == 429 or self.stage == "local_rate_limit"
+
 
 class UnsupportedRevisionSelector(DataLensApiError):
     """Data queries can lack selectors available to metadata reads."""
@@ -375,9 +380,10 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
             "This does not verify the Editor result. Avoid repeating the unchanged query."
         )
     elif isinstance(error, DataLensApiError):
-        code = ("identity_mismatch" if error.remote_code == "ENTRY_TYPE_MISMATCH" else
+        code = ("rate_limited" if error.rate_limited else
+                "identity_mismatch" if error.remote_code == "ENTRY_TYPE_MISMATCH" else
                 {401: "authentication_failed", 403: "permission_denied", 404: "not_found",
-                 409: "revision_conflict", 412: "revision_conflict", 423: "object_locked", 429: "rate_limited"}.get(status))
+                 409: "revision_conflict", 412: "revision_conflict", 423: "object_locked"}.get(status))
         code = code or (error.remote_code if error.remote_code in {"identity_mismatch", "response_too_large", "data_limit_exceeded", "source_error", "sensitive_result", "invalid_json", "invalid_response", "read_budget_exhausted", "operation_cancelled", "operation_budget_exhausted", "incomplete_relations"}
                         else "provider_rejected" if is_confirmed_rejection(error) else "provider_error")
         action = {
