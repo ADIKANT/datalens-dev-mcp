@@ -39,6 +39,7 @@ def test_catalog_comparison_never_refreshes_the_active_target(installation, monk
 
 @pytest.mark.parametrize("choice,expected", [
     ("unknown", "not_in_catalog"), ("added", "unreviewed"), ("absent", "not_available_in_installation"),
+    ("extension", "unverified"), ("candidate", "unverified"),
     ("disabled", "provider_mcp_disabled"), ("incompatible", "schema_mismatch"), ("cold", "unverified"),
 ])
 def test_discovery_does_not_advertise_an_executable_path_on_incomplete_evidence(installation, choice, expected):
@@ -50,8 +51,12 @@ def test_discovery_does_not_advertise_an_executable_path_on_incomplete_evidence(
         doc["paths"]["/rpc/futureOperation"] = deepcopy(doc["paths"]["/rpc/getDashboard"])
         caps.apply(doc)
         method = "futureOperation"
-    elif choice == "unknown":
+    elif choice == "extension":
         method = "runRawSqlQuery"
+    elif choice == "candidate":
+        method = "getTenantDetails"
+    elif choice == "unknown":
+        method = "runFutureSqlQuery"
     elif choice == "absent":
         site.verify_export(["getDashboard"])
     elif choice == "disabled":

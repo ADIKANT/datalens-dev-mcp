@@ -88,6 +88,8 @@ datalens-dev-mcp check-compatibility --enterprise-url https://analytics.example.
 
 Проверяйте наличие конкретных методов в `operations`. Счетчик `provider_disabled_operations` показывает явные блокировки, `unreviewed_operations` учитывает методы без проверенного обработчика. В `incompatible_operations` попадают расхождения контрактов. Нулевая величина этого счетчика сама по себе не подтверждает права на данные.
 
+Для проверки расширений Enterprise v3 укажите нужные имена после пути к файлу, например `updateSharedEntryAccessBindings runRawSqlQuery`. Итог зависит от каждого метода. Если установка поддерживает первый метод, но в ее схеме нет второго, команда покажет `available` и `not_available_in_installation` и завершится с кодом 1. При изменении области доступа появится `schema_mismatch`. Команда не меняет права и не выполняет SQL.
+
 Для проверки с настройками действующего профиля запустите команду в том же окружении, что и MCP.
 
 ```text

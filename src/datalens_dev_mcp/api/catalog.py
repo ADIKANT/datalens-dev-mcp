@@ -19,7 +19,7 @@ def _method_check(caps: InstallationCapabilities, registry: OperationRegistry, m
     """Distinguish the installed route from a reference entry or a filtered list."""
     selected = (edition, version) == (caps.config.installation, caps.config.api_version)
     known = method in registry.catalog()["operations"]
-    registered = known or (selected and method in caps.packaged.catalog()["operations"])
+    registered = known or (selected and caps.recognizes(method))
     state = caps.state(method) if selected else "unverified"
     if not registered and (not selected or caps.available is None):
         state = "not_in_catalog"
@@ -153,6 +153,6 @@ def dl_capabilities(installation: str | None = None, api_version: str | None = N
         "ok": True, "installation": edition, "api_version": version, "active": selected, "total": len(rows),
         "operations": rows[offset:end], "next_offset": end if end < len(rows) else None,
         "source": registry.metadata, "status": caps.info() if selected else {"schema_status": "bundled"},
-        "new_unreviewed_methods": sorted(caps.new - set(registry.catalog()["operations"]))[:100] if selected else [],
+        "new_unreviewed_methods": sorted(caps.unreviewed_methods)[:100] if selected else [],
         **(feature_summary(registry) if include_features else {}),
     }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.16.1
+
+- Recognize reviewed Enterprise v3 access and SQL extensions in named compatibility checks. Show when a schema still needs verification and distinguish an incompatible extension from an unreviewed method. Keep execution restricted to the selected provider contract.
+- Explain how to compare a running MCP process, installed package and plugin skills after an upgrade.
+
 ## 1.16.0
 
 - Refresh Cloud Public API v3 and v2 contracts and the Cloud and Enterprise documentation indexes. Expose eight tools for Data Catalog, file processing and publishing DataLens skills. Keep provider-disabled Lakehouse Jobs closed to execution.

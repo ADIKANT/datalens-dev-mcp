@@ -1,4 +1,5 @@
 """Reviewed release deltas on synthetic Swagger. The installation remains authoritative."""
+import json
 from copy import deepcopy
 
 import pytest
@@ -8,12 +9,13 @@ from test_enterprise_connection_read import untagged_clickhouse
 from test_enterprise_installation import spec
 from test_enterprise_swagger import _export
 from test_sql_editor import RAW, execute, prepare, starts
-from test_sql_enterprise import export
+from test_sql_enterprise import OPTIONAL, export
 from test_v3_variants import _previous_cloud
 
 from datalens_dev_mcp.api.contracts import dependencies
 from datalens_dev_mcp.api.errors import DataLensSafetyError, InputContractError
 from datalens_dev_mcp.api.schemas import OperationRegistry, example
+from datalens_dev_mcp.cli import main
 from datalens_dev_mcp.objects.sql_queries import connection
 
 WIZARD = ("createWizardChart", "updateWizardChart", "getWizardChart")
@@ -62,6 +64,54 @@ def _extension(doc, name, *, bearer=False):
     doc["paths"].update(extra["paths"])
     doc["components"]["schemas"].update(dependencies(list(extra["paths"].values()), extra["components"]["schemas"]))
     return doc
+
+
+def test_named_compatibility_check_distinguishes_reviewed_extensions_from_unsupported_calls(
+        installation, tmp_path, capsys, monkeypatch):
+    shared = "updateSharedEntryAccessBindings"
+    sql = ["runRawSqlQuery", *OPTIONAL]
+    args = ["check-compatibility", "--enterprise-url", "https://example.invalid", "--openapi-file"]
+    for doc, present, absent in [
+        (_extension(_permissions_doc(), shared, bearer=True), [shared], sql),
+        (_extension(export(), sql[0]), sql, [shared]),
+    ]:
+        path = _export(tmp_path, doc)
+        assert main([*args, path, *present]) == 0
+        verified = json.loads(capsys.readouterr().out)["operations"]
+        assert [r["availability"] for r in verified] == ["available"] * len(present)
+        assert main([*args, path, *present, *absent]) == 1
+        rows = json.loads(capsys.readouterr().out)["operations"]
+        assert [r["method"] for r in rows] == present + absent
+        assert rows[:len(present)] == verified
+        assert all(r["availability"] == "not_available_in_installation" for r in rows[len(present):])
+    cfg = installation("enterprise", api_version="2").runtime.config
+    monkeypatch.setattr("datalens_dev_mcp.cli.DataLensConfig.from_env", lambda: cfg)
+    assert main(["check-compatibility", shared]) == 2
+    assert json.loads(capsys.readouterr().out)["error"] == "unknown_catalog_method"
+
+
+def test_changed_extension_is_incompatible_and_only_an_unknown_route_is_unreviewed(installation, tmp_path, capsys):
+    method = "runRawSqlQuery"
+    doc = _extension(export(), method)
+    route = doc["paths"]["/rpc/" + method]
+    doc["paths"]["/rpc/runFutureSqlQuery"] = deepcopy(route)
+    route["post"]["x-mcp-scope"] = "read"
+    path = _export(tmp_path, doc)
+    args = ["check-compatibility", "--enterprise-url", "https://example.invalid", "--openapi-file", path]
+    assert main([*args, method]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["operations"][0]["compatibility"] == {"reason": "scope_changed", "path": "/x-mcp-scope"}
+    assert result["unreviewed_operations"] == result["incompatible_operations"] == 1
+    assert main([*args, "runFutureSqlQuery"]) == 2
+    assert "runFutureSqlQuery" not in capsys.readouterr().out
+    site = installation("enterprise", openapi_file=path)
+    summary = site.invoke("capabilities", method=method, refresh=True)
+    assert summary["new_unreviewed_methods"] == ["runFutureSqlQuery"]
+    assert summary["method_check"]["availability"] == "schema_mismatch"
+    assert summary["method_check"]["tool"] is None and not site.calls
+    del doc["paths"]["/rpc/runFutureSqlQuery"]
+    site.runtime.capabilities.apply(doc)
+    assert "unreviewed_operations" not in site.runtime.capabilities.info()["compatibility_warnings"]
 
 
 def test_sync_raw_sql_only_with_matching_enterprise_extension(installation, tmp_path):

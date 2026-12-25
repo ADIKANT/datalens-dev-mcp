@@ -48,6 +48,8 @@ datalens-dev-mcp check-compatibility --enterprise-url https://analytics.example.
 
 Check each selected method under `operations`. The summary separates recognized provider restrictions (`provider_disabled_operations`), unreviewed methods (`unreviewed_operations`) and contract mismatches (`incompatible_operations`). A compatible schema leaves account permissions untested.
 
+To check Enterprise v3 extensions, append the required names after the file path, for example `updateSharedEntryAccessBindings runRawSqlQuery`. If the installation supports the first method and omits the second, the command reports `available` and `not_available_in_installation` and exits with code 1. A changed authorization scope yields `schema_mismatch`. The check never changes grants or runs SQL.
+
 To use the active profile, run the following command in the MCP environment.
 
 ```text
