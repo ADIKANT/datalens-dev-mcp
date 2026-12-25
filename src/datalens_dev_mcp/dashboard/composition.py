@@ -4,6 +4,7 @@ from copy import deepcopy
 from typing import Any
 
 from datalens_dev_mcp.api.errors import InputContractError
+from datalens_dev_mcp.dataset.system_parameters import NOT_SETTABLE, dashboard_override
 from datalens_dev_mcp.objects.write import semantic_merge
 
 RESERVED_PARAMETERS = frozenset(
@@ -142,6 +143,8 @@ def _edit_dashboard_collection(
 
 def validate_dashboard_contract(contract: dict[str, Any]) -> dict[str, Any]:
     issues: list[dict[str, str]] = []
+    if path := dashboard_override(contract):
+        issues.append({"code": "system_parameter_not_settable", "path": path, "message": NOT_SETTABLE})
     if "tabs" in contract:
         issues.extend(_validate_typed_dashboard_tabs(contract))
     parameter_names: set[str] = set()

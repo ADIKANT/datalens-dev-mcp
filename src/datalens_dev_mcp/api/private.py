@@ -10,7 +10,7 @@ import secrets
 import stat
 import tempfile
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from datalens_dev_mcp.api.errors import DataLensApiError, DataLensSafetyError, InputContractError
 
@@ -91,6 +91,21 @@ def secure_delivery_url(value: object) -> bool:
         return False
 
 
+def persistent_asset_url(value: object) -> bool:
+    """A stored asset outlives a temporary signed delivery URL and can be visible to other viewers."""
+    if not secure_delivery_url(value) or _SECRET_TEXT.search(value):
+        return False
+    link = urlsplit(value)
+    for part in (link.query, link.fragment):
+        for name, _ in parse_qsl(part, keep_blank_values=True):
+            if _SENSITIVE.fullmatch(name) or name.lower() in {
+                "signature", "x-amz-signature", "x-amz-credential", "x-amz-security-token", "x-goog-signature",
+                "x-goog-credential", "api_key", "api-key", "oauth_token",
+            }:
+                return False
+    return True
+
+
 def _check_result_headers(schema: list, rows: list) -> None:
     # The result may contain several columns with the same name. Keep their positions.
     positions = []
@@ -168,3 +183,29 @@ def check_portable(value) -> None:
                 queue.append(val)
         elif isinstance(item, str) and _SECRET_TEXT.search(item):
             raise DataLensSafetyError("Sensitive export material detected. No portable copy is allowed")
+
+
+def upload_contents(runtime, change):
+    path = Path(change["source_file"]).expanduser()
+    resolved = path.resolve()
+    protected = [v for v in (runtime.config.service_account_key_file, runtime.config.secret_dir) if v]
+    if (
+        any(k in resolved.parts for k in (".git", ".ssh", ".aws", ".codex"))
+        or resolved.name.startswith(".env")
+        or resolved.suffix.lower() in {".pem", ".key", ".env", ".p12", ".pfx", ".kdbx"}
+        or any(resolved.is_relative_to(Path(v).expanduser().resolve()) for v in protected)
+    ):
+        raise DataLensSafetyError("Choose a reviewed data file outside configuration and credential directories")
+    data = read_private(path, limit=runtime.config.max_response_bytes, sha256=change["sha256"])
+    text = data.decode("utf-8", errors="ignore")
+    check_portable(text)
+    if re.search(
+        r"(?im)^\s*(?:password|DATALENS_TOKEN|DATALENS_IAM_TOKEN|access[_-]?key|client[_-]?secret)\s*[:=]", text
+    ):
+        raise DataLensSafetyError("Storage input appears to contain credentials")
+    if text.lstrip().startswith(("{", "[")):
+        try:
+            check_portable(json.loads(text))
+        except json.JSONDecodeError:
+            pass
+    return data

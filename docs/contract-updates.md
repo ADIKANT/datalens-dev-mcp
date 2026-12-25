@@ -35,7 +35,7 @@ python scripts/sync_contracts.py --edition enterprise --spec "$SDK_ENTERPRISE" -
 
 Define the effect, completion and exact typed owner in `api/policy.py`. Update request and response validation, the owning SDK adapter or narrow HTTP path, capability gates, object preservation, diagnostics and scoped recovery. Compare the latest stable SDK against the pinned one. Add positive and negative tests through the public domain tool. No route is enabled merely by downloading a Swagger document. Never accept a caller-selected RPC name, arbitrary header map or unrestricted request body.
 
-The release suite runs `python -m pytest tests/replacement -q --verify-domain-coverage`. The gate observes successful calls from each assigned public tool to a synthetic provider. Both directions must pass validation for that edition and API version. Each new route needs an exercise through its actual owner. Background reads from another owner do not count. Keep the complete gate separate from fast focused tests.
+The release suite runs `python -m pytest tests/replacement -q --verify-domain-coverage`. For implemented operations the gate observes actual calls from each assigned public tool to a synthetic provider. Both directions must pass validation for that edition and API version. Background reads from another owner do not count. A separately enumerated, provider-disabled method with no owner needs a verified discovery record and refusal tests without dispatch. Keep this evidence distinct from successful execution.
 
 Compare distinct local references in `oneOf` and `anyOf` by identity. Inserting a new alternative should leave existing variants accessible. Confirm the discriminator mapping and retain explicit exclusions. Review any replacement, duplicate, removed reference, header change or changed constraint before extending support.
 
@@ -60,10 +60,9 @@ Repeat the preparation commands with `--evidence "$DATALENS_CONTRACT_EVIDENCE_DI
 | December 4 | 174 | 676 | Raw SQL execution |
 | December 12 | 179 | 677 | Asynchronous SQL, revisions, Wizard, license types, Trino deletion |
 | December 14 | 179 | 677 | Screenshot and entry state IDs require 13 lowercase letters or digits. Wizard line settings support point markers. |
+| December 24 | 220 | 722 | Data Catalog lineage and markup, Cloud file imports, skill publication, segmented controls, HTML dataset links and filtered Wizard categories. Lakehouse Jobs remain disabled for MCP. |
 
-The December 14 change affects four screenshot and state methods and three Wizard methods through shared schemas. The Cloud v2 document and the December 12 page indexes are unchanged. Confirm the active edition before sending marker settings.
-
-The net change is 47 additions and six removals. The 20 OpenAPI-only Cloud routes span SQL, Airflow, entry states, shared entries, DataLens Skills and Spark. Include these when comparing the Markdown index.
+Compare Cloud v3 to December 14. The December 24 export adds 41 methods and changes 13 existing contracts. For 28 additions test dispatch and readback where applicable. For the other 13 verify schema-only discovery and refusal without a transport call. The Cloud documentation index contains 902 pages. The 159 standalone API descriptions omit 61 OpenAPI methods. Check the v2 contract separately. The [Enterprise SDK comparison](https://github.com/datalens-tech/datalens-sdk/blob/6b3e488f2caecc8805d37d05a6f3b54c12cd08e4/spec/enterprise.json) can identify candidate operations. Confirm them against the deployment before use.
 
 ## Reproduce the Public API v2 Wizard defaults
 
@@ -87,4 +86,4 @@ git diff --exit-code -- src/datalens_dev_mcp/schemas/wizard-v2-templates.json
 python -m pytest tests/replacement/test_legacy_wizard.py tests/replacement/test_legacy_authoring.py -q
 ```
 
-Verify the fingerprints with the current SDK in the final step. Never install the reference SDK as a runtime dependency. The public-tool gate covers 307 v3 and 183 v2 edition contracts. A response tolerated only by an explicit read adapter does not count as a strict schema pass.
+Verify the fingerprints with the current SDK in the final step. Never install the reference SDK as a runtime dependency. The public-tool gate covers 348 v3 and 183 v2 edition contracts. A response tolerated only by an explicit read adapter does not count as a strict schema pass.

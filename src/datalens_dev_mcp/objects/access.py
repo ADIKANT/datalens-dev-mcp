@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datalens_dev_mcp.api.discovery import unavailable
+from datalens_dev_mcp.api.discovery import unavailable, verified_enterprise_v3
 from datalens_dev_mcp.api.errors import DataLensApiError, DataLensSafetyError, InputContractError
 from datalens_dev_mcp.api.roles import BINDINGS, ROLE_IMPACT, ROLES, SUBJECT_TYPES
 from datalens_dev_mcp.objects.inventory import require_right
@@ -122,8 +122,9 @@ def _state(runtime, kind, target):
         pending = info["pending_counts"]
         return direct, inherited, pending
     rights = effective(runtime, kind, target)
-    require_right(rights, "listAccessBindings")
-    require_right(rights, "updateAccessBindings")
+    full_view = verified_enterprise_v3(runtime.api.capabilities)
+    require_right(rights, "listAccessBindings", enterprise_view=full_view)
+    require_right(rights, "updateAccessBindings", enterprise_view=full_view)
     seen = set()
     options = {"object_id": target, "inherited": True, "page_size": 100}
     for _ in range(1000):

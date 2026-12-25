@@ -1,9 +1,11 @@
 ---
 name: datalens-maintenance
-description: Use for DataLens collections, folder and workbook moves, entry locks, native export and import, backup and recovery, previewing or applying dependency-safe cleanup, or working on standalone HTML Pages. Not for Editor HTML cells, ordinary chart authoring, or RLS identity lookup.
+description: Use for DataLens collections, folder and workbook moves, entry locks, native export and import, backup and recovery, dependency-safe cleanup, standalone HTML Pages, or publishing Cloud DataLens skills. Not for Editor HTML cells, host plugin installation or RLS identity lookup.
 ---
 
 # DataLens Maintenance
+
+For a Cloud `datalens_skill` entry follow [skill publication](references/cloud-skills.md). For changes to a Page's dataset access check [linked datasets](references/html-pages.md#linked-datasets). For an acknowledged structural deletion with incomplete verification follow [read-only confirmation](references/boundaries.md#confirm-an-acknowledged-container-deletion).
 
 Keep each operation receipt in the [profile that issued it](../datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract). If a prior save is unresolved, [read the operation and its items](../datalens-inspect/references/direct-reads.md#reconcile-without-replay) before any new change. Check the destination contract separately for a transfer.
 

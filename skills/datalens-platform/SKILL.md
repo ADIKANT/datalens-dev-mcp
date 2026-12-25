@@ -12,7 +12,8 @@ Begin in the exact project. Use [scope and authorization](../datalens-dashboard/
 | Target | Inspection | Review and change |
 |---|---|---|
 | Cloud environments | `dl_environment` | `dl_environment_preview`, `dl_environment_apply` |
-| REST catalogs, asset discovery | `dl_catalog` | `dl_catalog_preview`, `dl_catalog_apply` |
+| REST catalogs and Iceberg namespaces | `dl_catalog` | `dl_catalog_preview`, `dl_catalog_apply` |
+| [Data Catalog assets, lineage and markup](references/data-catalog.md) | `dl_data_catalog` | `dl_data_catalog_preview`, `dl_data_catalog_apply` |
 | Object storage | `dl_storage` | `dl_storage_preview`, `dl_storage_link`, `dl_storage_transfer` |
 | Copying and replication | `dl_data_transfer` | `dl_data_transfer_preview`, `dl_data_transfer_apply` |
 | Trino, Spark or Airflow cluster | `dl_cluster` | `dl_cluster_preview`, `dl_cluster_apply` |
@@ -25,6 +26,8 @@ Before changing anything follow the [resource-specific checks](references/resour
 Pass the reviewed `change`, `provider_scope` and `preview_digest` unchanged with a unique `operation_id`. Set flags from `required_authority` only for effects explicitly authorized or facts actually verified. Use the exact `confirmed_delete` where required. Review any drift before dispatch.
 
 ## Verify the outcome
+
+Check Data Catalog changes in their original session. Use the dedicated asset and markup readbacks. For other Platform tasks first determine which type of operation acknowledgment the method returns.
 
 Use `dl_platform_operation` with the original local `operation_id` for bounded polling and resource verification. With only `lakehouse_operation_id` the tool can inspect a process but cannot establish which reviewed inputs produced it. Confirm `done`, absence of errors, resource identity, expected settings, readiness and independent readback. Confirm removed objects are absent and preserved objects remain. Validate the task result separately, including transfer data or Spark workload completion.
 

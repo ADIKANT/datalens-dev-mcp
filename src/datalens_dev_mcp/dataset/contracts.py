@@ -5,6 +5,7 @@ from collections.abc import Iterator, Mapping
 from typing import Any
 
 from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError, dataset_error_code, error_response
+from datalens_dev_mcp.dataset.system_parameters import SYSTEM_PARAMETERS
 
 TECHNICAL_MEASURES = frozenset({"measure names", "measure values"})
 _LOD_RE = re.compile(r"\b(FIXED|INCLUDE|EXCLUDE)\b", re.IGNORECASE)
@@ -148,11 +149,14 @@ def dataset_validation_summary(dataset: Mapping[str, Any]) -> dict[str, Any]:
 def validation_failure(exc: DataLensApiError) -> dict[str, Any]:
     """The saved read or validation request failed before the provider confirmed a Dataset state."""
     failure = error_response(exc)
+    validation = {"status": "unverified", "evidence": "provider_metadata_only"}
+    if reasons := (failure.get("provider_diagnostics") or {}).get("system_error_codes"):
+        validation["error_codes"] = reasons
     allowed = ("ok", "status", "code", "next_action", "method", "stage", "dispatch_state", "response_received",
                "http_status", "retry_after_sec", "request_id", "trace_id", "compatibility")
     return {**{k: failure[k] for k in allowed if k in failure},
             "provider_code": dataset_error_code(failure.get("provider_code")),
-            "validation": {"status": "unverified", "evidence": "provider_metadata_only"},
+            "validation": validation,
             "persisted": False, "provider_writes": 0}
 
 
@@ -347,6 +351,8 @@ def field_dependencies(by_guid: Mapping[str, Mapping], selected: set[str]) -> tu
         active.add(guid)
         pending.append((guid, True))
         for title in formula_references(str(formula)):
+            if title in SYSTEM_PARAMETERS:
+                continue
             matches = by_title.get(title, [])
             if len(matches) != 1:
                 resolved = False

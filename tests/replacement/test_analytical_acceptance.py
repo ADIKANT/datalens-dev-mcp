@@ -97,7 +97,7 @@ def test_scenario_preserves_actuals_and_closes_at_month_end(tmp_path, elapsed, c
 @pytest.mark.parametrize(("state", "shown"), [
     ("source_missing", "Источник отсутствует"), ("permission_denied", "Нет доступа к источнику"),
     ("source_empty", "Источник пуст"), ("stale", "Данные устарели"),
-    ("extract_stale", "Экстракт отстает"), ("no_data", "Нет данных"), ("error", "Данные недоступны"),
+    ("extract_stale", "Экстракт отстает"), ("error", "Данные недоступны"),
     ("missing_fields", "Недостаточно полей"), ("limit_exceeded", "Превышен лимит данных"),
     ("unsupported_version", "Версия API не позволяет проверить данные"),
 ])
@@ -105,6 +105,13 @@ def test_data_failure_does_not_look_like_a_zero_or_a_measurement(tmp_path, state
     result = calculated("facts.length", {"facts": [], "state": state}, tmp_path)
     assert shown in result["html"]
     assert result["raw"] is None
+
+
+def test_empty_comparison_without_sparkline_exports_a_header_without_a_measurement(tmp_path):
+    result = calculated("facts.length", {"facts": [], "state": "no_data"}, tmp_path)
+    assert "Нет данных" in result["html"]
+    assert result["raw"] == [["Период", "Значение", "Предыдущее значение"]]
+
 
 def test_small_timeline_keeps_local_inclusive_days_and_excludes_cancelled_or_undated_rows():
     """One fixture for the Editor skill's timeline checks, independent of the recipe catalog."""

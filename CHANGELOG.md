@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.16.0
+
+- Refresh Cloud Public API v3 and v2 contracts and the Cloud and Enterprise documentation indexes. Expose eight tools for Data Catalog, file processing and publishing DataLens skills. Keep provider-disabled Lakehouse Jobs closed to execution.
+- Check the deployed Enterprise contract for SQL, access and workbook operations. Distinguish connection quotas from general rate limits, preserve provider-supplied parameters and verify placement before saving SQL.
+- Keep map layer IDs and existing Wizard source bindings stable on transfer. Show indicator contrast against both reference backgrounds. Check daily comparisons, styles for hidden categories, segmented dashboard controls, image URLs and dashboard delivery text.
+- Review HTML Page dataset links independently of content. Validate Advanced Editor activity handlers and export only a header for an empty indicator slice.
+- Recheck an acknowledged structural deletion without repeating it. Verify the full preserved scope, use a fresh parent inventory for matching workbook headers and identify the stage when verification is incomplete.
+- Update the eight bundled skills with examples and verification steps for both editions.
+
 ## 1.15.1
 
 - Keep a blocked cleanup resumable after a read-only reconciliation. Report the current preflight and target outcomes when continuing the same authorized request. Suppress superseded rate-limit advice on older successful receipts only when every target has verified absence.

@@ -24,6 +24,7 @@ from datalens_dev_mcp.api.errors import (
 )
 from datalens_dev_mcp.api.private import check_portable, check_query_output, create_private, secure_delivery_url
 from datalens_dev_mcp.api.schemas import OperationRegistry
+from datalens_dev_mcp.dataset.system_parameters import check_inputs
 from datalens_dev_mcp.operation_store import OperationStore
 
 
@@ -95,7 +96,7 @@ def chart_timing_failure(exc: Exception) -> dict:
               "http_status", "retry_after_sec", "request_id", "trace_id", "source_issue")
     if isinstance(exc, UnsupportedRevisionSelector):
         fields += ("method", "compatibility")
-    if failure["code"] == "chart_data_unsupported" or (
+    if failure["code"] in ("chart_data_unsupported", "connection_request_limit") or (
         failure["code"] == "source_error" and chart_fetch_rejection(
             failure.get("method"), failure.get("http_status"), failure.get("provider_code")
         )
@@ -107,6 +108,7 @@ def chart_timing_failure(exc: Exception) -> dict:
 def chart_data(runtime: Any, chart_id: str, branch: str | None = None, revision_id: str | None = None,
                params: dict | None = None, max_rows: int = 500, timing_only: bool = False) -> dict:
     method = "getChartData"
+    check_inputs(method, {"params": params})
     registry = contracts_for(runtime, method)
     selection = revision_fields(registry, method, branch, revision_id)
     request = {"chartId": chart_id, **selection}
@@ -229,6 +231,7 @@ def screenshot(runtime: Any, object_type: str, object_id: str, width: int = 1440
     method, key = {"chart": ("getChartScreenshot", "chartId"), "dashboard": ("getDashScreenshot", "dashId")}[object_type]
     request = {key: object_id, "width": width, "height": height, "type": format, "fullPage": full_page,
                "base64": not s3, "s3": s3, "queryParams": query_params or {}}
+    check_inputs(method, request)
     registry = contracts_for(runtime, method)
     registry.validate(method, request)
     out = {"object_id": object_id, "format": format, "visual_verified": False,

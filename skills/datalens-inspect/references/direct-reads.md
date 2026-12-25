@@ -45,7 +45,11 @@ For a dashboard, [match the raw patch to the saved document](../../datalens-dash
 
 ## Rate limits
 
-A confirmed HTTP 429 is `rate_limited`, not a request/formula defect. Keep the payload unchanged and reduce request intensity. `retry_after_sec` appears only for a valid observed Retry-After; missing/invalid is unknown, not zero. Respect the full known wait. Continue only the same safe read within the remaining task/call budget; defer when the wait or attempts do not fit. Do not immediately repeat an exhausted call or multiply transport attempts with SDK/service/model loops. Read-only RPC may use POST: the operation contract determines effects.
+Check `provider_code` before classifying HTTP 429. `CONNECTION_REQUEST_LIMIT_EXCEEDED` on a data query gives `connection_request_limit`. DataLens rejects the request without queuing it. Respect the longest valid `retry_after` or Retry-After. The tool reports `retry_after_sec` when known and does not automatically retry this failure. Stop parallel chart, list and preview requests on the affected connection. Do not change limits or switch accounts to get around them.
+
+[Cloud source request limits](https://yandex.cloud/ru/docs/datalens/concepts/connection/request-limit) apply simultaneously per connection and per user. Check calendar minute, hour and day in Moscow time. Configured values are integers from one in nondecreasing order. An empty setting leaves that interval unlimited. UI, Public API, agents and Dataset previews share the connection budget. One chart may issue several source requests. Metadata and connection checks are exempt. A cache hit consumes no quota, but an exhausted limit can reject a request before cache lookup. Confirm settings with the connection owner when the API lacks these fields.
+
+For ordinary `rate_limited` responses keep the payload unchanged and reduce request intensity. `retry_after_sec` comes from a valid Retry-After header. A missing delay is unknown. Continue the same safe read only when the wait and attempts fit the remaining budget. Do not nest retries around an exhausted call. The operation contract determines the effects of an RPC over HTTP POST.
 
 Raw reads already own bounded retries; waits above five seconds or the remaining read deadline return the error. SDK 3.4.0 normally retries 429 without respecting Retry-After; the owned adapter surfaces 429 before that loop and adds no retry loop. Its actual response supplies allowlisted delay/correlation metadata; unavailable headers remain unknown. [RFC 6585 §4](https://www.rfc-editor.org/rfc/rfc6585.html#section-4) defines 429; [RFC 9110 §10.2.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3) defines delay-seconds or HTTP-date. Neither specifies this provider's endpoint limits.
 
@@ -168,6 +172,8 @@ On the verified Enterprise 26.10 v3 contract, a timed response reports `has_para
 ### Distinguish the failing layer
 
 Read the top-level `code`, `http_status` and any `source_issue`. A source response can contain its own status. Use the same checks for Cloud and Enterprise. Do not copy SQL, parameter values, credentials, raw errors or source details into a report.
+
+Only interpret [ClickHouse codes](https://github.com/ClickHouse/ClickHouse/blob/master/src/Common/ErrorCodes.cpp) from an authorized source diagnostic associated with the same request. Code 497 (`ACCESS_DENIED`) calls for checking the effective source identity, referenced objects and operation. It cannot identify a missing grant by itself. Code 210 (`NETWORK_ERROR`) describes a transport failure. Check which peer and stage were involved. Code 241 (`MEMORY_LIMIT_EXCEEDED`) may involve concurrent or background work. Keep unrelated events outside the chart result, even when their times overlap. A missing inspector section or a bare number in a message is insufficient evidence.
 
 | Observation | Next check |
 | --- | --- |

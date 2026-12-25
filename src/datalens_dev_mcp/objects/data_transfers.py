@@ -51,9 +51,11 @@ def _inventory(runtime, collection):
 
 
 def _source(runtime, connection_id, database):
-    raw = runtime.api.read("getConnection", {"connectionId": connection_id})
-    runtime.api.operation_registry.validate("getConnection", raw, response=True)
-    if raw.get("type") not in CONNECTORS or raw.get("id") != connection_id:
+    request = {"connectionId": connection_id}
+    raw = runtime.api.read("getConnection", request)
+    registry = runtime.api.capabilities.registry if runtime.api.capabilities else runtime.api.operation_registry
+    connector = registry.connection_kind(raw, request)
+    if connector not in CONNECTORS or raw.get("id") != connection_id:
         raise DataLensSafetyError("Check the connection ID and supported transfer source")
     if raw.get("db_name") and raw["db_name"] != database:
         raise DataLensSafetyError("The selected database differs from the reviewed connection")
@@ -63,10 +65,10 @@ def _source(runtime, connection_id, database):
         or permissions[connection_id].get("permissions", {}).get("execute") is not True
     ):
         raise DataLensSafetyError("Source execution permission was not confirmed")
-    return raw["type"], fingerprint(
+    return connector, fingerprint(
         {
             k: raw.get(k)
-            for k in ("id", "type", "db_name", "host", "port", "username", "mdb_cluster_id", "updated_at", "options")
+            for k in ("id", "type", "db_type", "db_name", "host", "port", "username", "mdb_cluster_id", "updated_at", "options")
         }
     )
 

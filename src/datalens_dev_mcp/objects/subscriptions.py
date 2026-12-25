@@ -262,6 +262,13 @@ def _review(runtime, change):
             body[key] = change[name]
         elif key in current:
             body[key] = current[key]
+    previous = current.get("content", {})
+    content = body["content"]
+    if ("content" in change and previous.get("type") == content["type"] == "dash"
+            and previous.get("entryId") == content["entryId"]):
+        # A state edit on this dashboard should retain mail text and AI settings.
+        # Never transfer either option to another dashboard or a report.
+        body["content"] = {**content, "options": {**previous["options"], **content["options"]}}
     if not body["title"].strip():
         raise InputContractError("Give this delivery a title")
     if body["status"] == "suspended":
@@ -272,7 +279,8 @@ def _review(runtime, change):
         raise InputContractError("Specify existing recipients or explicitly enable self-subscription")
     body["recipients"] = [_account(i) for i in new]
     check_portable(body)
-    runtime.api.operation_registry.validate(method, body)
+    registry = runtime.api.capabilities.registry if runtime.api.capabilities else runtime.api.operation_registry
+    registry.validate(method, body)
     if current and _same(current, body):
         raise InputContractError("No effective change to this subscription")
     delivery = body["status"] == "active"

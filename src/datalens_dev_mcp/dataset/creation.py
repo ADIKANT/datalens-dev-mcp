@@ -139,7 +139,8 @@ def validated_dataset_builder(client, builder, api, validation_registry, create_
     bind_parameter_actions(actions, parameters)
     workbook_id = spec.location.value if spec.location.kind == "workbook" else None
     payload.update(dataset_workbook_context(validation_registry, "validateDataset", workbook_id))
-    native_parameters = bool(parameters) and validation_registry.validates_parameters_in_result_schema
+    template = any(op.get("setting") == {"name": "template_enabled", "value": True} for op in actions)
+    native_parameters = (bool(parameters) or template) and validation_registry.validates_parameters_in_result_schema
     if native_parameters:
         payload = parameters_in_result_schema(payload)
     validation_registry.validate("validateDataset", payload)
@@ -160,7 +161,7 @@ def validated_dataset_builder(client, builder, api, validation_registry, create_
     if spec.relations and any(body["dataset"].get(k) != state.get(k)
                               for k in ("sources", "source_avatars", "avatar_relations", "result_schema")):
         raise InputContractError("The Dataset converter changed the validated join or its fields")
-    if parameters and (body["dataset"].get("template_enabled") != state.get("template_enabled")
+    if (parameters or template) and (body["dataset"].get("template_enabled") != state.get("template_enabled")
                        or body["dataset"].get("result_schema") != state.get("result_schema")):
         raise InputContractError("The Dataset converter changed the validated parameter contract")
     create_registry.validate("createDataset", body)

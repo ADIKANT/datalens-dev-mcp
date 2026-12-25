@@ -693,7 +693,8 @@ class SdkAdapter:
                 from datalens_dev_mcp.editor.validation import TAB_FIELDS, allowed_editor_fields, validate_editor_source
 
                 allowed = allowed_editor_fields(str(draft.get("variant") or ""), self._registry("createEditorChart"))
-                issues = validate_editor_source(draft["tabs"])
+                issues = validate_editor_source(draft["tabs"], variant=str(draft.get("variant") or ""),
+                                                activities="activities" in allowed, full=draft["tabs"])
                 if issues:
                     raise InputContractError(f"{issues[0]['path']}: {issues[0]['message']}")
                 expected_tabs = {}
@@ -931,9 +932,18 @@ class SdkAdapter:
     def _html_create(self, draft: dict[str, Any], destination: dict[str, Any]) -> dict[str, Any]:
         from datalens_dev_mcp.maintenance import validate_html_content
 
+        if ("allowedEntryIds" in draft or "links" in draft or
+                {"allowedEntryIds", "allowed_entry_ids", "links"} & set(draft.get("snapshot") or {})):
+            raise InputContractError("Set HTML dataset access explicitly with draft.allowed_entry_ids only")
         content = draft.get("content", (draft.get("snapshot") or {}).get("content"))
         if not validate_html_content(content)["ok"]:
             raise InputContractError("HTML Page requires bounded UTF-8 content")
+        if "allowed_entry_ids" in draft:
+            from datalens_dev_mcp.authoring.html_page import create_with_links
+
+            _entry_location(destination)
+            return create_with_links(self._direct_api(), self._registry("createHtmlPage"), draft, destination,
+                                     _draft_name(draft), content)
         effect_started = False
         dispatch_before = self._write_dispatches
         try:
@@ -986,8 +996,15 @@ class SdkAdapter:
         if not revision:
             raise WritePreconditionError("HTML Page publication requires the observed saved revision")
         api = self._direct_api()
+        from datalens_dev_mcp.authoring.html_page import linked_ids, require_links
+
+        registry = self._registry("updateHtmlPage")
+        request = {"entryId": object_id, "branch": "saved"}
+        if not publish and "allowedEntryIds" in snapshot:
+            require_links(registry, "updateHtmlPage", snapshot["allowedEntryIds"])
+            request["includeLinks"] = True
         try:
-            latest = api.read("getHtmlPage", {"entryId": object_id, "branch": "saved"})
+            latest = api.read("getHtmlPage", request)
         except DataLensApiError as exc:
             exc.dispatch_state = "not_dispatched"
             raise
@@ -1004,10 +1021,15 @@ class SdkAdapter:
             if not validate_html_content(content)["ok"]:
                 raise InputContractError("HTML Page requires bounded UTF-8 content")
             payload = {"entryId": object_id, "mode": "save", "content": content}
+            if "allowedEntryIds" in snapshot:
+                if linked_ids(latest) is None or linked_ids(latest) != linked_ids(snapshot):
+                    raise WritePreconditionError("HTML page dataset links changed. Re-read the saved page.")
+                payload["allowedEntryIds"] = snapshot["allowedEntryIds"]
             if "description" in snapshot:
                 payload["annotation"] = {"description": snapshot["description"]}
             elif isinstance(snapshot.get("annotation"), dict) and "description" in snapshot["annotation"]:
                 payload["annotation"] = {"description": snapshot["annotation"]["description"]}
+        registry.validate("updateHtmlPage", payload)
         result = api.write("updateHtmlPage", payload)
         entry = result.get("entry") if isinstance(result.get("entry"), dict) else result
         return {"object_id": object_id, "object": entry, "backend": "public_api_adapter",
@@ -1543,7 +1565,10 @@ def _validate_editor_changes(snapshot: dict[str, Any], latest: dict[str, Any], r
 
     from datalens_dev_mcp.editor.validation import validate_editor_source
 
-    issues = validate_editor_source(changed_source)
+    if "activities" in changed_source and not changed_source["activities"] and "prepare" in data:
+        changed_source["prepare"] = data["prepare"]
+    issues = validate_editor_source({key + ".js": val for key, val in changed_source.items() if key != "meta"},
+                                    variant=str(snapshot["type"]), activities="activities" in documented, full=data)
     if issues:
         raise InputContractError(f"{issues[0]['path']}: {issues[0]['message']}")
 

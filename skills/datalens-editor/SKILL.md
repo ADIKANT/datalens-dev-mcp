@@ -29,6 +29,8 @@ Work from the exact dashboard project/subproject. For a single-tab edit, read th
 
 ## Compilation and verification
 
+For interactions and data export, verify [client activities and empty slices](references/javascript.md#client-activities-and-empty-slices). A missing export can affect `dl_chart_data` even when the widget renders.
+
 Each `dl_compile_recipe` call creates a separate private directory under the selected output root. Give each chart a unique `client_ref`. Pass the returned `draft_reference` unchanged to validation and creation. For an update combine both `artifact_path` and `artifact_sha256` with the exact target identity and fresh saved revision. On a digest mismatch inspect the change and rebuild from the reviewed inputs.
 
 For a small edit to one existing tab, use its observed contents. Reuse the packaged renderers. New KPI, period and table recipes use the widget's title and hint. Supply the calculation in `bindings.hint` and carry it into the placement. Keep business labels, units and source IDs in bindings or project overrides.

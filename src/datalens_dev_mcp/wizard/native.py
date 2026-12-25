@@ -21,7 +21,7 @@ NATIVE_SETTINGS = frozenset({
     "chartSettings", "gradient", "layers", "filters", "axis_visibility", "axis_settings", "formats",
     "palette", "row_count", "description", "area_fill", "point_label_precision",
     "indicator_style", "dimension_colors", "point_size_range", "column_styles", "series_titles", "measure_dashes",
-    "selected_layer_id", "expected_sources",
+    "selected_layer_id", "expected_sources", "dimension_shapes", "additional_values",
 })
 WIRE_TYPES = {
     "indicator": "metric", "bar_100p": "bar100p", "column_100p": "column100p",
@@ -390,6 +390,48 @@ def _series_titles(spec, visual, fields, options):
     return titles
 
 
+def _manual_categories(spec, fields, kind, schema, registry, options):
+    """A category hidden by a filter still has its own name. Never infer it from row position."""
+    additional = closed(spec.get("additional_values", {}), {"colors", "shapes"}, "additional_values")
+    for role, values in additional.items():
+        styles = spec.get("dimension_" + role)
+        if (not isinstance(styles, Mapping) or not isinstance(values, list) or not values
+                or any(not isinstance(v, str) or v not in styles for v in values) or len(set(values)) != len(values)):
+            raise ValueError(f"wizard/additional_values/{role}: choose distinct names from dimension_{role}")
+        key = "paletteManualValues" if role == "colors" else "manualValues"
+        _check(schema, role + ".settings." + key, values, registry)
+        if role == "colors" and "colors" in options:
+            options["colors"]["settings"][key] = list(values)
+    if "dimension_shapes" not in spec:
+        return {}
+    assignments = spec["dimension_shapes"]
+    guids = spec.get("roles", {}).get("shapes", [])
+    if (kind != "line" or not isinstance(assignments, Mapping) or not assignments or len(guids) != 1
+            or fields and fields.get(guids[0], {}).get("type") != "DIMENSION" or "measure_dashes" in spec):
+        raise ValueError("wizard/dimension_shapes: assign one line dimension without measure_dashes")
+    styles, widths = {}, {}
+    for name, setting in assignments.items():
+        item = closed(setting, {"dash", "line_width"}, "dimension_shapes")
+        if not isinstance(name, str) or not name.strip() or not item:
+            raise ValueError("wizard/dimension_shapes: supply a category and a dash or line_width")
+        if "dash" in item:
+            styles[name] = item["dash"]
+        if "line_width" in item:
+            width = item["line_width"]
+            if width != "auto" and (type(width) not in {int, float} or not 0 <= width < math.inf):
+                raise ValueError("wizard/dimension_shapes/line_width: supply a nonnegative width or auto")
+            widths[name] = {"lineWidth": width}
+    _check_dashes(styles, path="dimension_shapes")
+    result = {"fieldGuid": guids[0]}
+    if styles:
+        result["mountedShapes"] = styles
+    if widths:
+        result["lineSettings"] = widths
+    if "shapes" in additional:
+        result["manualValues"] = list(additional["shapes"])
+    return result
+
+
 def _style_options(spec, visual, fields, options):
     titles = _series_titles(spec, visual, fields, options)
     if "indicator_style" in spec:
@@ -533,6 +575,9 @@ def apply_native(specification: Mapping, registry: OperationRegistry, visual: JS
         if isinstance(options["shapes.settings"], Mapping):
             options["shapes.settings"].setdefault("interpolation", "linear")
     mounted = _measure_dashes(specification, fields, settings)
+    categories = _manual_categories(specification, fields, kind, schema, registry, options)
+    if categories:
+        options.setdefault("shapes.settings", {})
     if mounted:
         options["shapes.items"] = [_measure_names()]
         options.setdefault("shapes.settings", {})
@@ -541,6 +586,7 @@ def apply_native(specification: Mapping, registry: OperationRegistry, visual: JS
             value = _comparison(value, specification, fields)
         if path == "shapes.settings":
             value = closed(value, {"lineWidth", "linecap", "linejoin", "interpolation", "markers"}, path)
+            value.update(categories)
             if mounted:
                 value["mountedShapes"] = mounted
             unsupported = set(value) - set(settings.get("properties", {}))
@@ -742,7 +788,8 @@ def wizard_features(kind: str, registry: OperationRegistry) -> JSON:
                   "metricComparison.settings.days", "metricComparison.settings.valueMode",
                   "colors.settings.fill", "colors.settings.fill.type", "shapes.settings.lineWidth", "shapes.settings.linecap",
                   "shapes.settings.linejoin", "shapes.settings.interpolation", "shapes.settings.mountedShapes",
-                  "shapes.settings.markers",
+                  "shapes.settings.markers", "shapes.settings.lineSettings", "shapes.settings.manualValues",
+                  "colors.settings.paletteManualValues",
                   "x.settings.axisModeMap", "y.settings.axisModeMap", "y2.settings.axisModeMap",
                   "x.settings.labelsView", "y.settings.labelsView", "y2.settings.labelsView", "labels.settings.totals",
                   "labels.settings.labelsPosition", "labels.settings.overlap",

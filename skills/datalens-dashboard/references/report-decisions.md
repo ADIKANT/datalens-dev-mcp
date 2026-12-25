@@ -9,6 +9,18 @@ Use the relevant checks when creating, migrating or redesigning a report. Leave 
 3. Assign each tab a purpose. An overview can show the decision and largest changes. An exception view can rank contributors. A detail view can expose records and actions. Combine near-identical tabs only when their audiences, filters and navigation allow it. Recheck inbound links. Reuse styles across reports while choosing the layout from each report's questions.
 4. Look for a question the available fields can answer better. Show who could act, what to compare and how to reach the cause. Keep assumptions, unavailable fields and unverified source mappings explicit.
 
+### Check each grouping independently
+
+Match every displayed choice to its own source field or expression, filter key and drill target. Include hidden views and secondary breakdowns. Check against an independent example in which the groupings produce different results. A matching grand total can hide a swapped field.
+
+| Brand | Segment | Units |
+| --- | --- | ---: |
+| A | Retail | 2 |
+| A | Wholesale | 5 |
+| B | Retail | 11 |
+
+Grouping by brand must give A 7 and B 11. Grouping by segment must give Retail 13 and Wholesale 5. Both totals are 18. Select A, check that Retail now shows 2, then clear the selection and confirm 13 returns. If a source view labeled Brand actually groups by segment, flag the conflict and verify the intended mapping. Preserve the discrepancy when exact reproduction is required and report it separately. Do not infer meaning from a field name alone.
+
 ## Choose the first screen
 
 Start with the reader, the decision and the point at which it changes. For a new view, sketch the reading order in words. A short note is enough. Use the [chart choice table](decision-quality.md#choosing-the-presentation) once the comparison is clear.

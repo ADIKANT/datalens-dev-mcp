@@ -7,6 +7,12 @@
 - Only an explicit cancellation request authorizes `dl_sql_cancel`. Pass the original `start_operation_id` and a distinct cancellation operation ID. Verify `cancelled` with status readback. An execution may finish first. Report that outcome as observed.
 - For a lost response use `dl_operation_get` and `dl_operation_reconcile` with the original ID. When there is no execution ID, resolve through authorized source history before considering a new run. Never repeat an uncertain statement, switch modes or submit a second operation to obtain confirmation.
 
+## Placement and parameters
+
+For a [saved Cloud SQL query](https://yandex.cloud/ru/docs/datalens/datalens-platform/operations/sql/sql-queries), first verify a supported connection to PostgreSQL, ClickHouse, MySQL, Greenplum or Trino. A workbook connection can save a definition only in its own workbook. A collection connection needs an existing delegated binding to the destination. A shared Dataset can work without that delegation. Never enable delegation as part of a routine save. Inspect raw SQL level and execute permission separately. An asynchronous path requires Trino and the actual async methods on this installation.
+
+Use `dl_catalog(action="search", object_type="sql-query", query=...)` for discovery only where `searchObjects` supports this type. Verify identity, workbook and revision with `dl_sql_query`. In the [SQL Editor](https://yandex.cloud/ru/docs/datalens/datalens-platform/operations/sql/parameterization), define `{{period}}` under `parameters` with its name, type and optional `defaultValue`. Use `string`, `number`, `boolean`, `date`, `datetime`, `date-interval` or `datetime-interval` as supported. Retain numeric zero, false and both interval endpoints (`from`, `to`). Review runtime `params` separately from the stored defaults. Never substitute text into SQL locally. Follow [Dataset template constraints](../../datalens-dataset-wizard/references/dataset-wizard-contracts.md#constrained-source-parameters) for a parameterized Dataset source.
+
 ## Join keys and query cost
 
 For an optional Dataset join, compare the [direct field and the parameterized CASE](../../datalens-dataset-wizard/references/conditional-join.md#compare-source-work) under the same filters. A reference through a hidden formula can keep the right read and JOIN even when the selected value comes from the left. Use the executed SQL and plan for each choice and reset.

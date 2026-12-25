@@ -64,3 +64,38 @@ def test_legacy_read_preserves_entry_version_without_v3_rewrite():
     result = ObjectReadService(api=api, sdk=None).object_get("dashboard", "synthetic", revision_id="synthetic")
     assert result["object"]["version"] == 1 and "schemeVersion" in result["object"]["data"]
     assert calls == [("getDashboard", {"dashboardId": "synthetic", "revId": "synthetic"})]
+
+
+def test_run_activity_requires_client_context_on_advanced_with_activities(installation):
+    from copy import deepcopy
+
+    from test_validate_drafts import VALID_EDITOR
+
+    site = installation()
+    draft = deepcopy(VALID_EDITOR)
+    tabs = draft["tabs"]
+    safe = "module.exports = Editor.wrapFn(() => { Editor.runActivity({params: {id: '42'}}); });"
+    tabs["prepare.js"] = safe
+    result = site.invoke("editor_validate", draft=draft)
+    assert not result["ok"] and "activity_tab_missing" in str(result), result
+    tabs["activities.js"] = "module.exports = {sources: ({params}) => ({}), handleResponse: ({data, params}) => ({})};"
+    result = site.invoke("editor_validate", draft=draft)
+    assert result["ok"] and "activity_async" in str(result), result
+    for src in ("Editor.runActivity({});", "Editor.wrapFn(Editor.runActivity({}));",
+                "const x = Editor ['runActivity']({});"):
+        tabs["prepare.js"] = src
+        result = site.invoke("editor_validate", draft=draft)
+        assert not result["ok"] and "activity_server_call" in str(result)
+    tabs["prepare.js"] = "// Editor.runActivity()\nmodule.exports = 'Editor.runActivity()';"
+    result = site.invoke("editor_validate", draft=draft)
+    assert result["ok"] and "activity_async" not in str(result)
+    for variant in ("control_node", "table_node", "d3_node"):
+        item = {"variant": variant, "validation_scope": "supplied_tabs", "tabs": {"controls.js": safe}}
+        result = validate_editor_draft(item)
+        assert not result["ok"] and "activity_variant" in str(result)
+    # A handler can be named and passed to wrapFn separately. Do not reject valid indirection.
+    fragment = {"variant": "advanced-chart_node", "validation_scope": "supplied_tabs",
+                "tabs": {"prepare.js": "const f=()=>Editor.runActivity({}); module.exports=Editor.wrapFn(f);"}}
+    assert validate_editor_draft(fragment)["ok"]
+    assert not validate_editor_draft(fragment, registry=OperationRegistry.load("enterprise"))["ok"]
+    assert not site.calls

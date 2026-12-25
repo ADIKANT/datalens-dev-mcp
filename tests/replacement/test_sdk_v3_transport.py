@@ -941,7 +941,7 @@ def test_html_page_content_authoring_and_preview_boundary(install_runtime, monke
                 self.state.update(revId="S3", savedId="S3")
                 return httpx.Response(200, json={"entry": self.state, "warnings": []})
             return super().handle(request)
-    provider = HtmlProvider({"entryId": "synthetic-html", "revId": "S2", "savedId": "S2", "publishedId": "S1",
+    provider = HtmlProvider({"entryId": "syntheticpage", "revId": "S2", "savedId": "S2", "publishedId": "S1",
                              "data": {}, "meta": {"objectId": "synthetic-storage"}, "key": "Synthetic",
                              "type": "html-page", "scope": "artifact", "annotation": None,
                              "collectionId": None, "workbookId": "synthetic-workbook", "tenantId": "synthetic",
@@ -972,7 +972,7 @@ def test_html_page_content_authoring_and_preview_boundary(install_runtime, monke
             },
         )
     else:
-        result = update("html_page", "synthetic-html", {"content": authored})
+        result = update("html_page", "syntheticpage", {"content": authored})
     expected = ("uncertain" if effect == "create" else "blocked") if unavailable else "completed"
     assert result["status"] == expected, result
     assert len(provider.writes) == (0 if unavailable and effect == "update" else 1)
@@ -983,7 +983,7 @@ def test_html_page_content_authoring_and_preview_boundary(install_runtime, monke
 def test_html_page_metadata_and_exact_revision_publish(install_runtime, stale):
     provider = Provider(
         {
-            "entryId": "synthetic-html",
+            "entryId": "syntheticpage",
             "revId": "S2",
             "savedId": "S2",
             "data": {},
@@ -997,13 +997,13 @@ def test_html_page_metadata_and_exact_revision_publish(install_runtime, stale):
             p.state["revId"] = "S-other"
 
     provider.before_read = drift
-    metadata = call_tool("dl_object_get", {"object_type": "html_page", "object_id": "synthetic-html"})
+    metadata = call_tool("dl_object_get", {"object_type": "html_page", "object_id": "syntheticpage"})
     assert metadata["object"]["meta"]["objectId"] == "synthetic-storage"
     assert "content" not in metadata["object"]
     result = call_tool(
         "dl_object_publish",
         {
-            "targets": [{"object_type": "html_page", "object_id": "synthetic-html", "expected_saved_revision": "S2"}],
+            "targets": [{"object_type": "html_page", "object_id": "syntheticpage", "expected_saved_revision": "S2"}],
             "operation_id": "html-publish",
         },
     )
@@ -1012,7 +1012,7 @@ def test_html_page_metadata_and_exact_revision_publish(install_runtime, stale):
         assert not provider.writes
     else:
         assert result["results"][0]["status"] == "completed", json.dumps(result, indent=2)
-        assert provider.writes == [("updateHtmlPage", {"entryId": "synthetic-html", "mode": "publish", "revId": "S2"})]
+        assert provider.writes == [("updateHtmlPage", {"entryId": "syntheticpage", "mode": "publish", "revId": "S2"})]
 
 
 def test_public_relations_preserve_unknown_scope_and_page_cursor(install_runtime):
@@ -1661,3 +1661,17 @@ def test_ql_preflight_without_rights_never_dispatches_write(install_runtime, kin
                     "query": "SELECT count(*) AS n FROM events", "roles": {"measures": ["n"]}}}
     result = call_tool("dl_object_create", {"drafts": [draft], "destination": {"workbook_id": "book"}})
     assert result["status"] == "failed" and not provider.writes and provider.reads >= 1, result
+
+
+def test_activity_patch_checks_context_with_existing_activity_tab(install_runtime):
+    provider = Provider(editor_state())
+    provider.state["type"] = "advanced-chart_node"
+    provider.state["data"]["activities"] = "module.exports = {};"
+    install_runtime(provider)
+    for key in ("prepare", "sources"):
+        result = update("editor_chart", "synthetic-editor", {"data": {key: "Editor.runActivity({});"}}, operation=key)
+        assert result["results"][0]["code"] == "input_error" and not provider.writes
+    valid = "module.exports = Editor.wrapFn(() => { Editor.runActivity({}); });"
+    result = update("editor_chart", "synthetic-editor", {"data": {"prepare": valid}})
+    assert result["status"] == "completed", result
+    assert provider.writes[0][1]["entry"]["data"]["activities"] == "module.exports = {};"

@@ -81,22 +81,24 @@ def local_connector(name: str, original: dict) -> dict:
     return schema
 
 
-# These complete public components have independent synthetic contract tests.
-# Both versions add the segmented selector and split revision publication from
-# HTML content saves. A v2 publication still cannot overwrite unreadable content.
-_CLOUD_HTML_UPDATE = "289db89c9b070099ccab5953e2d75096bbb11a7844d5fb5257afae17cd98cf4b"
+# Older public v2/v3 installs may still serve the reviewed pre-segmented
+# controls, HTML envelopes and Wizard settings. Keep the selected wire schema.
 _CLOUD = {
     "2": {
-        "DashControlElement": "f74894f813188b9cd7c0269defc9afd8e30f99f530334b9dbe2f2a7d6014ddb4",
-        "GetHtmlPageArgs": "9cdb4ac4c649e23d1c77c9ef2498fceaa01f306437155eb8f38098b424fdbc37",
-        "CreateHtmlPageArgs": "6181a4deaeb5805b44254f5cdb30ebb3512b66b378846e4cabbe1c0d0dfc0a8b",
-        "UpdateHtmlPageArgs": _CLOUD_HTML_UPDATE,
+        "CreateHtmlPageArgs": "22751c818049e4a9b618bbe1580beaad2a7f600c4113ff98f3943976ea9033d8",
+        "DashControlElement": "2b03c1c92c2d5e2288c38860c7f5cb513526e5b6c317a5cfc2b75b6bc5fc3757",
+        "GetHtmlPageArgs": "8d2aa2394eea905b1cf018a9388123587e8cfd164f6b750dc913694e2cdc1231",
+        "UpdateHtmlPageArgs": "f9307101d773ae66ae98b47c83ddbc94c641b4c61bb4ca732e16bbb358e813a6"
     },
     "3": {
-        "DashControlElementV2": "c445767792b899c440b7097dc4967ce3a59b9025e50f0d902fa456bf5cbce9ec",
-        "UpdateHtmlPageArgs": _CLOUD_HTML_UPDATE,
-        "WizardV1ConfigSchema": "385da636430c5714497e9364c92b7f85f22e2767a582995439460da0ca66ba6d",
-    },
+        "CreateHtmlPageArgs": "22751c818049e4a9b618bbe1580beaad2a7f600c4113ff98f3943976ea9033d8",
+        "DashControlElementV2": "86aff08134536c94660efe19c5b57df26d328edfbd0691c9d6b371eb773ee264",
+        "DataCatalogSearchObjectsArgs": "254d02315e7a0c532e02aec582980aa8a3a714372c5b9b0bd48d12d4c26f63a7",
+        "GetHtmlPageArgs": "8d2aa2394eea905b1cf018a9388123587e8cfd164f6b750dc913694e2cdc1231",
+        "UpdateHtmlPageArgs": "f9307101d773ae66ae98b47c83ddbc94c641b4c61bb4ca732e16bbb358e813a6",
+        "WizardV1CombinedChartLayerSchema": "5ca246addc36ccd7a456305b86693e17a8731e99fa7cb65dc18d5957474022a4",
+        "WizardV1ConfigSchema": "5bf08c51788504af82cf7cad7fb252fb03d6176422e37edc3d11cb84bd0e7ed9"
+    }
 }
 
 

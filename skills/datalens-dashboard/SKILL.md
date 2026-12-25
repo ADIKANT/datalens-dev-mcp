@@ -31,6 +31,8 @@ For an explicit insight request or a change to a linked chart, check [insight so
 
 ## Verify the result
 
+For tab-wide selector merges, segmented controls, images and manual refresh, check [the affected tabs and state](references/composition.md#shared-controls-images-and-refresh) on the intended installation.
+
 Follow [authorized scope and delivery](references/authorized-scope.md) for mutations, continuation and completion across projects. For a visual or semantic choice, load the relevant part of [visualization decisions](references/decision-quality.md). For visible changes, check the affected rendered state with Browser read-only after API and applicable data checks; a correct readback alone does not prove correct layout. An API error or review-size rejection does not authorize switching dashboard edits to Browser, shell or an opaque payload. If the request is too large, use the supported compact delta through the same reviewed tool route. If that route is unavailable or fails, report the exact contract or access limitation; keep Browser read-only unless the user explicitly requests UI editing.
 
 Route field/native chart changes to `datalens-dataset-wizard`, JavaScript runtime changes to `datalens-editor`, discovery to `datalens-inspect`, and backup/cleanup or standalone Page work to `datalens-maintenance`.

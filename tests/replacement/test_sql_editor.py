@@ -116,6 +116,58 @@ def starts(site):
     return [(method, body) for method, body in site.calls if method.startswith("run")]
 
 
+def test_cloud_saved_definition_requires_its_own_delegated_workbook_and_rechecks_grant(installation):
+    site = installation()
+    _, cn = prepare(site, saved=False)
+    cn.update(workbook_id=None, collection_id="parent")
+    site.routes["getWorkbookEntries"]["entries"].clear()
+    binding = {"entity": "workbook", "workbookId": "book", "collectionId": "parent",
+               "collectionTitle": "Folder", "title": "Destination", "isDelegated": False}
+    site.routes["getSharedEntryBindings"] = {"items": []}
+    grant = {"sourceId": "db", "targetId": "book", "isDelegated": False}
+    site.routes["getSharedEntryDelegation"] = grant
+    assert not site.invoke("sql_query_preview", **CREATE)["ok"]
+    site.routes["getSharedEntryBindings"]["items"].append(binding)
+    assert not site.invoke("sql_query_preview", **CREATE)["ok"]
+    binding["isDelegated"] = True
+    assert not site.invoke("sql_query_preview", **CREATE)["ok"]
+    grant["isDelegated"] = True
+    plan = site.invoke("sql_query_preview", **CREATE)
+    assert plan["ok"] and plan["connection"]["placement"] == "delegated_workbook", plan
+    grant["isDelegated"] = binding["isDelegated"] = False
+    assert not submit(site, plan, "sql_query_apply")["ok"]
+    assert not any(m.startswith(("create", "update", "run")) for m, _ in site.calls)
+    grant["isDelegated"] = binding["isDelegated"] = True
+    assert submit(site, plan, "sql_query_apply")["readback_verified"]
+    assert not starts(site)
+
+
+def test_sql_dialect_parser_does_not_authorize_unlisted_platform_connectors(installation):
+    site = installation()
+    prepare(site, "mssql", saved=False)
+    assert not site.invoke("sql_query_preview", **CREATE)["ok"]
+    assert not site.invoke("sql_preview", **RAW)["ok"]
+    assert not starts(site)
+
+
+def test_all_sql_editor_parameter_types_preserve_defaults_and_names(installation):
+    site = installation()
+    prepare(site, saved=False)
+    start, end = "2026-04-01", "2026-04-02"
+    values = {"string": "Весна", "number": 0, "boolean": False, "date": start,
+              "datetime": start + "T11:00:00", "date-interval": {"from": start, "to": end},
+              "datetime-interval": {"from": start + "T11:00:00", "to": end + "T11:00:00"}}
+    params = [{"type": kind, "name": kind.replace("-", "_"), "defaultValue": val} for kind, val in values.items()]
+    query = "SELECT " + ", ".join("{{" + p["name"] + "}}" for p in params[:5])
+    plan = site.invoke("sql_query_preview", **{**CREATE, "query": query, "parameters": params})
+    assert plan["ok"] and not plan["executed"], plan
+    assert submit(site, plan, "sql_query_apply")["readback_verified"]
+    assert site.invoke("sql_query", sql_query_id="query")["parameters"] == params
+    assert site.invoke("sql_preview", **SAVED)["ok"]
+    assert not site.invoke("sql_preview", **SAVED, params={"datetime_interval": {"from": start}})["ok"]
+    assert not starts(site)
+
+
 @pytest.mark.parametrize("edition", ["enterprise", "yacloud"])
 def test_saved_query_lifecycle_never_runs_sql(installation, edition):
     site = installation(edition)

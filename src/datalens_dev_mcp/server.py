@@ -42,13 +42,19 @@ from datalens_dev_mcp.objects import (
     access,
     audit,
     bucket_transfer,
+    catalog_markup,
     catalogs,
     cluster_inventory,
     clusters,
+    connection_files,
+    container_readback,
     containers,
+    data_catalog,
     data_transfers,
+    datalens_skills,
     embedding,
     environments,
+    file_import,
     licensing,
     locks,
     navigation,
@@ -73,7 +79,10 @@ from datalens_dev_mcp.schemas.access import ACCESS_TOOLS
 from datalens_dev_mcp.schemas.audit import AUDIT_TOOLS
 from datalens_dev_mcp.schemas.catalogs import CATALOG_TOOLS
 from datalens_dev_mcp.schemas.clusters import CLUSTERS_TOOLS
+from datalens_dev_mcp.schemas.connection_files import CONNECTION_FILE_TOOLS
+from datalens_dev_mcp.schemas.data_catalog import DATA_CATALOG_TOOLS
 from datalens_dev_mcp.schemas.data_transfers import DATA_TRANSFERS_TOOLS
+from datalens_dev_mcp.schemas.datalens_skills import SKILL_TOOLS
 from datalens_dev_mcp.schemas.domain import BOOL, EDITION, EVIDENCE_TOOLS, REVISION, STR, VERSION
 from datalens_dev_mcp.schemas.embedding import EMBEDDING_TOOLS
 from datalens_dev_mcp.schemas.licensing import LICENSING_TOOLS
@@ -104,6 +113,9 @@ from datalens_dev_mcp.schemas.tool_inputs import (
 MCP_PROTOCOL_VERSION = "2025-06-18"
 ToolHandler = Callable[..., dict[str, Any]]
 BOUNDED_MUTATIONS = {
+    "dl_connection_file_apply",
+    "dl_data_catalog_apply",
+    "dl_skill_apply",
     "dl_access_apply",
     "dl_admin_assign_licenses",
     "dl_admin_set_license_limit",
@@ -130,6 +142,11 @@ BOUNDED_MUTATIONS = {
     "dl_workbook_import",
 }
 BOUNDED_READ_TOOLS = {
+    "dl_connection_file",
+    "dl_connection_file_preview",
+    "dl_data_catalog",
+    "dl_data_catalog_preview",
+    "dl_skill_preview",
     "dl_access",
     "dl_access_preview",
     "dl_admin_inventory",
@@ -395,6 +412,38 @@ def dl_environment_apply(**arguments: Any) -> dict:
 
 def dl_platform_operation(**arguments: Any) -> dict:
     return platform_operations.status(get_runtime(), **arguments)
+
+
+def dl_connection_file(**arguments: Any) -> dict:
+    return connection_files.read(get_runtime(), **arguments)
+
+
+def dl_connection_file_preview(**arguments: Any) -> dict:
+    return file_import.preview(get_runtime(), **arguments)
+
+
+def dl_connection_file_apply(**arguments: Any) -> dict:
+    return file_import.apply(get_runtime(), **arguments)
+
+
+def dl_data_catalog(**arguments: Any) -> dict:
+    return data_catalog.read(get_runtime(), **arguments)
+
+
+def dl_data_catalog_preview(**arguments: Any) -> dict:
+    return catalog_markup.preview(get_runtime(), **arguments)
+
+
+def dl_data_catalog_apply(**arguments: Any) -> dict:
+    return catalog_markup.apply(get_runtime(), **arguments)
+
+
+def dl_skill_preview(**arguments: Any) -> dict:
+    return datalens_skills.preview(get_runtime(), **arguments)
+
+
+def dl_skill_apply(**arguments: Any) -> dict:
+    return datalens_skills.apply(get_runtime(), **arguments)
 
 
 def dl_catalog(**arguments: Any) -> dict:
@@ -815,6 +864,8 @@ def dl_operation_reconcile(operation_id: str, investigate_create: bool = False) 
     if mismatch := _scope_mismatch(record, operation_id):
         return mismatch
     if record is not None and record.get("semantic_contract") == "domain_v1":
+        if record.get("effect") in container_readback.RECHECKABLE:
+            return container_readback.reconcile(get_runtime(), operation_id)
         if record.get("effect") == "state_create":
             return evidence.reconcile_state(get_runtime(), operation_id)
         if record.get("effect") in platform_operations.EFFECTS and record.get("progress", {}).get("lakehouse_operation_id"):
@@ -899,6 +950,14 @@ TOOLS: dict[str, ToolHandler] = {
     "dl_environment_apply": dl_environment_apply,
     "dl_platform_operation": dl_platform_operation,
     "dl_catalog": dl_catalog,
+    "dl_connection_file": dl_connection_file,
+    "dl_connection_file_preview": dl_connection_file_preview,
+    "dl_connection_file_apply": dl_connection_file_apply,
+    "dl_data_catalog": dl_data_catalog,
+    "dl_data_catalog_preview": dl_data_catalog_preview,
+    "dl_data_catalog_apply": dl_data_catalog_apply,
+    "dl_skill_preview": dl_skill_preview,
+    "dl_skill_apply": dl_skill_apply,
     "dl_catalog_preview": dl_catalog_preview,
     "dl_catalog_apply": dl_catalog_apply,
     "dl_cluster": dl_cluster,
@@ -956,6 +1015,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     *SQL_TOOLS,
     *PLATFORM_TOOLS,
     *CATALOG_TOOLS,
+    *SKILL_TOOLS,
+    *DATA_CATALOG_TOOLS,
+    *CONNECTION_FILE_TOOLS,
     *PLATFORM_READ_TOOLS,
     *STORAGE_TOOLS,
     *DATA_TRANSFERS_TOOLS,
@@ -1344,7 +1406,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "results[i].code=reconciled_applied and write_verified=true on the rechecked item. Acknowledged writes "
             "with unverified content require fresh CAS for new changes. Use the original operation_id to recheck "
             "an Enterprise v3 Dataset create with a retained source access denial or only reordered ref_field_ids. "
-            "The original result revision must match. Unknown effects and connection provisioning remain held. "
+            "The original result revision must match. Recheck acknowledged workbook or collection deletions "
+            "against the retained parents, descendants and preserve scope. A 404 alone is insufficient. "
+            "Unknown effects and connection provisioning remain held. "
             "New workbook dashboard creates recover by a persisted metadata marker and full readback, without replay. "
             "investigate_create=true also checks legacy unmarked creates by name. A name or absence cannot establish effect."
         ),

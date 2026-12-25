@@ -9,6 +9,7 @@ from copy import deepcopy
 from datetime import date, datetime
 
 from datalens_dev_mcp.api.errors import InputContractError
+from datalens_dev_mcp.dataset.system_parameters import NOT_SETTABLE, reserved, validate_template
 
 # Avoid running arbitrary regular expressions or enabling free-form SQL substitutions.
 _CHOICES = re.compile(r"\^\((?:\?:)?([A-Za-z0-9_]+(?:\|[A-Za-z0-9_]+)*)\)\$")
@@ -58,6 +59,8 @@ def typed_parameters(specification: Mapping) -> list[dict]:
         if not isinstance(param, dict) or set(param) - _OPTIONS:
             raise InputContractError(f"{path} requires a supported parameter definition")
         name, guid = param.get("name"), param.get("guid")
+        if reserved(name) or reserved(guid):
+            raise InputContractError(NOT_SETTABLE)
         if not isinstance(name, str) or not name.strip() or name in names:
             raise InputContractError(f"{path} requires a unique nonempty name")
         names.add(name)
@@ -90,8 +93,7 @@ def typed_parameters(specification: Mapping) -> list[dict]:
                 )
         else:
             raise InputContractError(f"{path} supports source templating only for a date or a constrained string")
-    if enabled and not any(p.get("template_enabled") for p in parameters):
-        raise InputContractError("Enable a constrained source parameter before enabling Dataset templating")
+    validate_template(specification, parameters, enabled)
     return parameters
 
 

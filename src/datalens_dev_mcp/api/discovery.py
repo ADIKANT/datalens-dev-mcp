@@ -21,9 +21,10 @@ from datalens_dev_mcp.config import DataLensConfig
 MAX_SPEC_SIZE = 16 * 1024 * 1024
 _EXCHANGE = "exchangeServiceAccountToken"
 
-# Reviewed adapter shapes only. They are not in the Enterprise SDK inventory,
-# and an absent, inaccessible or mismatched Swagger never enables them.
-_ENTERPRISE_ASYNC_SQL = frozenset({
+# Reviewed additions to the bundled subset. Require each exact contract on the
+# selected Enterprise server, including its authorization and MCP scope.
+_ENTERPRISE_EXTENSIONS = frozenset({
+    "updateSharedEntryAccessBindings", "runRawSqlQuery",
     "runAsyncSqlQuery", "runAsyncRawSqlQuery", "getAsyncSqlQueryStatus",
     "getAsyncSqlQueryResult", "cancelAsyncSqlQuery",
 })
@@ -105,7 +106,10 @@ def _envelope_mismatch(prior: dict, found: dict, spec: dict, schemas: dict, *, e
                 return "exact_contract_required", "/" + part
     exchange = (credential and prior["security"] == [] and found["security"] == [{"Access token": []}]
                 and (found["authorization_scope"] == "privileged" or disabled))
-    bearer = ((reviewed or tenant) and (exchange or prior["security"] in (
+    if extension and operation.get("x-mcp-scope") != prior["authorization_scope"]:
+        return "scope_changed", "/x-mcp-scope"
+    verified_scope = extension and found["security"] == [{"Access token": []}]
+    bearer = ((reviewed or tenant or verified_scope) and (exchange or prior["security"] in (
                   [{"IAM token": []}, {"Organization ID": []}], [{"Access token": []}]))
               and _enterprise_bearer(found["security"], spec.get("components", {}).get("securitySchemes", {})))
     if not bearer:
@@ -186,16 +190,26 @@ def feature_summary(registry: OperationRegistry) -> dict:
     # Share component fields only within this lookup. Each method has its own reachable schema.
     components: dict[str, set[str]] = {}
     for family, names in {
-        "WizardChart": {"metricComparison", "legendPosition", "shapes", "overlap", "totals", "interpolation"},
+        "WizardChart": {"metricComparison", "legendPosition", "shapes", "overlap", "totals", "interpolation",
+                        "markers", "fill"},
+        "HtmlPage": {"allowedEntryIds", "content", "revId"},
         "QLChart": {"legendPosition", "overlap", "totals"},
         "EditorChart": {"prepare", "sources", "controls", "config", "activities", "params", "meta"},
         "Report": {"slideGroups", "widgetTabId", "widgetTabIds"},
         "Dashboard": {"widgetTabId", "widgetTabIds", "tabs", "aliases", "backgroundSettings", "textSettings",
-                      "layout", "globalItems", "width", "enableHint", "hint", "dependentSelectors"},
+                      "layout", "globalItems", "width", "enableHint", "hint", "dependentSelectors",
+                      "allOption", "allOptionIndex", "preserveAspectRatio"},
     }.items():
         for method in ("create" + family, "update" + family):
             if method in operations:
                 features[method] = sorted(feature_keys(registry, method, components=components) & names)
+                if family == "Dashboard":
+                    reachable = dependencies(operations[method]["request_schema"], schemas)
+                    controls = reachable.get("DashControlElementV2", reachable.get("DashControlElement", {}))
+                    features[method] = sorted(set(features[method]) | {
+                        kind for entry in controls.get("oneOf", [])
+                        for kind in entry.get("properties", {}).get("elementType", {}).get("enum", [])
+                    })
     return {"connection_types": sorted(connectors), "source_types": sorted(source_types), "features": features}
 
 
@@ -359,7 +373,7 @@ class InstallationCapabilities:
                 continue
             baseline = self.packaged
             extension = (cfg.installation == "enterprise" and cfg.api_version == "3"
-                         and name in _ENTERPRISE_ASYNC_SQL and name in self.new)
+                         and name in _ENTERPRISE_EXTENSIONS and name in self.new)
             if name in self.new:
                 if not extension and name not in self.packaged.metadata.get("release_candidates", []):
                     continue

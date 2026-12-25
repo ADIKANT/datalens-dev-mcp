@@ -278,7 +278,12 @@ class ObjectReadService:
 
             payload = read_report(self.api, object_id, branch, revision_id)
         elif object_type == "html_page":
+            from datalens_dev_mcp.authoring.html_page import supports
+
             request = {"entryId": object_id, **({"revId": revision_id} if revision_id else {"branch": branch})}
+            registry = caps.registry if caps else getattr(self.api, "operation_registry", None)
+            if supports(registry, "getHtmlPage", "includeLinks"):
+                request["includeLinks"] = True
             raw = self.api.read("getHtmlPage", request)
             payload = _unwrap(raw) if isinstance(raw, Mapping) else raw
         else:

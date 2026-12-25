@@ -9,6 +9,7 @@ from typing import Any
 from datalens_sdk import DashboardChartTab, DashboardTab, Dataset
 from datalens_sdk.converter.dashboard import DashboardConverter
 
+from datalens_dev_mcp.api.private import persistent_asset_url
 from datalens_dev_mcp.api.schemas import OperationRegistry
 from datalens_dev_mcp.authoring.profiles import _deep_merge, get_authoring_defaults, normalize_presentation
 from datalens_dev_mcp.dashboard.native import PAGE_SETTINGS, STYLES, complete_tab, item_style, page_settings
@@ -67,6 +68,17 @@ class _DashboardCreateWithPlacement:
                 for member in item.get("data", {}).get("group", []):
                     source = self._native.get((index, item.get("id"), member.get("id")))
                     if source:
+                        if source.get("elementType") == "segmented":
+                            # The SDK select carrier supplies native bindings and defaults.
+                            # Only segmented controls omit its select-only flag.
+                            member["source"].pop("multiselectable", None)
+                            options = member["source"].get("acceptableValues")
+                            if isinstance(options, list):
+                                values = [option["value"] for option in options]
+                                default = source["defaultValue"]
+                                chosen = default if isinstance(default, list) else [default]
+                                if len(set(values)) != len(values) or not set(chosen) <= set(values):
+                                    raise ValueError("segmented requires distinct options containing the default values")
                         member["source"].update(source)
                 defaults = self._defaults_by_item.get((index, item.get("id")))
                 if defaults is not None:
@@ -194,12 +206,35 @@ def dataset_builder(client: Any, connection: Any, specification: Mapping[str, An
 
 
 def control_options(registry: OperationRegistry, element: str) -> dict[str, Any]:
-    root = registry.schemas.get("DashControlElementV2", {})
+    root = registry.schemas.get("DashControlElementV2", registry.schemas.get("DashControlElement", {}))
     for branch in root.get("oneOf", root.get("anyOf", [])):
         properties = branch.get("properties", {})
         if element in properties.get("elementType", {}).get("enum", []):
             return properties
     return {}
+
+
+def _segmented(kwargs, registry):
+    fields = control_options(registry, "segmented")
+    if not fields:
+        raise ValueError("native_feature_unavailable: the selected dashboard contract lacks segmented controls")
+    default = kwargs.get("default_value")
+    values = default if isinstance(default, list) else [default]
+    if (any(not isinstance(v, str) or not v for v in values) or len(set(values)) != len(values)
+            or kwargs.get("multiselect")):
+        raise ValueError("segmented requires a string or array of distinct nonempty strings, without multiselect")
+    source = {"elementType": "segmented", "defaultValue": deepcopy(default)}
+    if "all_option" in kwargs:
+        if kwargs.pop("all_option") != "include" or "include" not in fields.get("allOption", {}).get("enum", ()):
+            raise ValueError("segmented all_option must be include where supported")
+        source["allOption"] = "include"
+    if "all_option_index" in kwargs:
+        index = kwargs.pop("all_option_index")
+        if ("allOption" not in source or "allOptionIndex" not in fields or type(index) is not int or index < 0):
+            raise ValueError("segmented all_option_index requires all_option=include and a nonnegative integer")
+        source["allOptionIndex"] = index
+    kwargs["element"] = "select"
+    return source
 
 
 def chart_presentation(specification: Mapping, item: Mapping) -> dict:
@@ -346,8 +381,8 @@ def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: st
                              size=_tuple(item.get("size"), length=2, name="item.size", optional=True))
             elif kind == "image":
                 src = item.get("src")
-                if not isinstance(src, str) or not src.startswith("https://"):
-                    raise ValueError("dashboard image requires an authorized HTTPS src")
+                if not persistent_asset_url(src):
+                    raise ValueError("dashboard image requires a stable HTTPS src without credentials or signatures")
                 tab.add_image(src=src, alt=item.get("alt"), preserve_aspect_ratio=item.get("preserve_aspect_ratio", True),
                               item_id=item_id, at=at, **item_style(item),
                               size=_tuple(item.get("size"), length=2, name="item.size", optional=True))
@@ -516,7 +551,8 @@ def _add_selector_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple
     at = (*at[:3], max(at[3], height))
     member_keys = {"item_id", "title", "dataset_id", "field", "param_name", "element", "default_value",
                    "multiselect", "is_range", "options", "operation", "required", "show_title",
-                   "title_placement", "inner_title", "hint", "affects", "row", "width_percent", "field_type"}
+                   "title_placement", "inner_title", "hint", "affects", "row", "width_percent", "field_type",
+                   "all_option", "all_option_index"}
     for member in members:
         if not isinstance(member, Mapping) or set(member) - member_keys:
             raise ValueError("selector_group/member has unsupported fields")
@@ -527,6 +563,10 @@ def _add_selector_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple
         kwargs.pop("width_percent", None)
         dataset_id = kwargs.pop("dataset_id", None)
         member_key = (tab_index, group, member["item_id"])
+        if kwargs.get("element") == "segmented":
+            native[member_key] = _segmented(kwargs, registry)
+        elif "all_option" in kwargs or "all_option_index" in kwargs:
+            raise ValueError("Only segmented controls support all_option and all_option_index")
         if kwargs.get("element") == "switch":
             # SDK 3.4.0 knows checkbox defaults and dependencies. The V3 switch
             # shares the exact string wire format but has no typed SDK setter.

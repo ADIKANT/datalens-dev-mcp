@@ -51,7 +51,7 @@ def _deps(content):
     return content["result_schema_aux"]["inter_dependencies"]["deps"]
 
 
-def _create(site, monkeypatch, change=None):
+def _create(site, monkeypatch, change=None, snapshot=None):
     row = _stub(site, "Dataset", True, monkeypatch)
     send = site.routes["createDataset"]
 
@@ -64,10 +64,33 @@ def _create(site, monkeypatch, change=None):
         return reply
 
     site.routes["createDataset"] = create
-    draft = {"client_ref": "profit", "object_type": "dataset", "name": "Profit", "snapshot": _snapshot()}
+    original = deepcopy(snapshot or _snapshot())
+    draft = {"client_ref": "profit", "object_type": "dataset", "name": "Profit", "snapshot": snapshot or _snapshot()}
     result = site.invoke("object_create", drafts=[draft], destination={"workbook_id": "book"}, operation_id="create")
-    assert draft["snapshot"] == _snapshot()
+    assert draft["snapshot"] == original
     return row, result
+
+
+@pytest.mark.parametrize("swap_coordinates", [False, True])
+def test_geopoint_dependency_order_does_not_authorize_coordinate_swap(enterprise_26_10, monkeypatch, swap_coordinates):
+    state = _snapshot()
+    content = state["dataset"]
+    lat, lon, _, point = content["result_schema"]
+    for field, name in ((lat, "Latitude"), (lon, "Longitude")):
+        field.update(title=name, cast="float", data_type="float", type="DIMENSION", aggregation="none")
+    point.update(title="Position", type="DIMENSION", cast="geopoint", data_type="geopoint",
+                 formula="GEOPOINT([Latitude], [Longitude])", aggregation="none")
+    _deps(content)[1]["ref_field_ids"] = [lat["guid"], lon["guid"]]
+
+    def edit(row):
+        if swap_coordinates:
+            row["dataset"]["result_schema"][-1]["formula"] = "GEOPOINT([Longitude], [Latitude])"
+
+    row, result = _create(enterprise_26_10, monkeypatch, edit, state)
+    item, = result["results"]
+    assert item["code"] == ("readback_mismatch" if swap_coordinates else "readback_verified"), result
+    assert _deps(row["dataset"])[1]["ref_field_ids"] == [lon["guid"], lat["guid"]]
+    assert point["formula"] == "GEOPOINT([Latitude], [Longitude])"
 
 
 def test_native_creation_preserves_authored_and_observed_orders(wire, monkeypatch):

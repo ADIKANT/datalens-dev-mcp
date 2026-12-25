@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from datalens_dev_mcp.api.discovery import unavailable
+from datalens_dev_mcp.api.discovery import unavailable, verified_enterprise_v3
 from datalens_dev_mcp.api.errors import (
     DataLensApiError,
     DataLensSafetyError,
@@ -22,6 +22,9 @@ from datalens_dev_mcp.objects.preview import check_preview, check_scope, preview
 from datalens_dev_mcp.operation_store import OperationStore
 
 _SAVE = {"create": "createSqlQuery", "update": "updateSqlQuery", "delete": "deleteSqlQuery"}
+# The SQL parser knows additional dialects for analysis. These are the five
+# connectors declared by Create/UpdateSqlQueryArgs and RunRawSqlQueryArgs.
+_EDITOR_CONNECTORS = {"postgres", "clickhouse", "mysql", "greenplum", "trino"}
 
 
 def require(runtime, method):
@@ -53,16 +56,28 @@ def connection(runtime, identifier, *, async_run=False, execute=False, workbook=
     if workbook:
         opts["workbookId"] = workbook
     raw = runtime.api.read("getConnection", opts)
-    runtime.api.operation_registry.validate("getConnection", raw, response=True)
+    registry = runtime.api.capabilities.registry if runtime.api.capabilities else runtime.api.operation_registry
+    connector = registry.connection_kind(raw, opts)
     if raw.get("id") != identifier:
         raise invalid("The selected connection ID could not be verified")
-    connector = raw.get("type")
-    if connector not in DIALECTS:
-        raise DataLensSafetyError("This connection does not expose a supported SQL dialect")
+    if connector not in _EDITOR_CONNECTORS:
+        raise DataLensSafetyError("SQL Editor requires PostgreSQL, ClickHouse, MySQL, Greenplum or Trino")
     if async_run and connector != "trino":
         raise DataLensSafetyError("Asynchronous SQL is available only for Trino")
     if workbook and raw.get("workbook_id") not in (workbook, None):
         raise DataLensSafetyError("The selected connection belongs to another workbook")
+    placement = {}
+    if workbook and not execute and runtime.config.installation == "yacloud":
+        if raw.get("workbook_id") == workbook:
+            placement["placement"] = "same_workbook"
+        else:
+            from datalens_dev_mcp.objects.shared import binding_index
+
+            bindings = binding_index(runtime, identifier, workbook, "workbook")
+            if bindings.get(workbook) != ("workbook", True):
+                raise DataLensSafetyError("Saving SQL from a shared Cloud connection requires an existing delegated "
+                                          "binding to this workbook. Do not change delegation automatically.")
+            placement["placement"] = "delegated_workbook"
     level = raw.get("raw_sql_level", "off")
     can_run = level in {"dashsql", "readwrite"} and raw.get("options", {}).get("allow_dashsql_usage") is not False
     if execute and not can_run:
@@ -78,7 +93,7 @@ def connection(runtime, identifier, *, async_run=False, execute=False, workbook=
         {
             k: raw.get(k)
             for k in (
-                "type",
+                "type", "db_type",
                 "id",
                 "host",
                 "port",
@@ -90,6 +105,7 @@ def connection(runtime, identifier, *, async_run=False, execute=False, workbook=
                 "cloud_id",
                 "updated_at",
                 "workbook_id",
+                "collection_id",
                 "options",
                 "raw_sql_level",
                 "readonly",
@@ -97,6 +113,7 @@ def connection(runtime, identifier, *, async_run=False, execute=False, workbook=
         }
     )
     return {
+        **placement,
         "connection_id": identifier,
         "connector": connector,
         "access_level": level,
@@ -169,7 +186,8 @@ def _review(runtime, change):
     method = _SAVE[action]
     require(runtime, method)
     book = change["workbook_id"]
-    require_right(effective(runtime, "workbook", book), "update")
+    require_right(effective(runtime, "workbook", book), "update",
+                  enterprise_view=verified_enterprise_v3(runtime.api.capabilities))
     items = workbook_entries(runtime, book)
     key = change.get("sql_query_id")
     current_row = {}
@@ -238,7 +256,8 @@ def _review(runtime, change):
             raise InputContractError("This saved query is unchanged")
     else:
         body.update(workbookId=book, name=change["name"])
-    runtime.api.operation_registry.validate(method, body)
+    registry = runtime.api.capabilities.registry if runtime.api.capabilities else runtime.api.operation_registry
+    registry.validate(method, body)
     warnings = []
     if DIALECTS[source["connector"]] == "clickhouse" and (text != data.get("query") or conn != data.get("connectionId")):
         warnings = join_using_warnings(text, "query")

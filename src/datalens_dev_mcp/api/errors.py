@@ -12,6 +12,31 @@ ERROR_DIAGNOSTIC_FIELDS = ("stage", "method", "http_status", "provider_code", "r
 REFERENCED_ENTRY_DENIED = "ERR.DS_API.REFERENCED_ENTRY_ACCESS_DENIED"
 
 CHART_FETCH_ERROR = "ERR.CHARTS.DATA_FETCHING_ERROR"
+CONNECTION_LIMIT = "CONNECTION_REQUEST_LIMIT_EXCEEDED"
+SYSTEM_ERRORS = {
+    "ERR.DS_API.SOURCE_CONFIG.PARAMETER_VALUE_INVALID.SYSTEM_PARAMETER_NOT_SETTABLE":
+        "Remove overrides. DataLens supplies the system parameter from the active session.",
+    "ERR.DS_API.SOURCE_CONFIG.UNKNOWN_SYSTEM_PARAMETER_TYPE":
+        "Check the system parameter name and availability on this installation.",
+}
+
+
+def system_error_codes(document: dict) -> list[str]:
+    """Dataset validation can wrap machine errors inside per-field entries."""
+    queue = [document]
+    found = set()
+    while queue:
+        value = queue.pop()
+        if isinstance(value, dict):
+            code = value.get("code")
+            if isinstance(code, str) and code in SYSTEM_ERRORS:
+                found.add(code)
+            queue.extend(value.values())
+        elif isinstance(value, list):
+            queue.extend(value)
+    return sorted(found)
+
+
 CHART_FETCH_ACTION = (
     "Open the chart's error details in DataLens for the same revision and parameters. "
     "Match the request or trace ID when available. This fetch error alone gives no underlying cause. "
@@ -321,6 +346,13 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
         code = "permission_denied"
         action = ("Verify the Dataset workbook, shared connection binding and effective access. "
                   "Do not save a Dataset with an unresolved source denial.")
+    elif (isinstance(error, DataLensApiError) and error.method in ("getChartData", "getDatasetData")
+          and error.remote_code == CONNECTION_LIMIT):
+        code = "connection_request_limit"
+        wait = (f"Wait at least {error.retry_after_sec:g} seconds." if error.retry_after_sec is not None
+                else "Check the longest retry_after for this connection and user before retrying.")
+        action = ("DataLens rejected a source request against the connection quota. It was not queued. "
+                  + wait + " Check concurrent charts, selector lists and previews. Do not change limits automatically.")
     elif (isinstance(error, DataLensApiError) and error.method == "getChartData" and status == 422
           and error.remote_code in CHART_QUERY_RESTRICTIONS):
         code = "chart_data_unsupported"
@@ -405,6 +437,8 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
             result["provider_code"] = safe_diagnostic_id(error.remote_code)
         elif error.provider_diagnostics is not None:
             result["provider_diagnostics"] = error.provider_diagnostics
+            if error.method == "validateDataset" and (reasons := error.provider_diagnostics.get("system_error_codes")):
+                result["next_action"] = " ".join(SYSTEM_ERRORS[key] for key in reasons if key in SYSTEM_ERRORS)
             if code == "source_error" and error.method in {"getChartData", "getDatasetData"}:
                 if chart_fetch_rejection(error.method, status, error.provider_diagnostics.get("code")):
                     result.update(provider_code=CHART_FETCH_ERROR, next_action=CHART_FETCH_ACTION,
@@ -426,7 +460,7 @@ def error_response(error: BaseException, *, effect_possible: bool = False) -> di
         }.get(error.remote_code)
         if guidance:
             result["provider_guidance"] = guidance
-    if code == "chart_data_unsupported":
+    if code in ("chart_data_unsupported", "connection_request_limit"):
         result.update(visual_verified=False, values_verified=False)
     if isinstance(error, CredentialRefreshError):
         result["diagnostic_id"] = error.diagnostic_id

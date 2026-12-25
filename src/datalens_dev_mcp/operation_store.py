@@ -185,6 +185,15 @@ class OperationStore:
                 targets.add(key)
         return targets
 
+    def prior_domain_result(self, scope: str, operation_id: str | None, effect: str, intent: dict) -> dict | None:
+        """A completed edit may have advanced the revision checked by its own preview."""
+        if not operation_id or not self.get(operation_id):
+            return None
+        record = self.scoped(operation_id, scope, effect=effect)
+        if record.get("semantic_contract") != "domain_v1" or record.get("request_digest") != self.intent_digest(intent):
+            raise InputContractError("operation_id is already bound to a different request")
+        return self.domain_result(record, reused=True)
+
     @contextmanager
     def domain_claim(self, scope: str, operation_id: str | None, effect: str, intent: dict, *,
                      targets: tuple[str, ...] = ()):

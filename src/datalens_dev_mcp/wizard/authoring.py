@@ -15,6 +15,7 @@ from datalens_dev_mcp.dataset.contracts import (
     formula_references,
     validate_visualization_fields,
 )
+from datalens_dev_mcp.dataset.system_parameters import SYSTEM_PARAMETERS, UNKNOWN, reserved
 from datalens_dev_mcp.wizard.native import FORMATS, NATIVE_SETTINGS, apply_native, closed, hex_color
 from datalens_dev_mcp.wizard.roundtrip import project_layers, project_sources
 
@@ -64,7 +65,10 @@ def _local_fields(dataset, specification):
         if (title in titles or guid in guids or title in guids or guid in titles
                 or {title.lower(), guid.lower()} & TECHNICAL_MEASURES):
             raise ValueError(f"wizard/{path}: duplicate or reserved title or GUID")
-        if dataset is not None and set(formula_references(item["formula"])) - titles:
+        refs = set(formula_references(item["formula"])) - SYSTEM_PARAMETERS
+        if any(map(reserved, refs)):
+            raise ValueError(f"wizard/{path}/formula: {UNKNOWN}")
+        if dataset is not None and refs - titles:
             raise ValueError(f"wizard/{path}/formula: unknown or forward field reference")
         point = item["type"] == "DIMENSION" and item["data_type"] == "geopoint"
         if not point and item["data_type"] not in {"integer", "float", "string", "date", "genericdatetime", "boolean", "markup"}:

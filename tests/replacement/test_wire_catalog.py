@@ -113,6 +113,21 @@ def test_offline_wire_contract(edition, method, monkeypatch, tools, verified):
         return io.BytesIO(body)
 
     monkeypatch.setattr(request, "urlopen", endpoint)
+    if not op["implemented"]:
+        from datalens_dev_mcp.api.policy import BLOCKED_JOB_METHODS
+
+        assert method in BLOCKED_JOB_METHODS and op["provider_mcp_disabled"]
+        for sample, _ in variants(op["request_schema"], registry):
+            registry.validate(method, sample)
+            with pytest.raises(DataLensApiError) as blocked:
+                (client.read if op["readonly"] else client.write)(method, sample)
+            assert blocked.value.remote_code == "provider_mcp_disabled"
+            assert blocked.value.dispatch_state == "not_dispatched"
+        for reply, _ in variants(op["response_schema"], registry):
+            registry.validate(method, reply, response=True)
+        assert not calls
+        verified[archive][method] = op["schema_digest"]
+        return
     if method == "exchangeServiceAccountToken":
         # The actual JWT exchange uses its own unauthenticated request. See the PS256 tests.
         def invoke(value):

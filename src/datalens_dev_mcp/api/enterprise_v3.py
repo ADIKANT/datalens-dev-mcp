@@ -11,6 +11,15 @@ _SHARED = {
     "GetEditorChartArgs", "GetEditorChartResult", "GetQLChartArgs", "GetReportV2Args",
     "GetReportV2Result", "GetWorkbookEntriesEntry", "DatasetRead", "DatasetCreate", "ComponentError",
     "GetEditorChartDataResult",
+    "GetStructureItemsResult", "SharedEntryPermissions", "GetLicensesArgs", "LicenseType",
+    "LicenseWithLastLogin", "ListCatalogsArgs", "ListCatalogsResult",
+}
+
+# SDK 3.4.0 has the new line settings, without Cloud markers, area fills
+# or same-weekday comparisons. Compare each complete model, including nested settings.
+_SDK_WIZARD = {
+    "WizardV1ConfigSchema": "4b57ba01bca4dcee3f7378d9c2c57879dbfd3c2c79144b7334f392ee81996a60",
+    "WizardV1CombinedChartLayerSchema": "bf1016cb9339ebce5ce0735dc90fd70c7a27559a5b5fc217179a039a0946b7c3",
 }
 
 
@@ -31,6 +40,9 @@ def enterprise_variants(reference: dict, active: dict, public: dict) -> None:
     for name in _SHARED.intersection(active):
         if _exact(active, {name: public[name]}):
             reference[name] = public[name]
+    for name, checksum in _SDK_WIZARD.items():
+        if name in active and digest(active[name]) == checksum:
+            reference[name] = active[name]
     entries = "GetEntriesV2Result"
     if entries in active:
         expected = entries_with_favorite_notice(reference[entries])

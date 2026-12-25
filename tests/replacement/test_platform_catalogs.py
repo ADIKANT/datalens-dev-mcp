@@ -79,6 +79,9 @@ def test_search_and_list_continuation(installation):
     result = site.invoke("catalog", action="search", query="example", object_type="rest-catalog-table", page_size=2)
     assert not result["complete"] and result["search_id"] == "find" and result["next_page_token"] == "p2", result
     assert site.calls[-1] == ("searchObjects", {"query": "example", "objectType": "rest-catalog-table", "pageSize": 2})
+    queries = site.invoke("catalog", action="search", query="example", object_type="sql-query")
+    assert queries["metadata_only"] and site.calls[-1][1]["objectType"] == "sql-query"
+    assert "searchObjects" in site.validated
     assert not site.invoke("catalog", action="search", query="example", page_token="p2")["ok"]
     assert not site.invoke("catalog", action="search", query="example", object_type="unknown")["ok"]
     assert not installation("enterprise").invoke("catalog", action="search", query="example")["ok"]

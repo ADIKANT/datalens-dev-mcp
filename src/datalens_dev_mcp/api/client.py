@@ -11,11 +11,12 @@ from typing import Any, Protocol
 from urllib import error, request
 
 from datalens_dev_mcp.api.budget import check_dispatch, current_budget
-from datalens_dev_mcp.api.discovery import InstallationCapabilities
+from datalens_dev_mcp.api.discovery import InstallationCapabilities, unavailable
 from datalens_dev_mcp.api.enterprise import EnterpriseCredential
 from datalens_dev_mcp.api.errors import (
     CHART_FETCH_ERROR,
     CHART_QUERY_RESTRICTIONS,
+    CONNECTION_LIMIT,
     DATA_LIMIT_CODES,
     DataLensApiError,
     InputContractError,
@@ -25,8 +26,9 @@ from datalens_dev_mcp.api.errors import (
     dataset_error_code,
     public_source_code,
     response_diagnostics,
+    system_error_codes,
 )
-from datalens_dev_mcp.api.policy import STRICT_METHODS
+from datalens_dev_mcp.api.policy import BLOCKED_JOB_METHODS, STRICT_METHODS
 from datalens_dev_mcp.api.schemas import OperationRegistry, resolve
 from datalens_dev_mcp.config import DataLensConfig
 
@@ -61,11 +63,27 @@ def _retry_after(value: str | None) -> float | None:
     return max(0.0, seconds) if math.isfinite(seconds) else None
 
 
-def _data_failure(value: Any, method: str, status: int, diagnostics: dict) -> DataLensApiError | None:
+def _connection_limit(item: dict, sources: list, header: float | None) -> tuple[bool, float | None]:
+    blocked = [v for v in (item, *sources) if isinstance(v, dict) and v.get("code") == CONNECTION_LIMIT]
+    delays = []
+    for entry in blocked:
+        for obj in (entry, entry.get("details")):
+            seconds = obj.get("retry_after") if isinstance(obj, dict) else None
+            if isinstance(seconds, str) and re.fullmatch(r"[0-9]{1,10}", seconds):
+                seconds = int(seconds)
+            if type(seconds) in (int, float) and 0 <= seconds <= 10**10:
+                delays.append(seconds)
+    if header is not None:
+        delays.append(header)
+    return bool(blocked), max(delays, default=None)
+
+
+def _data_failure(value: Any, method: str, status: int, diagnostics: dict,
+                  retry_after: float | None = None) -> DataLensApiError | None:
     """Retain positions and machine codes only. Source messages may contain SQL and credentials."""
     if method not in {"getChartData", "getDatasetData"} or not isinstance(value, dict) or "results" in value:
         return None
-    if (status in {400, 422, 427} and not value.get("code") and "details" not in value
+    if (status in {400, 422, 427, 429} and not value.get("code") and "details" not in value
             and isinstance(value.get("error"), dict)):
         value = value["error"]
     raw_code = value.get("code")
@@ -75,6 +93,14 @@ def _data_failure(value: Any, method: str, status: int, diagnostics: dict) -> Da
     details = value.get("details")
     reported = details.get("sources", []) if isinstance(details, dict) else []
     sources = reported if isinstance(reported, list) else []
+    if not fetch_failed:
+        blocked, delay = _connection_limit(value, sources, retry_after)
+        if blocked:
+            return DataLensApiError("Connection request quota exhausted", method=method, http_status=status,
+                                    response_received=True, dispatch_state="dispatched", remote_code=CONNECTION_LIMIT,
+                                    retry_after_sec=delay, stage="provider_response", **diagnostics)
+    if status == 429:
+        return None
 
     code = CHART_FETCH_ERROR if fetch_failed else public_source_code(raw_code)
     if method == "getChartData" and status == 422 and code in CHART_QUERY_RESTRICTIONS and reported == []:
@@ -202,6 +228,7 @@ class HttpJsonTransport:
             diagnostics = response_diagnostics(exc.headers)
             code = None
             if ((method in {"getChartData", "getDatasetData", "validateDataset"} and exc.code in {400, 422})
+                    or (method in {"getChartData", "getDatasetData"} and exc.code == 429)
                     or (method == "getChartData" and exc.code == 427)):
                 try:
                     limit = min(65536, self.max_response_bytes)
@@ -209,7 +236,9 @@ class HttpJsonTransport:
                     document = json.loads(body) if len(body) <= limit else None
                     if method == "validateDataset" and isinstance(document, dict):
                         code = dataset_error_code(document.get("code"))
-                    elif failure := _data_failure(document, method, exc.code, diagnostics):
+                        if code == "ERR.DS_API.VALIDATION.ERROR" and (reasons := system_error_codes(document)):
+                            diagnostics["provider_diagnostics"] = {"system_error_codes": reasons}
+                    elif failure := _data_failure(document, method, exc.code, diagnostics, retry_after):
                         raise failure from None
                 except (ValueError, TypeError, OSError, RecursionError):
                     pass
@@ -289,6 +318,8 @@ class DataLensApiClient:
         return headers
 
     def _contract(self, method: str, payload: dict, *, readonly: bool) -> OperationRegistry | None:
+        if method in BLOCKED_JOB_METHODS:
+            raise unavailable("provider_mcp_disabled", "The provider disables these Lakehouse Jobs for MCP.", method)
         # A connected installation must validate all transport envelopes, including
         # older domains whose unit-level stubs supply their own partial responses.
         if not self.capabilities and method not in STRICT_METHODS:
@@ -354,7 +385,7 @@ class DataLensApiClient:
                     continue
                 # A gateway timeout may leave the original chart computation running.
                 # Keep its request ID and HTTP status rather than starting it again.
-                if method == "getChartData" and exc.http_status == 504:
+                if exc.remote_code == CONNECTION_LIMIT or method == "getChartData" and exc.http_status == 504:
                     raise
                 if exc.dispatch_state == "not_dispatched" or exc.http_status not in {429, 500, 502, 503, 504}:
                     raise

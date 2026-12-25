@@ -12,8 +12,9 @@ from jsonschema import Draft202012Validator, ValidationError, validators
 from datalens_dev_mcp.api.contracts import REF, dependencies, digest
 from datalens_dev_mcp.api.enterprise_v3 import entries_with_favorite_notice
 from datalens_dev_mcp.api.errors import DataLensApiError, InputContractError
-from datalens_dev_mcp.api.policy import policy
+from datalens_dev_mcp.api.policy import policy, tested_status
 from datalens_dev_mcp.api.v3_variants import local_connector
+from datalens_dev_mcp.dataset.system_parameters import check_inputs
 
 JSON = dict[str, Any]
 # Cloud v3 omits links on getEntries unless includeLinks is true.
@@ -196,7 +197,7 @@ class OperationRegistry:
                 item["installation_available"] = True
         for item in self._operations.values():
             if item.get("tested_digest") == item.get("schema_digest") and item.get("tested_digest"):
-                item.update(verification_status="contract_tested", contract_tested=True)
+                item.update(verification_status=tested_status(item["method"]), contract_tested=True)
 
     @classmethod
     @lru_cache(maxsize=4)
@@ -374,16 +375,26 @@ class OperationRegistry:
         expected["GetEntriesV2Result"] = entries_with_favorite_notice(expected["GetEntriesV2Result"])
         return digest(actual) == digest(expected)
 
+    def _clickhouse_metadata(self, operation: JSON, value: Any, request: JSON | None) -> bool:
+        return (operation.get("schema_digest") == _ENTERPRISE_CONNECTION_READ_V3
+                and self.metadata.get("installation_verified") is True
+                and operation["installation"] == "enterprise" and operation["api_version"] == "3"
+                and isinstance(value, dict) and ("type" not in value or value["type"] == "clickhouse")
+                and request is not None and bool(request.get("connectionId")) and value.get("id") == request["connectionId"]
+                and all(k in value and value[k] == v for k, v in _CLICKHOUSE_READ_METADATA.items()))
+
+    def connection_kind(self, value: JSON, request: JSON) -> str | None:
+        """Resolve only the exact validated read branch, never infer type from an arbitrary db_type."""
+        self.validate_response("getConnection", value, request=request)
+        if self._clickhouse_metadata(self._operations["getConnection"], value, request):
+            return "clickhouse"
+        return value.get("type")
+
     def validate_response(self, method: str, value: Any, *, request: JSON | None = None) -> None:
         """Validate live envelopes. The strict schema and evidence gate stay unchanged."""
         operation = self._operations[method]
         schema = operation["response_schema"]
-        if (method == "getConnection" and operation.get("schema_digest") == _ENTERPRISE_CONNECTION_READ_V3
-                and self.metadata.get("installation_verified") is True
-                and operation["installation"] == "enterprise" and operation["api_version"] == "3"
-                and isinstance(value, dict) and ("type" not in value or value["type"] == "clickhouse")
-                and request is not None and request.get("connectionId") and value.get("id") == request["connectionId"]
-                and all(k in value and value[k] == v for k, v in _CLICKHOUSE_READ_METADATA.items())):
+        if method == "getConnection" and self._clickhouse_metadata(operation, value, request):
             # The SDK reads db_type when type is absent. Never inject a tag to resolve an ambiguous union.
             # The unmodified projection must match exactly one branch and that branch must be ClickHouse.
             projected = {k: v for k, v in value.items() if k not in _CLICKHOUSE_READ_METADATA}
@@ -431,6 +442,7 @@ class OperationRegistry:
         if not response:
             if not isinstance(value, dict) or set(value) - request_fields(root, self.schemas):
                 raise InputContractError(f"{method}: unsupported request field")
+            check_inputs(method, value)
             if method == "updateConnection" and connector_type is not None:
                 schema = deepcopy(root)
                 schema["properties"]["data"] = self.connection_update_schema(connector_type)

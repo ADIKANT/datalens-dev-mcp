@@ -16,6 +16,8 @@ The [On-Premises release history](https://datalens.ru/on-premises/docs/ru/change
 
 ## Cloud sources and administration
 
+Check [system parameters and category styles](../../datalens-dataset-wizard/references/context-and-categories.md) against the deployed contract. Inspect [connection request limits](../../datalens-inspect/references/direct-reads.md#rate-limits) when several charts and selectors query one source. For an API timeout, check the current [source network guidance](https://yandex.cloud/ru/docs/datalens/troubleshooting/errors/ERR-DS_API-REQUEST_TIMEOUT) with the administrator. Confirm the relevant service, region, IPv4 or IPv6 path and current source ranges before suggesting a network change. A timeout alone says nothing about the failing layer.
+
 - [1C Extractor](https://yandex.cloud/ru/docs/datalens/operations/connection/create-extractor1c) uses the current access token issued in the extractor's licensing section. Use a secure connector input or the native credential field. Do not collect the value in a prompt or send a masked value back on update.
 - For [AppMetrica](https://yandex.cloud/ru/docs/datalens/operations/connection/create-appmetrica) check the OAuth owner, counter visibility and selected metric group. Avoid mixing counters from different accounts. Confirm sharing limitations before promising public publication. If new objects are requested, check the workbook and resulting dependencies.
 - For [QL](https://yandex.cloud/ru/docs/datalens/concepts/chart/ql-charts) distinguish SQL, Prometheus and Monium. Check the source's own permissions and dialect. Use the supported Monium QL route without introducing a dataset. New QL requires a direct request.

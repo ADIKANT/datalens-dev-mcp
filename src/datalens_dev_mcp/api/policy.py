@@ -15,8 +15,34 @@ OBJECTS = {
     "Workbook": "workbook",
     "Report": "report",
 }
+# The provider forbids MCP use of these job endpoints. Keep them discoverable
+# without a dispatcher, even if the active document drops a flag.
+BLOCKED_JOB_METHODS = frozenset({
+    "parseLakehouseJobConfig", "createLakehouseJob", "getLakehouseJob", "listLakehouseJobs",
+    "deleteLakehouseJob", "downloadLakehouseJobFiles", "executeLakehouseJob", "getLakehouseJobInstance",
+    "listLakehouseJobInstances", "cancelLakehouseJobInstance", "deleteLakehouseJobInstance",
+    "readLakehouseJobInstanceLogs", "downloadLakehouseJobInstanceFiles",
+})
+
 # Explicit closed bindings. Only domain handlers may select these operations.
 OWNERS = {
+    "dl_skill_apply": ["createSkill", "updateSkill"],
+    "dl_connection_file": ["getFileStatus", "getFileSources", "updateFileSource", "getFileSourceStatus"],
+    "dl_connection_file_apply": [
+        "getPresignedUrl", "downloadPresignedUrl", "applySourceSettings",
+        "addYandexDocument", "updateS3BasedConnectionData", "addGoogleSheet",
+    ],
+    "dl_data_catalog": [
+        "searchDataCatalog", "batchGetDataCatalogAssets", "getDataCatalogLineage", "getDataCatalogMarkupRules",
+    ],
+    "dl_data_catalog_apply": [
+        "batchUpdateDataCatalogAssets", "updateDataCatalogMarkupRules",
+        "createDataCatalogDomain", "updateDataCatalogDomain",
+        "createDataCatalogClassification", "updateDataCatalogClassification",
+        "createDataCatalogTag", "updateDataCatalogTag",
+        "createDataCatalogGlossary", "updateDataCatalogGlossary",
+        "createDataCatalogTerm", "updateDataCatalogTerm",
+    ],
     "dl_spark_apply": ["createSparkApplication", "cancelSparkApplication", "createSparkJob", "cancelSparkJob"],
     "dl_cluster_apply": [
         "createTrinoCluster",
@@ -201,6 +227,12 @@ SDK_OPERATIONS = (
 # Only explicitly admitted adapters enter the strict path. Legacy SDK owners also
 # validate domain-specific DTOs where the provider schema is incomplete.
 STRICT_METHODS = {
+    *BLOCKED_JOB_METHODS,
+    *OWNERS["dl_connection_file"],
+    *OWNERS["dl_connection_file_apply"],
+    *OWNERS["dl_data_catalog"],
+    *OWNERS["dl_data_catalog_apply"],
+    *OWNERS["dl_skill_apply"],
     "createSparkApplication",
     "cancelSparkApplication",
     "createSparkJob",
@@ -363,6 +395,20 @@ COMPUTE = {
     "DataTransfers",
 }
 EFFECTS = {
+    "getPresignedUrl": "data_upload",
+    "downloadPresignedUrl": "data_upload",
+    "addYandexDocument": "data_import",
+    "addGoogleSheet": "data_import",
+    "updateS3BasedConnectionData": "data_import",
+    "updateFileSource": "data_read",
+    "batchGetDataCatalogAssets": "read",
+    "createSkill": "publish",
+    "updateSkill": "publish",
+    "downloadLakehouseJobFiles": "data_export",
+    "downloadLakehouseJobInstanceFiles": "data_export",
+    "executeLakehouseJob": "compute",
+    "readLakehouseJobInstanceLogs": "data_read",
+    "parseLakehouseJobConfig": "validation",
     "exchangeServiceAccountToken": "authentication",
     "getDatasetData": "data_read",
     "getChartData": "data_read",
@@ -415,6 +461,14 @@ def effect_of(method: str, group: str) -> str:
 
 
 def completion_of(method: str, group: str, effect: str) -> str:
+    if method in BLOCKED_JOB_METHODS:
+        return "provider_mcp_disabled"
+    if method == "getPresignedUrl":
+        return "private_upload_form"
+    if method in {"downloadPresignedUrl", "addGoogleSheet", "addYandexDocument", "updateS3BasedConnectionData"}:
+        return "file_status_required"
+    if group == "DataCatalog" and effect == "write":
+        return "metadata_readback_required"
     if effect in READ_EFFECTS or effect == "authentication":
         return "response"
     if method == "createConnection":
@@ -430,6 +484,10 @@ def completion_of(method: str, group: str, effect: str) -> str:
     if method in {"createBucketDownloadUrl", "createBucketUploadUrl"}:
         return "private_url"
     return "readback_required"
+
+
+def tested_status(method: str) -> str:
+    return "schema_and_refusal_tested" if method in BLOCKED_JOB_METHODS else "contract_tested"
 
 
 def policy(operation: dict[str, Any]) -> dict[str, Any]:
@@ -464,11 +522,12 @@ def policy(operation: dict[str, Any]) -> dict[str, Any]:
         "readonly": effect in READ_EFFECTS,
         "completion": completion_of(method, group, effect),
         "object_type": "datalens_skill"
-        if method in {"getSkill", "deleteSkill"}
+        if group == "Skills"
         else next((kind for name, kind in OBJECTS.items() if method.endswith(name)), group),
         "revision_adapter": "public_api_adapter" if method == "getDatasetData" else None,
         "conditional_effects": ["s3_upload"] if effect == "render" else [],
-        "implementation_status": "implemented" if tool else "documented",
+        "implementation_status": ("provider_mcp_disabled" if method in BLOCKED_JOB_METHODS
+                                  else "implemented" if tool else "documented"),
         "verification_status": "schema_available",
         "documented": True,
         "schema_available": True,
