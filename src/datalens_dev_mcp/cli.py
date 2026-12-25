@@ -6,13 +6,13 @@ import sys
 from io import TextIOWrapper
 
 from datalens_dev_mcp import __version__
-from datalens_dev_mcp.api.discovery import InstallationCapabilities
-from datalens_dev_mcp.config import DataLensConfig
-from datalens_dev_mcp.server import serve_stdio
 
 
 def _check_compatibility(methods: list[str], *, enterprise_url: str | None, openapi_file: str | None) -> int:
     """Check Swagger only. Do not create an authenticated runtime or emit provider data."""
+    from datalens_dev_mcp.api.discovery import InstallationCapabilities
+    from datalens_dev_mcp.config import DataLensConfig
+
     try:
         if enterprise_url is not None:
             if openapi_file is not None and not openapi_file.strip():
@@ -64,11 +64,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "check-compatibility":
         return _check_compatibility(args.methods, enterprise_url=args.enterprise_url, openapi_file=args.openapi_file)
     if args.command in (None, "stdio"):
+        from datalens_dev_mcp.stdio import serve
+
         # MCP JSON-RPC uses UTF-8 even when redirected Windows pipes inherit a legacy code page.
         for stream in (sys.stdin, sys.stdout):
             if isinstance(stream, TextIOWrapper):
                 stream.reconfigure(encoding="utf-8")
-        serve_stdio()
+        serve()
         return 0
     parser.print_help()
     return 2

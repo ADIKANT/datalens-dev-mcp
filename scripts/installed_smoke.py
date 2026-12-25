@@ -102,13 +102,40 @@ def main() -> None:
         assert invalid['isError'] and invalid['structuredContent']['status'] == 'input_error'
         assert invalid['structuredContent']['argument_path'] == 'columns.0'
         assert invalid['structuredContent']['expected'] == 'type="string"'
+
+        server = server_map["mcpServers"]["datalens"]
+        executable = Path(sys.executable).parent / (server["command"] + (".exe" if os.name == "nt" else ""))
+        version_meta = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
+        extension = {"codex/connection-lease": {}}
+        discover_meta = {**version_meta, "io.modelcontextprotocol/clientCapabilities": {"extensions": extension}}
+        call_meta = {**version_meta, "codex/connectionLease": "smoke", "threadId": "installed-smoke"}
+        modern = [
+            ("server/discover", {"_meta": discover_meta}),
+            ("tools/list", {"_meta": version_meta}),
+            ("codex/connection/open", {"_meta": version_meta, "leaseId": "smoke"}),
+            ("tools/call", {**requests[3]["params"], "_meta": call_meta}),
+            ("codex/connection/release", {"_meta": version_meta, "leaseId": "smoke"}),
+        ]
+        result = subprocess.run(
+            [str(executable), *server["args"]],
+            input="".join(json.dumps({"jsonrpc": "2.0", "id": index, "method": method, "params": params}) + "\n"
+                          for index, (method, params) in enumerate(modern)),
+            text=True, capture_output=True, cwd=directory, env=env, timeout=25, check=True,
+        )
+        modern_replies = {reply["id"]: reply["result"] for reply in map(json.loads, result.stdout.splitlines())}
+        assert modern_replies[0]["capabilities"]["extensions"] == extension
+        assert modern_replies[1]["tools"] == replies[1]["result"]["tools"]
+        assert modern_replies[2]["resultType"] == modern_replies[4]["resultType"] == "complete"
+        modern_info = modern_replies[3]["structuredContent"]
+        assert modern_info["runtime"]["import_kind"] == "site-packages"
+        assert modern_info["build"]["package_content_sha256"] == info["build"]["package_content_sha256"]
         print(json.dumps({'version': info['version'], 'sdk': info['runtime']['sdk_version'],
                           'import_kind': info['runtime']['import_kind'], 'tools': len(installed['tools']),
                           'package_content_sha256': info['build']['package_content_sha256'],
                           'invalid_input': 'rejected_before_provider'}))
 
         assert list(Path(directory).iterdir()) == [], "stdio wrote to the caller directory"
-    print("Installed package import and stdio smoke passed (offline only)")
+    print("Installed package import, legacy stdio and Codex lease smoke passed (offline only)")
 
 
 if __name__ == "__main__":
