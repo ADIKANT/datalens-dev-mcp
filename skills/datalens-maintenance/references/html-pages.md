@@ -12,7 +12,17 @@ Create/update uses the existing typed write owner and semantic content readback.
 
 Use explicit saved/published selection; preview defaults must not choose the branch implicitly. Local artifact, content-checked revision, publication and platform render are distinct evidence. Verify theme/lang and the requested interaction in Browser for visible Page changes.
 
+## Linked datasets
+
+Check the active `createHtmlPage` or `updateHtmlPage` schema for `allowedEntryIds` and `getHtmlPage` for `includeLinks`. Resolve each dataset on the target installation. A page link alone establishes neither viewer permissions nor row access. Keep the sandbox protections.
+
+- On create, pass `allowed_entry_ids` on the HTML Page draft. Use at most five distinct, verified dataset IDs. Check the links on the saved revision.
+- Before editing, read the full saved Page with its links. Review `patch.allowedEntryIds` as a complete replacement with `expected_revision`. Omit it for an unrelated text edit. An explicit empty array revokes all linked dataset access. Unknown current links are a reason to stop that change.
+- Publish the verified saved revision separately. Compare dataset IDs independent of order and check the content on the requested branch. A repeated, missing or substituted ID fails verification. Exercise the intended viewer role and the empty response when data access matters.
+
 ## Author against the confirmed Page contract
+
+Cloud supports [links to anchors in the same Page](https://yandex.cloud/ru/docs/datalens/html-pages/). Use matching local fragment IDs and test them in the framed preview. Keep navigation to a different site on the supported host protocol.
 
 The pinned upstream Page reference describes an opaque-origin iframe with `sandbox=allow-scripts` and injected CSP. It permits approved static resources while blocking data-network calls. Verify applicability to the target installation before relying on these details:
 

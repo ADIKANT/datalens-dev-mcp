@@ -133,8 +133,16 @@ class SyntheticInstallation:
     def invoke(self, tool, **arguments):
         self.validated.clear()
         name = "dl_" + tool
+        before = len(self.calls)
         result = call_tool(name, arguments)["structuredContent"]
         if result.get("ok") is True:
+            # A denied-only endpoint must be discoverable but have no public
+            # dispatcher. Count this separately from successful wire calls.
+            if name == "dl_method_schema" and len(self.calls) == before:
+                row = result.get("operation", {})
+                if (row.get("execution_blocked") and row.get("availability") == "provider_mcp_disabled"
+                        and row.get("provider_mcp_disabled") and not row.get("tool") and not row.get("implemented")):
+                    _blocked.add((self.config.installation, self.config.api_version, row["method"], None))
             for method in self.validated:
                 if self.registry.get(method)["tool"] == name:
                     _observed.add((self.config.installation, self.config.api_version, method, name))
@@ -210,12 +218,14 @@ def wire(monkeypatch, pytestconfig, enterprise_26_10):
 # Collected only from closed MCP calls that both succeeded and traversed a valid
 # request/response pair through their designated public owner.
 _observed = set()
+_blocked = set()
 
 
 def pytest_sessionstart(session):
     # Collection, subprocess tests and authoring must not inherit an operator's
     # profile, secrets or receipt store. Tests opt into their own fixtures.
     _observed.clear()
+    _blocked.clear()
     home = tempfile.TemporaryDirectory(prefix="datalens-offline-")
     session.config.add_cleanup(home.cleanup)
     isolated = pytest.MonkeyPatch()
@@ -251,14 +261,23 @@ def pytest_sessionfinish(session, exitstatus):
     for edition, version in (("yacloud", "3"), ("enterprise", "3"), ("yacloud", "2"), ("enterprise", "2")):
         registry = OperationRegistry.load(edition, version)
         expected = {(edition, version, op["method"], op["tool"]) for op in registry.list()}
+        from datalens_dev_mcp.api.policy import BLOCKED_JOB_METHODS
+
+        denied = {(edition, version, op["method"], None) for op in registry.list()
+                  if (edition, version) == ("yacloud", "3") and op["method"] in BLOCKED_JOB_METHODS
+                  and op["provider_mcp_disabled"] and not op["implemented"] and not op["tool"]}
+        expected -= denied
         missing = expected - _observed
+        absent_denials = denied - _blocked
         if reporter:
-            restricted = sum(op["provider_mcp_disabled"] for op in registry.list())
+            restricted = sum(op["provider_mcp_disabled"] and op["implemented"] for op in registry.list())
             reporter.write_line(
                 f"{edition} v{version} offline public-tool round trips: {len(expected) - len(missing)}/{len(expected)}"
                 f" ({restricted} provider-disabled operations tested with synthetic permissions)"
             )
-            for _, _, method, tool in sorted(missing):
+            if denied:
+                reporter.write_line(f"{edition} v{version} blocked-only contracts: {len(denied & _blocked)}/{len(denied)}")
+            for _, _, method, tool in sorted(missing | absent_denials):
                 reporter.write_line(f"  No valid {tool} round trip for {method}")
-        if missing:
+        if missing or absent_denials:
             session.exitstatus = pytest.ExitCode.TESTS_FAILED

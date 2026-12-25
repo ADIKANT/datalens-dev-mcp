@@ -4,8 +4,6 @@ function publishChartData(data, config, recipe) {
   if (!data || typeof Editor === 'undefined' || typeof Editor.setRawData !== 'function') {
     return;
   }
-  // Состояние ошибки, загрузки или пустого периода не является строкой измерения.
-  if (data.state && data.state !== 'ready') return;
   const en = config.locale === 'en';
   const period = en ? 'Period' : 'Период';
   const measure = en ? 'Measure' : 'Показатель';
@@ -14,6 +12,15 @@ function publishChartData(data, config, recipe) {
   const previousDate = en ? 'Previous period' : 'Предыдущий период';
   const compare = config.comparison.enabled !== false &&
     !['none', 'disabled'].includes(config.comparison.method);
+  // В пустом срезе у показателя есть схема, но нет строки со значением.
+  // При ошибке, загрузке или неполной выборке выгрузку не подтверждаем.
+  if (recipe === 'kpi_sparkline' && (data.state === 'no_data' ||
+      (!data.state && data.value == null && data.previous == null && !data.points?.length))) {
+    const paired = compare && config.kpi.sparkline === false;
+    Editor.setRawData([paired ? [period, value, previous] : [period, value]]);
+    return;
+  }
+  if (data.state && data.state !== 'ready') return;
   let rows = [];
   // @include isoWeek
   // Календарная метка не заменяет фактические границы неполной недели.

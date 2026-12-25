@@ -152,7 +152,9 @@ def test_update_with_registered_provider_contract(installation, edition, family,
     site = installation(edition)
     if family == "QLChart":
         site.verify_export(["getQLChart", "getConnection", "updateQLChart"], reviewed_writes=["updateQLChart"])
-    _stub(site, family, False, monkeypatch)
+    state = _stub(site, family, False, monkeypatch)
+    if family == "HtmlPage" and edition == "yacloud":
+        state["entryId"] = "a" * 13
     kind = OBJECTS[family]
     patches = {
         "Connection": {"host": "another.example.invalid"},
@@ -165,6 +167,8 @@ def test_update_with_registered_provider_contract(installation, edition, family,
         "Workbook": {"description": "Changed"},
     }
     change = {"object_type": kind, "object_id": kind, "patch": patches[family]}
+    if family == "HtmlPage":
+        change["object_id"] = state["entryId"]
     if family not in ("Connection", "Workbook"):
         change["expected_revision"] = "saved"
     result = site.invoke("object_update", changes=[change], operation_id="edit")
@@ -313,7 +317,8 @@ def test_connection_drift_between_preparation_and_dispatch_blocks_write(installa
 def test_archived_publication_can_select_but_not_overwrite_an_unreadable_html_revision(installation):
     site = installation("yacloud", api_version="2")
     row = _install(site, "HtmlPage")
-    target = {"object_type": "html_page", "object_id": "html_page"}
+    row["entryId"] = "a" * 13
+    target = {"object_type": "html_page", "object_id": row["entryId"]}
     result = site.invoke("object_get", **target)
     assert result["ok"] and result["metadata_verified"] and not result["full_state"]
     assert [m for m, _ in site.calls] == ["getHtmlPage"]
@@ -322,7 +327,7 @@ def test_archived_publication_can_select_but_not_overwrite_an_unreadable_html_re
     assert not any(m.startswith("update") for m, _ in site.calls)
 
     def promote(p):
-        assert p == {"entryId": "html_page", "mode": "publish", "revId": "saved"}
+        assert p == {"entryId": row["entryId"], "mode": "publish", "revId": "saved"}
         row.update(publishedId="saved")
         return {"entry": row, "warnings": []}
 

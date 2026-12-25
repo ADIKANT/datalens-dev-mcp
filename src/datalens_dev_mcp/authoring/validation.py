@@ -99,6 +99,11 @@ def validate_drafts(
 
     if (destination is None) != (output_dir is None):
         raise ValueError("wire preparation requires both destination and output_dir")
+    advice_registry = registry
+    if advice_registry is None and installation == "enterprise":
+        from datalens_dev_mcp.api.schemas import OperationRegistry
+
+        advice_registry = OperationRegistry.load(installation)
     resolved: list[dict[str, Any] | None] = []
     items: list[dict[str, Any]] = []
     for index, raw in enumerate(drafts):
@@ -166,7 +171,7 @@ def validate_drafts(
                 item["errors"].append(_error("entry_name_invalid", f"drafts/{item['index']}/name", str(exc)))
         if object_type in SUPPORTED_OBJECT_TYPES or (
                 object_type == "connection" and "connection" in draft) or (object_type == "ql_chart" and "ql" in draft):
-            item["warnings"].extend(advice(draft, registry=registry, prefix=f"drafts/{item['index']}/"))
+            item["warnings"].extend(advice(draft, registry=advice_registry, prefix=f"drafts/{item['index']}/"))
             errors, checks = _validate_supported_draft(draft, object_type, installation=installation, registry=registry)
             item["errors"].extend(errors)
             item["checks"].extend(checks)

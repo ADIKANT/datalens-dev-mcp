@@ -297,3 +297,54 @@ def test_native_date_range_reserves_value_space_and_one_extra_row_for_top_titles
     for member, width in zip(control["members"], [26, 21, 21, 22], strict=True):
         member["width_percent"] = width
     assert view() == (5, [26, 21, 21, 22])
+
+
+@pytest.mark.parametrize("default", ["month", ["month"], []])
+def test_segmented_uses_only_declared_controls_keeps_defaults_and_labels(default):
+    choice = {"element": "segmented", "all_option": "include", "all_option_index": 0,
+              "options": [{"title": "This week", "value": "week"}, {"title": "This month", "value": "month"}],
+              "default_value": default, "hint": "Select a period"}
+    draft = example(choice, {"element": "select", "options": ["Extra"]})
+    original = deepcopy(draft)
+    check = validate_drafts([draft])
+    assert check["ok"], check
+    segmented, neighbor = compiled(draft, "yacloud")["group"]
+    source = segmented["source"]
+    assert source["elementType"] == "segmented" and source["allOption"] == "include" and source["allOptionIndex"] == 0
+    assert source["acceptableValues"] == choice["options"] and source["defaultValue"] == default
+    assert segmented["defaults"] == {"filter0": [default] if isinstance(default, str) else default}
+    assert "multiselectable" not in source and neighbor["source"]["elementType"] == "select"
+    assert draft == original
+    assert not validate_drafts([draft], installation="enterprise")["ok"]
+
+
+def test_segmented_rejects_silent_fallback_and_invalid_defaults(installation):
+    site = installation()
+    choice = {"element": "segmented", "options": ["day", "month"], "default_value": "day"}
+    for override in ({"default_value": ""}, {"default_value": [""]}, {"default_value": "week"},
+                     {"default_value": None}, {"all_option_index": -1}, {"all_option": "other"},
+                     {"multiselect": True}, {"element": "input", "all_option": "include"}):
+        check = site.invoke("editor_validate", drafts=[example({**choice, **override})])
+        assert not check["ok"], (override, check)
+    legacy = deepcopy(site.registry)
+    legacy.schemas["DashControlElementV2"]["oneOf"].pop(1)
+    failure = validate_drafts([example(choice)], registry=legacy)
+    assert not failure["ok"] and "native_feature_unavailable" in str(failure), failure
+    assert not site.calls
+
+
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_persistent_image_keeps_alt_and_ratio_but_cannot_embed_a_secret_or_invalid_url(edition):
+    draft = example()
+    picture = {"kind": "image", "item_id": "chart-key", "at": [0, 0, 8, 4], "alt": "Sales target legend",
+               "src": "https://storage.yandexcloud.net/example/legend.png?version=4"}
+    draft["dashboard"]["tabs"][0]["items"] = [picture]
+    assert compiled(draft, edition) == {"alt": picture["alt"], "src": picture["src"], "preserveAspectRatio": True}
+    picture["preserve_aspect_ratio"] = False
+    assert compiled(draft, edition)["preserveAspectRatio"] is False
+    for url in ("https:///path", "https://user:do-not-print@example.org/legend.png", "http://example.org",
+                "https://example.org/\\name", "https://example.org/?X-Amz-Signature=do-not-print",
+                "https://example.org/?%61ccess_token=do-not-print", "https://example.org/#token=do-not-print"):
+        picture["src"] = url
+        result = validate_drafts([draft], installation=edition)
+        assert not result["ok"] and "do-not-print" not in str(result), url.split(":")[0]

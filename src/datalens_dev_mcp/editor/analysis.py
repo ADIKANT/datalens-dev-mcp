@@ -113,6 +113,37 @@ def exported_parameters(source: Any) -> dict | None:
 _CALLS = Query(LANGUAGE, "(call_expression) @call")
 
 
+def _editor_call(node: Node, name: bytes) -> bool:
+    fn = node.child_by_field_name("function")
+    if not fn or fn.type not in ("member_expression", "subscript_expression"):
+        return False
+    obj = fn.child_by_field_name("object")
+    prop = fn.child_by_field_name("property") or fn.child_by_field_name("index")
+    return bool(obj and obj.text == b"Editor" and prop and (
+        prop.type == "property_identifier" and prop.text == name
+        or prop.type == "string" and prop.text[1:-1] == name))
+
+
+def activity_issue(root: Node, variant: str, available: bool, has_tab: bool | None, tab: str):
+    """Reject proven server calls. A named handler can also be passed to wrapFn elsewhere."""
+    for call in QueryCursor(_CALLS).captures(root).get("call", ()):
+        if not _editor_call(call, b"runActivity"):
+            continue
+        if variant not in ("advanced-chart_node", "advanced_chart"):
+            return "activity_variant", "Editor.runActivity requires an Advanced chart. Use event configuration on other supported charts."
+        if not available:
+            return "activity_unsupported", "The active contract has no Activities tab for Advanced charts."
+        parent = call.parent
+        functions = {"function_expression", "function_declaration", "arrow_function", "method_definition"}
+        while parent and parent.type not in functions:
+            parent = parent.parent
+        if not parent or tab != "prepare":
+            return "activity_server_call", "Call Editor.runActivity inside an Editor.wrapFn client handler in Prepare."
+        if has_tab is False:
+            return "activity_tab_missing", "Define the Activities tab before invoking Editor.runActivity."
+    return None
+
+
 def parameter_reads(tabs) -> set[str] | None:
     """Direct Editor reads only. Unknown or dynamic access cannot prove a missing binding."""
     names = set()
@@ -377,6 +408,10 @@ def source_advice(source: str, path: str) -> list[dict[str, str]]:
             fn = node.child_by_field_name("function")
             if not fn:
                 continue
+            if _editor_call(node, b"runActivity"):
+                add("activity_async", row, "Вызовите Editor.runActivity в обработчике Editor.wrapFn. "
+                    "Передайте params явно. Пока идет вызов, повторные нажатия игнорируются. "
+                    "Проверьте результат в handleResponse и состояние кнопки после ошибки.")
             if fn.text == b"Editor.getId":
                 args = _children(node.child_by_field_name("arguments"))
                 key = args[0].text.decode().strip("\"'") if args else ""

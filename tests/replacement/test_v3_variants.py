@@ -180,21 +180,25 @@ def test_self_managed_ydb_requires_explicit_tls():
 
 def _cloud_alternatives():
     doc = spec("yacloud", "createWizardChart", "getWizardChart", "updateWizardChart", "updateHtmlPage")
-    definitions = doc["components"]["schemas"]
-    charts = definitions["WizardV1ConfigSchema"]["properties"]["visualization"]["oneOf"]
-    layer = definitions["WizardV1CombinedChartLayerSchema"]["oneOf"][2]
-    for chart in (charts[3], charts[4], layer):
-        chart["properties"]["colors"]["properties"]["settings"]["properties"]["fill"] = {
-            "type": "object", "required": ["type", "opacity"], "properties": {
-                "type": {"type": "string", "enum": ["solid", "gradient"]},
-                "opacity": {"type": "number", "minimum": 0, "maximum": 100},
-            },
-        }
-    settings = charts[11]["properties"]["metricComparison"]["properties"]["settings"]["properties"]
-    settings["comparisonType"]["enum"][2:2] = ["today-week-ago", "yesterday-week-ago"]
-    for key in ("positiveColor", "negativeColor"):
-        settings[key]["properties"]["color"]["pattern"] = r"^#(?:[\da-fA-F]{3}|[\da-fA-F]{6})$"
     return doc
+
+
+def _previous_cloud():
+    doc = _cloud_alternatives()
+    schemas = doc["components"]["schemas"]
+    charts = schemas["WizardV1ConfigSchema"]["properties"]["visualization"]["oneOf"]
+    layer = schemas["WizardV1CombinedChartLayerSchema"]["oneOf"][2]
+    for chart in (charts[3], charts[4], layer):
+        del chart["properties"]["colors"]["properties"]["settings"]["properties"]["fill"]
+    settings = charts[11]["properties"]["metricComparison"]["properties"]["settings"]["properties"]
+    for mode in ("today-week-ago", "yesterday-week-ago"):
+        settings["comparisonType"]["enum"].remove(mode)
+    for key in ("positiveColor", "negativeColor"):
+        settings[key]["properties"]["color"]["pattern"] = r"^#(?:[\da-f]{3}|[\da-f]{6})$/i"
+    caps = InstallationCapabilities(DataLensConfig(), automatic=False)
+    caps.apply(doc)
+    assert not caps.incompatible
+    return caps.registry
 
 
 @pytest.fixture
@@ -225,7 +229,8 @@ def test_cloud_daily_comparisons_require_observed_day_option(observed_cloud, tmp
     settings = {"dateField": DATE, "comparisonType": mode, "period": "day",
                 "positiveColor": {"type": "custom", "color": "#31aB90"}}
     obj = draft("indicator", metricComparison={"settings": settings})
-    assert not validate_drafts([obj])["ok"]
+    assert validate_drafts([obj], installation="yacloud")["ok"]
+    assert not validate_drafts([obj], registry=_previous_cloud())["ok"]
     result = call_tool("dl_editor_validate", {"drafts": [obj], "destination": {"workbook_id": "synthetic"},
                                              "output_dir": str(tmp_path)})["structuredContent"]
     assert result["ok"], result
@@ -260,7 +265,8 @@ def test_cloud_area_fill_requires_verified_visualization(observed_cloud, tmp_pat
     obj = (draft(kind, roles={"x": [DATE["guid"]]}, layers=[
         {"type": "area", "y": REVENUE["guid"], "area_fill": fill},
     ]) if combined else draft(kind, area_fill=fill))
-    assert not validate_drafts([obj])["ok"]
+    assert validate_drafts([obj], installation="yacloud")["ok"]
+    assert not validate_drafts([obj], registry=_previous_cloud())["ok"]
     assert not validate_drafts([obj], installation="enterprise")["ok"]
     result = call_tool("dl_editor_validate", {"drafts": [obj], "destination": {"workbook_id": "synthetic"},
                                              "output_dir": str(tmp_path)})["structuredContent"]
@@ -314,25 +320,12 @@ def test_area_fill_and_measure_colors_survive_projection(observed_cloud, tmp_pat
     assert settings["mountedColors"] == {"Revenue": "#166B52", "Orders": "#BC6800"}
 
 
-def _html_revision_alternative(definitions):
-    branches = definitions["UpdateHtmlPageArgs"]["anyOf"]
-    branches.reverse()
-    revision, content = [branch["properties"] for branch in branches]
-    for branch in (revision, content):
-        branch["entryId"]["pattern"] = "^[0-9a-z]{13}$"
-    for key in ("content", "annotation", "allowedEntryIds"):
-        revision[key] = {"type": "object", "not": {}}
-    content["revId"] = {"type": "object", "not": {}}
-    content["allowedEntryIds"] = {"type": "array", "items": {"type": "string"}, "maxItems": 5}
-    return content
-
-
 def test_cloud_alternatives_keep_revision_and_content_separate():
     doc = _cloud_alternatives()
     definitions = doc["components"]["schemas"]
     charts = definitions["WizardV1ConfigSchema"]["properties"]["visualization"]["oneOf"]
     settings = charts[11]["properties"]["metricComparison"]["properties"]["settings"]["properties"]
-    content = _html_revision_alternative(definitions)
+    content = next(b["properties"] for b in definitions["UpdateHtmlPageArgs"]["anyOf"] if "content" in b["required"])
     caps = InstallationCapabilities(DataLensConfig(), automatic=False)
     caps.apply(doc)
     assert not caps.incompatible
@@ -365,15 +358,8 @@ def test_cloud_segmented_selector_survives_dashboard_edit_without_broadening_oth
 
     control = "DashControlElementV2" if version == "3" else "DashControlElement"
     elements = doc["components"]["schemas"][control]["oneOf"]
-    segmented = deepcopy(elements[3])
-    segmented["properties"].update(
-        elementType={"type": "string", "enum": ["segmented"]},
-        defaultValue={"anyOf": [{"type": "string", "minLength": 1},
-                                {"type": "array", "items": {"type": "string", "minLength": 1}}]},
-        allOption={"type": "string", "enum": ["include"]},
-        allOptionIndex={"type": "integer", "minimum": 0},
-    )
-    elements.insert(1, segmented)
+    segmented = next(e for e in elements if e["properties"]["elementType"]["enum"] == ["segmented"])
+    assert segmented["properties"]["allOptionIndex"]["minimum"] == 0
     caps = site.runtime.capabilities
     caps.apply(doc)
     assert not caps.incompatible, caps.diagnostics
@@ -401,7 +387,7 @@ def test_cloud_segmented_selector_survives_dashboard_edit_without_broadening_oth
     segmented["required"].remove("defaultValue")
     caps.apply(doc)
     assert caps.incompatible == set(methods)
-    assert len(OperationRegistry.load("yacloud", version).schemas[control]["oneOf"]) == 5
+    assert "defaultValue" in OperationRegistry.load("yacloud", version).schemas[control]["oneOf"][1]["required"]
 
 
 def test_legacy_cloud_html_retains_publish_only_policy_with_current_envelopes(installation):
@@ -411,11 +397,8 @@ def test_legacy_cloud_html_retains_publish_only_policy_with_current_envelopes(in
     methods = ("createHtmlPage", "getHtmlPage", "updateHtmlPage")
     doc = spec("yacloud", *methods, version="2")
     defs = doc["components"]["schemas"] = deepcopy(site.registry.schemas)
-    _html_revision_alternative(defs)
-    defs["GetHtmlPageArgs"]["properties"]["includeLinks"] = {"type": "boolean"}
-    defs["CreateHtmlPageArgs"]["allOf"][0]["properties"]["allowedEntryIds"] = {
-        "type": "array", "items": {"type": "string"}, "maxItems": 5,
-    }
+    assert "includeLinks" in defs["GetHtmlPageArgs"]["properties"]
+    assert defs["CreateHtmlPageArgs"]["allOf"][0]["properties"]["allowedEntryIds"]["maxItems"] == 5
     caps = site.runtime.capabilities
     caps.apply(doc)
     assert not caps.incompatible, caps.diagnostics

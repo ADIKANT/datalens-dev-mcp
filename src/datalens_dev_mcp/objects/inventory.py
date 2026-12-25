@@ -7,7 +7,7 @@ import json
 
 from datalens_dev_mcp.api.discovery import verified_enterprise_v3
 from datalens_dev_mcp.api.errors import DataLensSafetyError, InputContractError
-from datalens_dev_mcp.objects.navigation import collections, folder_path, invalid, navigation
+from datalens_dev_mcp.objects.navigation import collection_page, collections, folder_path, invalid, navigation
 
 
 def fingerprint(value) -> str:
@@ -26,12 +26,20 @@ def _index(rows, key):
     return result
 
 
+def _read(runtime, method, payload):
+    result = runtime.api.read(method, payload)
+    # Connected reads have already been validated against the installation. The
+    # bundled SDK contract can differ from that response on a newer deployment.
+    if not runtime.api.capabilities:
+        runtime.api.operation_registry.validate_response(method, result, request=payload)
+    return result
+
+
 def structure(runtime, kind, identifier):
     if kind == "collection":
         return collections(runtime, "collection", collection_id=identifier, include_permissions=True)["collection"]
     if kind == "workbook":
-        data = runtime.api.read("getWorkbook", {"workbookId": identifier, "includePermissionsInfo": True})
-        runtime.api.operation_registry.validate("getWorkbook", data, response=True)
+        data = _read(runtime, "getWorkbook", {"workbookId": identifier, "includePermissionsInfo": True})
         if data["workbookId"] != identifier:
             raise invalid("Workbook identity mismatch")
         return data
@@ -67,11 +75,11 @@ def require_right(rights: dict | None, required: str, *, enterprise_view=False) 
     raise DataLensSafetyError("A complete view and explicit provider permission are required for " + required)
 
 
-def collection_members(runtime, collection_id):
+def collection_members(runtime, collection_id, *, retain_workbooks=frozenset()):
     result, seen = [], set()
     options = {"collection_id": collection_id, "page_size": 200, "include_permissions": True}
     for _ in range(1000):
-        page = collections(runtime, "content", **options)
+        page = collection_page(runtime.api, options, retain_workbooks=retain_workbooks)
         for item in page["items"]:
             parent = item["parentId"] if item["entity"] == "collection" else item["collectionId"]
             if parent != collection_id:
@@ -135,11 +143,10 @@ def workbook_entries(runtime, workbook_id):
     items = []
     seen = set()
     for page in range(1000):
-        raw = runtime.api.read(
-            "getWorkbookEntries",
+        raw = _read(
+            runtime, "getWorkbookEntries",
             {"workbookId": workbook_id, "page": page, "pageSize": 200, "includePermissionsInfo": True},
         )
-        runtime.api.operation_registry.validate("getWorkbookEntries", raw, response=True)
         for row in raw["entries"]:
             if (row["workbookId"] != workbook_id or row.get("isLocked")
                     or row.get("hidden", False) is not False):
@@ -179,8 +186,7 @@ def reference_edges(runtime, ids, direction):
         body = {"entryIds": keys[offset : offset + 100], "linkDirection": direction, "limit": 200}
         seen = set()
         for _ in range(1000):
-            raw = runtime.api.read("getEntriesRelations", body)
-            runtime.api.operation_registry.validate("getEntriesRelations", raw, response=True)
+            raw = _read(runtime, "getEntriesRelations", body)
             for row in raw["relations"]:
                 value = {k: row[k] for k in ("entryId", "scope", "type", "workbookId", "collectionId")}
                 if records.setdefault(row["entryId"], value) != value:

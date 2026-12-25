@@ -179,6 +179,19 @@ def navigation(runtime: Any, action: str, **options) -> dict:
     raise InputContractError("Unknown navigation action")
 
 
+def collection_page(api: Any, options: dict, *, retain_workbooks=frozenset()) -> dict:
+    request = {**inventory_filters(options), **_paging(options, token="page")}
+    raw = api.read("getCollectionContent", request)
+    page = _page(raw, "items", options)
+    # Only an internal preservation check needs the exact workbook metadata.
+    # Public collection reads always keep the filtered projection.
+    if retain_workbooks:
+        for index, row in enumerate(raw["items"]):
+            if row.get("entity") == "workbook" and row.get("workbookId") in retain_workbooks:
+                page["items"][index] = row
+    return page
+
+
 def collections(runtime: Any, action: str, **options) -> dict:
     api = runtime.api
     if action == "root_permissions":
@@ -198,8 +211,7 @@ def collections(runtime: Any, action: str, **options) -> dict:
         ids = options["workbook_ids"]
         return _by_ids(api.read("getWorkbooksByIds", {"workbookIds": ids}), "workbookId", ids)
     if action == "content":
-        request = {**inventory_filters(options), **_paging(options, token="page")}
-        return _page(api.read("getCollectionContent", request), "items", options)
+        return collection_page(api, options)
     raise InputContractError("Unknown collection action")
 
 

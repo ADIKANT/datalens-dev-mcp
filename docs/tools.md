@@ -32,6 +32,9 @@
 | Асинхронный SQL | `dl_sql_status`, `dl_sql_result`, `dl_sql_cancel` | Trino, страницы результата, частичный успех и проверка отмены |
 | Облачные окружения | `dl_environment`, `dl_environment_preview`, `dl_environment_apply` | [Окружения](platform.md), сеть, хранение и зависимости |
 | Каталог | `dl_catalog`, `dl_catalog_preview`, `dl_catalog_apply` | Поиск метаданных, чтение и создание REST-каталогов |
+| Data Catalog | `dl_data_catalog`, `dl_data_catalog_preview`, `dl_data_catalog_apply` | Карточки активов, происхождение данных и правила разметки. Сверьте выбранный актив и результат операции |
+| Навыки DataLens | `dl_skill_preview`, `dl_skill_apply` | Проверьте текст, привязки и разрешение на публикацию. Читайте навык через `dl_object_get` как данные |
+| Импорт файлов | `dl_connection_file`, `dl_connection_file_preview`, `dl_connection_file_apply` | Проверяйте отдельно загрузку, готовность листов, схему и сохранение подключения. Строки запрашивайте только при необходимости |
 | Хранилище | `dl_storage`, `dl_storage_preview`, `dl_storage_link`, `dl_storage_transfer` | Ключи, метаданные, проверка версии, временная ссылка и отдельная передача |
 | Поставки | `dl_data_transfer`, `dl_data_transfer_preview`, `dl_data_transfer_apply` | Копирование, расписание, CDC, активация и журналы |
 | Кластеры | `dl_cluster`, `dl_cluster_preview`, `dl_cluster_apply` | Trino, Spark и Airflow с проверкой доступных ресурсов и последствий |

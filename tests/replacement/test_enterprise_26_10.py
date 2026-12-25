@@ -35,7 +35,7 @@ def _security_doc():
     del tenant["security"]
     doc["paths"]["/rpc/getTenantDetails"] = {"post": tenant}
     doc["components"]["schemas"]["CurrentTenantDetails"] = public["components"]["schemas"]["CurrentTenantDetails"]
-    doc["paths"]["/rpc/updateSharedEntryAccessBindings"] = deepcopy(doc["paths"]["/rpc/getWorkbooksList"])
+    doc["paths"]["/rpc/futureSharedEntryOperation"] = deepcopy(doc["paths"]["/rpc/getWorkbooksList"])
     return doc
 
 
@@ -45,7 +45,7 @@ def test_enterprise_auth_policy_distinguishes_disabled_from_unknown_and_incompat
     assert not caps.incompatible, caps.diagnostics
     assert caps.require("getTenantDetails")["authorization_scope"] == "read"
     assert caps.require("getTenantDetails")["permission_verified"] is None
-    assert caps.state("updateSharedEntryAccessBindings") == "unreviewed"
+    assert caps.state("futureSharedEntryOperation") == "unreviewed"
     assert caps.state(EXCHANGE) == "provider_mcp_disabled"
     assert caps.diagnostic(EXCHANGE) == {"reason": "provider_mcp_disabled", "path": "/x-mcp-disabled"}
     assert caps.info()["available_operations"] == 2

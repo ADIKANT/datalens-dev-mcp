@@ -17,6 +17,7 @@ EDITOR_CONTRACTS = {
     },
     "advanced-chart_node": {
         "required_tabs": {"meta.json", "params.js", "sources.js", "prepare.js", "controls.js"},
+        "optional_tabs": {"activities.js"},
         "runtime": "advanced_chart",
     },
     "markdown_node": {"required_tabs": {"meta.json", "params.js", "prepare.js"},
@@ -128,7 +129,8 @@ def validate_editor_contract(draft: Mapping[str, Any], *, registry: Any = None) 
         issues.append(
             {"code": "source_alias_duplicate", "path": "source_aliases", "message": "source aliases must be unique"}
         )
-    issues.extend(validate_editor_source(tabs))
+    issues.extend(validate_editor_source(tabs, variant=variant, activities=bool(contract and "activities" in allowed),
+                                         full=None if scope == "supplied_tabs" else tabs))
     return {
         "ok": not issues,
         "variant": variant,
@@ -145,14 +147,22 @@ def validate_editor_contract(draft: Mapping[str, Any], *, registry: Any = None) 
     }
 
 
-def validate_editor_source(tabs: Mapping[str, Any]) -> list[dict[str, str]]:
+def validate_editor_source(tabs: Mapping[str, Any], *, variant: str = "", activities: bool = False,
+                           full: Mapping | None = None) -> list[dict[str, str]]:
     """Validate supplied source fragments without requiring/re-authoring other tabs."""
     issues: list[dict[str, str]] = []
-    from datalens_dev_mcp.editor.analysis import syntax_error, tree
+    from datalens_dev_mcp.editor.analysis import activity_issue, syntax_error, tree
 
     for filename, value in tabs.items():
-        if str(filename).endswith(".js") and isinstance(value, str) and (error := syntax_error(tree(value), value)):
+        if not str(filename).endswith(".js") or not isinstance(value, str):
+            continue
+        root = tree(value)
+        if error := syntax_error(root, value):
             issues.append({"code": "js_syntax_invalid", "path": f"tabs/{filename}", "message": error})
+        elif variant and "runActivity" in value:
+            active = None if full is None else bool(str(full.get("activities.js") or full.get("activities") or "").strip())
+            if reason := activity_issue(root, variant, activities, active, filename.removesuffix(".js")):
+                issues.append({"code": reason[0], "path": f"tabs/{filename}", "message": reason[1]})
     source_text = "\n".join(str(value) for value in tabs.values())
     # Skip comments and unrelated literals before recognizing an actual import.
     tokens = re.findall(r"//[^\n]*|/\*[\s\S]*?\*/|'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`|[A-Za-z_$][\w$]*|[^\s]", source_text)

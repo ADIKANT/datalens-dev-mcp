@@ -5,48 +5,19 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
-import json
-import re
 import time
-from pathlib import Path
 
 from datalens_dev_mcp.api import signed_storage
 from datalens_dev_mcp.api.errors import DataLensApiError, DataLensSafetyError, InputContractError
 from datalens_dev_mcp.api.evidence import private_result
 from datalens_dev_mcp.api.platform_sdk import storage
-from datalens_dev_mcp.api.private import check_portable, read_private
+from datalens_dev_mcp.api.private import upload_contents
 from datalens_dev_mcp.objects.inventory import fingerprint
 from datalens_dev_mcp.objects.navigation import invalid
 from datalens_dev_mcp.objects.platform_access import authorized, page, permission, require
 from datalens_dev_mcp.objects.preview import check_preview, check_scope, preview_result
 from datalens_dev_mcp.objects.storage import metadata, object_path, parent
 from datalens_dev_mcp.operation_store import OperationStore
-
-
-def _contents(runtime, change):
-    path = Path(change["source_file"]).expanduser()
-    resolved = path.resolve()
-    protected = [v for v in (runtime.config.service_account_key_file, runtime.config.secret_dir) if v]
-    if (
-        any(k in resolved.parts for k in (".git", ".ssh", ".aws", ".codex"))
-        or resolved.name.startswith(".env")
-        or resolved.suffix.lower() in {".pem", ".key", ".env", ".p12", ".pfx", ".kdbx"}
-        or any(resolved.is_relative_to(Path(v).expanduser().resolve()) for v in protected)
-    ):
-        raise DataLensSafetyError("Choose a reviewed data file outside configuration and credential directories")
-    data = read_private(path, limit=runtime.config.max_response_bytes, sha256=change["sha256"])
-    text = data.decode("utf-8", errors="ignore")
-    check_portable(text)
-    if re.search(
-        r"(?im)^\s*(?:password|DATALENS_TOKEN|DATALENS_IAM_TOKEN|access[_-]?key|client[_-]?secret)\s*[:=]", text
-    ):
-        raise DataLensSafetyError("Storage input appears to contain credentials")
-    if text.lstrip().startswith(("{", "[")):
-        try:
-            check_portable(json.loads(text))
-        except json.JSONDecodeError:
-            pass
-    return data
 
 
 def _existing(runtime, environment_id, key):
@@ -79,7 +50,7 @@ def _review(runtime, change):
     md5 = None
     if upload:
         if change.get("source_file"):
-            file = _contents(runtime, change)
+            file = upload_contents(runtime, change)
             size = len(file)
             md5 = signed_storage.checksum(file)[0]
         else:

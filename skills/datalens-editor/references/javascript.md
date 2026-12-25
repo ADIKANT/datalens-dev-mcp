@@ -71,6 +71,14 @@ For direct SQL use the verified engine, permissions, parameter binding and sourc
 
 Run `dl_editor_validate` on the complete relevant draft. Resolve syntax, binding, safety, shape and revision errors. Review the exact paths of `js_connector_comment_missing`, `js_filter_comment_missing`, `js_function_comment_missing` and `js_long_expression`. These are nonblocking. Update comments and structure of generated code. Preserve unrelated user code. Use a scoped diff, save/readback and the [interactive checklist](../../datalens-dashboard/references/decision-quality.md).
 
+## Client activities and empty slices
+
+Check the active subtype and Activities tab before proposing a [client activity](https://yandex.cloud/ru/docs/datalens/charts/editor/methods#runactivity). On an Advanced chart, place `Editor.runActivity({params: {selection: key}})` in a client handler inside `Editor.wrapFn` in Prepare. Never execute the activity in server code or as an argument evaluated before wrapping. Tables, Gravity UI charts and selectors use their supported event configuration. A declared tab alone cannot establish method support.
+
+Pass the intended JSON values explicitly to `sources({params})` and `handleResponse({data, params})`. Chart parameters remain unchanged and are not merged automatically. The method returns no result. Handle completion in Activities. Further launches on the chart can be ignored while one is pending. In an authorized test check a single trigger, rapid clicks, completion, clearing and failure. Do not replay a possible write to find out whether it ran. Treat `activity_async` as review guidance, and validate the actual handler in the target client.
+
+For an Advanced indicator that exports data, test populated, zero, empty and failed slices. After a successful zero-row response, call `Editor.setRawData` with the header row only, such as `[["Day", "Orders"]]`, and show the empty state. Do not invent a fact row. Numeric zero remains a real value. Keep partial or failed source responses visible as failures. Without raw data an empty path can return HTTP 422 `CHART_RAW_DATA_REQUIRED`. A successful timing check alone cannot verify what the viewer sees.
+
 ## Specialized views
 
 - For currency values already in millions, supply a matching unit such as `млн ₽` or `USD million`. KPI, series, heatmap and row charts already use `labels.compact_millions=true` by default. For period series set the original `unit` and an empty `labelUnit` when the title supplies the unit. Keep the decimal format for tooltips. Compare the actual value with its rounded label. For table_node use `head[].group=true` on a repeated parent key, order children by that key and check sorting and export.

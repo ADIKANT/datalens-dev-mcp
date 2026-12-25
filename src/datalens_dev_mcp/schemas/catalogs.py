@@ -14,6 +14,7 @@ CATEGORIES = [
     "connection",
     "dataset",
     "chart",
+    "sql-query",
     "workbook",
     "collection",
     "folder",

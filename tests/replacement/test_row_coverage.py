@@ -74,6 +74,26 @@ def test_incomplete_groups_never_become_full_totals_or_an_empty_period(name):
     assert "Нет данных" in runtime(draft)["html"]
 
 
+def test_empty_editor_indicator_exports_only_headers_and_remains_empty(enterprise_26_10):
+    spec = {**bindings(), "object_name": "Volume", "value_mode": "sum", "source_limit": 2}
+    spec["metric"].update(label="Volume", additive=True)
+    draft = compile_recipe("kpi_sparkline", spec)["draft"]
+    zero = {"date": "2026-02-03", "current": 0, "previous": 5}
+    populated = runtime(draft, records=[zero])
+    assert populated["raw"][1] == ["2026-02-03", 0]
+    empty = runtime(draft, records=[])
+    assert "Нет данных" in empty["html"] and empty["raw"] == [populated["raw"][0]]
+    assert empty["raw"] == [["Период", "Значение"]]
+    assert "raw" not in runtime(draft, records=[zero] * 3)
+    # Enterprise returns the tabular projection of the header, with zero rows.
+    site = enterprise_26_10
+    site.routes["getChartData"] = {"chartType": "editor", "results": [
+        {"schema": [{"name": column} for column in empty["raw"][0]], "rows": []}]}
+    result = site.invoke("chart_data", chart_id="empty", timing_only=True)
+    assert result["ok"] and result["values_verified"] is False and result["visual_verified"] is False
+    assert "Значение" not in str(result) and "rows" not in result
+
+
 def test_matrix_with_a_full_provider_page_cannot_prove_coverage():
     spec = {**bindings(), "object_name": "Volume", "source_limit": 100000}
     spec["rows"] = [spec.pop("date")]

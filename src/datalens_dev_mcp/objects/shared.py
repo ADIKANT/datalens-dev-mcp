@@ -97,7 +97,8 @@ def _review(runtime, change):
         body["delegation"] = change["delegation"]
     if runtime.api.capabilities:
         runtime.api.capabilities.require(method)
-    runtime.api.operation_registry.validate(method, body)
+    registry = runtime.api.capabilities.registry if runtime.api.capabilities else runtime.api.operation_registry
+    registry.validate(method, body)
     source, target = change["source_id"], change["target_id"]
     src = effective(runtime, "shared_entry", source)
     enterprise = verified_enterprise_v3(runtime.api.capabilities)

@@ -2,6 +2,8 @@
 
 ## Environments and catalogs
 
+For a Trino or Spark cluster and its REST catalog, verify the same Yandex Cloud cloud ID and environment ID. Airflow can start a Spark task through the API across environments. Verify permissions, network reachability and destination separately. Check [resource limits](https://yandex.cloud/ru/docs/datalens/datalens-platform/concepts/limits), region, [pricing](https://yandex.cloud/ru/docs/datalens/pricing) and quotas before committing to costs. Keep storage, compute, network and BI seats separate.
+
 Check IAM, subnet, security groups, billing account, resource quotas and storage. A zero storage limit removes the cap. Look for visible Trino, Spark, Airflow, data transfer, REST catalog and bucket dependencies before disruption. A permission-filtered inventory may hide dependencies. Confirm active queries and schedules separately. Do not use a destructive action to infer whether resources exist.
 
 Use `dl_catalog` with `search` to locate metadata, then `list` to check REST catalogs in one environment. Match the catalog, storage class, bucket alias, size and maintenance settings. Confirm a suitable Spark cluster in the same environment if maintenance requires one. Inspect lineage, descriptions, tags, namespace membership and table structure in the catalog UI. Use a separately authorized SQL operation for supported namespace management. Never invent an RPC for a UI feature.
@@ -21,6 +23,8 @@ Use `one_time` for a single copy, `regular` for a scheduled copy, `cdc` only for
 For regular copies confirm a five-field UTC schedule, correct local conversion, initial cursor, monotonicity, non-null values and late records. For CDC require a single explicit PostgreSQL table, no wildcard, replication rights, WAL and slot limits. Confirm the historical load separately. API availability alone does not establish replication support. Check operation and replication logs, completion, destination freshness, counts and keys. Deactivation does not clear the schedule.
 
 ## Compute
+
+The [Spark jobs interface](https://yandex.cloud/ru/docs/datalens/datalens-platform/operations/clusters/spark-jobs) and a callable MCP operation have different availability. Cloud marks the Lakehouse Job and Job Instance endpoints `x-mcp-disabled`. They can be inspected as contracts only. No run, cancellation, log retrieval, file access or deletion is available through these methods. Do not substitute a different workload or invoke internal routes. For authorized Spark applications check the exact supported `dl_spark` actions independently.
 
 Use DataLens entry IDs to identify clusters. Check presets, resource counts, version, quota, network, cost and dependent work. Never start a second change while the first is pending, starting, stopping, updating or deleting. Check both service state and health.
 

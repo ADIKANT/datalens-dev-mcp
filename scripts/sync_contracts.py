@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from datalens_dev_mcp.api.contracts import compare, digest, normalize
-from datalens_dev_mcp.api.policy import policy
+from datalens_dev_mcp.api.policy import policy, tested_status
 from datalens_dev_mcp.api.sdk_adapter import SDK_VERSION
 
 ROOT = Path(__file__).resolve().parents[1] / "src" / "datalens_dev_mcp" / "schemas"
@@ -106,7 +106,7 @@ def prepare(root: Path, edition: str, spec: Path, catalog: dict, timestamp: str,
                "verified": "sdk_" + SDK_VERSION if owner["backend"] == "official_sdk" else "schema"}
         proof = tested.get(method, old.get("tested_digest"))
         if proof and proof == row["schema_digest"]:
-            row.update(tested_digest=proof, contract_tested=True, verification_status="contract_tested")
+            row.update(tested_digest=proof, contract_tested=True, verification_status=tested_status(method))
         rows.append(row)
     metadata = {
         **docs, "retrieved_at": timestamp, "api_version": catalog["api_version"],
@@ -142,7 +142,7 @@ def prepare(root: Path, edition: str, spec: Path, catalog: dict, timestamp: str,
 
 LEGACY_SOURCES = {
     "yacloud": ("https://api.datalens.tech/2/json/",
-                "e24a31ef4f465856d1c17297b83beb627d6d8ea09619df0fe4a406914cea1d31"),
+                "c917dc9a095f5dc8a8efab9925895820abfe0f1542af69c3dddeae54d88ba471"),
     "enterprise": ("https://github.com/datalens-tech/datalens-sdk/blob/v0.9.0/spec/enterprise.json",
                    "b0c4e9b9e09ef72bbc7ddbd56350ca67fef4cff2476dc6f1834aad5536d2158c"),
 }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datalens_dev_mcp.api.discovery import unavailable
 from datalens_dev_mcp.api.errors import DataLensApiError, DataLensSafetyError, InputContractError, UncertainWriteError
+from datalens_dev_mcp.objects import container_readback
 from datalens_dev_mcp.objects.inventory import (
     collection_members,
     destination,
@@ -15,7 +16,7 @@ from datalens_dev_mcp.objects.inventory import (
     structure,
     workbook_entries,
 )
-from datalens_dev_mcp.objects.navigation import collections, folder_path, navigation
+from datalens_dev_mcp.objects.navigation import folder_path
 from datalens_dev_mcp.operation_store import OperationStore
 
 # Singular operations use the SDK when it returns the full document. Batch operations
@@ -62,16 +63,26 @@ _FIELDS = {
 }
 
 
-def _tree(runtime, roots, *, descend=True):
+def _tree(runtime, roots, *, descend=True, workbook_headers=None):
     """Expand only children of authorized roots. Never traverse into external consumers."""
     observed, queue = {}, list(roots)
+
+    def add_entry(key, member):
+        if ("entry", key) in observed:
+            raise DataLensSafetyError("Repeated entry in the selected subtrees. Verify its parent and membership.")
+        if len(observed) >= 10000:
+            raise DataLensSafetyError("Membership exceeds the bounded structural review. Narrow the change")
+        observed["entry", key] = member
+
     while queue:
         kind, identifier = queue.pop()
         if (kind, identifier) in observed:
             raise DataLensSafetyError("Overlapping selected subtrees or cyclic containment")
         if len(observed) >= 10000:
             raise DataLensSafetyError("Membership exceeds the bounded structural review. Narrow the change")
-        row = structure(runtime, kind, identifier)
+        row = (workbook_headers or {}).get(identifier) if kind == "workbook" else None
+        if row is None:
+            row = structure(runtime, kind, identifier)
         observed[kind, identifier] = row
         if not descend:
             continue
@@ -80,7 +91,7 @@ def _tree(runtime, roots, *, descend=True):
             for child in collection_members(runtime, identifier):
                 child_kind, key = membership_key(child)
                 if child_kind == "entry":
-                    observed["entry", key] = child
+                    add_entry(key, child)
                 else:
                     queue.append((child_kind, key))
         elif kind == "workbook":
@@ -88,14 +99,14 @@ def _tree(runtime, roots, *, descend=True):
             if row.get("status", "active") != "active":
                 raise DataLensSafetyError("Workbook is not active")
             for key, member in workbook_entries(runtime, identifier).items():
-                observed["entry", key] = member
+                add_entry(key, member)
         elif row["scope"] == "folder":
             path = row["key"].rstrip("/") + "/"
             for key, child in directory_members(runtime, path).items():
                 if child["scope"] == "folder":
                     queue.append(("folder", key))
                 else:
-                    observed["entry", key] = child
+                    add_entry(key, child)
     return observed
 
 
@@ -144,7 +155,8 @@ def _inspect(runtime, change):
     method = _METHODS[action]
     if runtime.api.capabilities:
         runtime.api.capabilities.require(method)
-    runtime.api.operation_registry.validate(method, body)
+    registry = runtime.api.capabilities.registry if runtime.api.capabilities else runtime.api.operation_registry
+    registry.validate(method, body)
     verb, kind = action.split("_")
     kind = kind.removesuffix("s")
     if verb == "update" and not {"title", "description"}.intersection(body):
@@ -217,33 +229,6 @@ def _readback(runtime, plan, observed, preserved, roots, body):
         selected = [(k["object_type"], k["object_id"]) for k in change["preserve"]]
         if _tree(runtime, selected) != preserved:
             return False
-    if verb == "delete":
-        # A missing point lookup (including 404) is not evidence of deletion.
-        # Require both an accepted deletion and absence from fresh complete parent inventories.
-        for root in roots:
-            row = observed[root]
-            if root[0] == "folder":
-                parent, sep, _ = row["key"].rstrip("/").rpartition("/")
-                if root[1] in directory_members(runtime, parent + sep):
-                    return False
-            else:
-                parent = row["parentId" if root[0] == "collection" else "collectionId"]
-                if any(membership_key(member) == root for member in collection_members(runtime, parent)):
-                    return False
-        for label, action, field in (
-            ("workbook", "workbooks", "workbook_ids"),
-            ("collection", "collections", "collection_ids"),
-        ):
-            ids = [identifier for entity, identifier in observed if entity == label]
-            for start in range(0, len(ids), 1000):
-                if collections(runtime, action, **{field: ids[start : start + 1000]})["items"]:
-                    return False
-        ids = [identifier for entity, identifier in observed if entity in {"entry", "folder"}]
-        for start in range(0, len(ids), 200):
-            page = navigation(runtime, "entries", ids=ids[start : start + 200], page_size=200)
-            if page["items"] or not page["complete"]:
-                return False
-        return True
     current = _tree(runtime, roots, descend=verb == "move")
     for key in roots:
         row = current[key]
@@ -297,12 +282,16 @@ def apply(runtime, change: dict, preview_digest: str, provider_scope: str, confi
     store = OperationStore()
     intent = {"change": change, "preview_digest": preview_digest, "confirmed_delete": confirmed_delete or []}
     with store.cleanup_lock(scope):
+        previous = store.prior_domain_result(scope, operation_id, action, intent)
+        if previous:
+            return previous
         plan, body, observed, preserved = _inspect(runtime, change)
         if preview_digest != plan["preview_digest"]:
             raise DataLensSafetyError("Preview changed. Reconcile the exact targets, references and destination")
         if (confirmed_delete or []) != plan["confirmed_delete"]:
             raise DataLensSafetyError("confirmed_delete must exactly match the complete fresh deletion scope")
         roots = _roots(change)
+        check = container_readback.prepare(plan, observed, preserved, roots) if action.startswith("delete_") else None
         with store.domain_claim(scope, operation_id, action, intent, targets=tuple(key for _, key in observed)) as (
             record,
             previous,
@@ -318,16 +307,14 @@ def apply(runtime, change: dict, preview_digest: str, provider_scope: str, confi
             background = result.get("operation") if isinstance(result, dict) else None
             if background:
                 progress["operation"] = {"id": background.get("id"), "done": background.get("done")}
+            if check is not None and action in container_readback.RECHECKABLE:
+                container_readback.retain(record, progress, check)
             store.finish_domain(
                 record,
                 progress,
                 status="accepted",
                 next_action="Verify the affected identities and preserved content. Do not repeat.",
             )
-            try:
-                verified = _readback(runtime, plan, observed, preserved, roots, body)
-            except (DataLensApiError, ValueError, TypeError, KeyError, DataLensSafetyError):
-                verified = False
             if background and background.get("done") is not True:
                 return store.finish_domain(
                     record,
@@ -335,6 +322,12 @@ def apply(runtime, change: dict, preview_digest: str, provider_scope: str, confi
                     status="running",
                     next_action="Inspect the target until active. No generic operation poll applies.",
                 )
+            if check is not None:
+                return container_readback.verify(runtime, store, record, progress, check)
+            try:
+                verified = _readback(runtime, plan, observed, preserved, roots, body)
+            except (DataLensApiError, ValueError, TypeError, KeyError, DataLensSafetyError):
+                verified = False
             if not verified:
                 return store.finish_domain(
                     record,

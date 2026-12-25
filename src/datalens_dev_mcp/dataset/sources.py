@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from datalens_dev_mcp.api.errors import InputContractError
 from datalens_dev_mcp.dataset.contracts import formula_references
+from datalens_dev_mcp.dataset.system_parameters import SYSTEM_PARAMETERS, UNKNOWN, reserved
 
 DATASET_SETTINGS = {"connection_id", "source", "sources", "relations", "fields", "parameters",
                     "description", "template_enabled"}
@@ -79,7 +80,10 @@ def source_issues(spec: Mapping) -> list[dict[str, str]]:
         if formula is not None:
             if "source_alias" in field or (joined and "source" in field):
                 issue("field_binding_invalid", path, "A formula references Dataset field titles without source bindings")
-            if joined and isinstance(formula, str) and any(ref not in names for ref in formula_references(formula)):
+            refs = set(formula_references(formula)) - SYSTEM_PARAMETERS if isinstance(formula, str) else set()
+            if any(map(reserved, refs)):
+                issue("unknown_system_parameter", path + "/formula", UNKNOWN)
+            elif joined and refs - names:
                 issue("formula_reference_invalid", path + "/formula", "Use exact, unique Dataset field or parameter titles")
         elif joined and not _text(alias):
             issue("source_alias_required", path + "/source_alias", "Set source_alias on every direct field of a joined Dataset")

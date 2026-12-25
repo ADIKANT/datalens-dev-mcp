@@ -6,12 +6,55 @@ import base64
 import hashlib
 import http.client
 import re
+import secrets
 import time
 from datetime import UTC, datetime
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from datalens_dev_mcp.api.budget import check_dispatch
 from datalens_dev_mcp.api.errors import DataLensApiError, DataLensSafetyError, UncertainWriteError
+
+
+def post_file(runtime, form, filename, data):
+    """A single signed form POST. DataLens IAM headers and redirects are never forwarded."""
+    try:
+        url, fields = form["url"], form["fields"]
+        parsed = urlsplit(url)
+        host = parsed.hostname or ""
+        lower = {k.lower(): v for k, v in fields.items()}
+        if (parsed.scheme != "https" or parsed.username is not None or parsed.password is not None
+                or parsed.port not in (None, 443) or parsed.query or parsed.fragment or "\\" in url
+                or not re.fullmatch(r"(?:[a-z0-9][a-z0-9.-]*\.)?storage\.yandexcloud\.net", host)
+                or not re.fullmatch(r"/(?:[a-z0-9][a-z0-9.-]*/?)?", parsed.path or "/")
+                or any(ord(c) < 33 or ord(c) > 126 for c in url)
+                or not fields.get("key") or not lower.get("policy")
+                or not (lower.get("x-amz-signature") or lower.get("signature"))
+                or len(lower) != len(fields) or "file" in lower or "success_action_redirect" in lower
+                or any(not re.fullmatch(r"[A-Za-z0-9_.-]+", k) for k in fields)
+                or any(ord(c) < 32 or c in '/"\\' for c in filename)):
+            raise ValueError
+    except (TypeError, AttributeError, ValueError, KeyError):
+        raise DataLensSafetyError("Invalid temporary Object Storage form for file upload") from None
+    boundary = secrets.token_hex(24)
+    start = "--" + boundary + "\r\nContent-Disposition: form-data; name="
+    parts = [(start + '"' + k + '"\r\n\r\n' + v + '\r\n').encode() for k, v in fields.items()]
+    parts.append((start + '"file"; filename="' + filename + '"\r\nContent-Type: application/octet-stream\r\n\r\n').encode())
+    body = b"".join([*parts, data, ("\r\n--" + boundary + "--\r\n").encode()])
+    headers = {"Content-Length": str(len(body)), "Content-Type": "multipart/form-data; boundary=" + boundary}
+    remaining = check_dispatch(readonly=False)
+    timeout = runtime.config.request_timeout_sec
+    connection = http.client.HTTPSConnection(host, timeout=min(timeout, remaining) if remaining else timeout,
+                                            context=runtime.config.tls_context())
+    try:
+        connection.request("POST", parsed.path or "/", body=body, headers=headers)
+        response = connection.getresponse()
+        if response.status not in (200, 201, 204):
+            raise UncertainWriteError("Storage did not confirm the upload. Do not repeat the transfer.",
+                                      stage="storage", response_received=True)
+    except (OSError, http.client.HTTPException, UnicodeError, ValueError):
+        raise UncertainWriteError("File transfer outcome unknown. Do not repeat the upload.", stage="storage") from None
+    finally:
+        connection.close()
 
 
 def checksum(content):

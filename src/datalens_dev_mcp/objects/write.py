@@ -201,6 +201,15 @@ class ObjectMutationService:
             return caps.registry
         return None
 
+    def _registry_for_checks(self):
+        from datalens_dev_mcp.api.schemas import OperationRegistry
+
+        capabilities = getattr(self.backend, "capabilities", None)
+        config = getattr(self.backend, "config", None)
+        return capabilities.registry if capabilities else OperationRegistry.load(
+            getattr(config, "installation", "yacloud"), getattr(config, "api_version", "3")
+        )
+
     def _validate_visual_change(self, kind, current, proposed, patch=None):
         if kind == "dataset" and isinstance(current.get("dataset"), dict) and isinstance(proposed.get("dataset"), dict):
             from datalens_dev_mcp.dataset.sources import check_join_edit
@@ -209,20 +218,14 @@ class ObjectMutationService:
             return
         if kind not in {"dashboard", "report", "wizard_chart"}:
             return
-        from datalens_dev_mcp.api.schemas import OperationRegistry
-
         document = proposed.get("entry", proposed)
         if not isinstance(document, dict) or not isinstance(document.get("data"), dict):
             return
-        capabilities = getattr(self.backend, "capabilities", None)
-        config = getattr(self.backend, "config", None)
-        registry = capabilities.registry if capabilities else OperationRegistry.load(
-            getattr(config, "installation", "yacloud"), getattr(config, "api_version", "3")
-        )
+        registry = self._registry_for_checks()
         if kind == "wizard_chart":
             # Keep v2 on its dedicated converter. The SDK repeats this check on
             # fresh state and resolves any field types needed for a comparison.
-            if str(registry.metadata.get("api_version", getattr(config, "api_version", "3"))) == "3":
+            if str(registry.metadata.get("api_version", "3")) == "3":
                 from datalens_dev_mcp.wizard.native import validate_native_change
 
                 validate_native_change(current, proposed, registry)
@@ -236,6 +239,17 @@ class ObjectMutationService:
             # The entire array is the provider replacement unit. Readback must compare
             # the normalized intent, not the legacy spelling supplied in the delta.
             patch.get("entry", patch)["data"]["tabs"] = deepcopy(document["data"]["tabs"])
+
+    def _content_patch(self, kind, current, patch):
+        if kind != "html_page":
+            return current, _prepare_raw_patch(kind, current["object"], patch)
+        from datalens_dev_mcp.authoring.html_page import edit_page, linked_ids
+
+        page = current["object"]
+        delta = edit_page(self._registry_for_checks(), page, patch)
+        if "allowedEntryIds" in delta:
+            current = {**current, "object": {**page, "allowedEntryIds": linked_ids(page)}}
+        return current, delta
 
     def diff(
         self, object_type: str, object_id: str, patch: dict[str, Any] | None = None, *,
@@ -282,7 +296,7 @@ class ObjectMutationService:
                 raise InputContractError("dashboard_patch requires complete full saved state")
             proposed, _ = apply_dashboard_patch(current["object"], dashboard_patch)
         else:
-            patch = _prepare_raw_patch(object_type, current["object"], patch)
+            current, patch = self._content_patch(object_type, current, patch)
             proposed = semantic_merge(current["object"], patch)
         from datalens_dev_mcp.api.legacy_documents import validate_legacy_edit
 
@@ -508,17 +522,10 @@ class ObjectMutationService:
                     )
                     last_saved = self._save(record)
                     continue
-                patch = _prepare_raw_patch(object_type, current["object"], change.get("patch") or {})
+                current, patch = self._content_patch(object_type, current, change.get("patch") or {})
                 proposed = semantic_merge(current["object"], patch)
-                if object_type == "html_page":
-                    if set(patch) - {"description", "content", "annotation"} or (
-                        "annotation" in patch and (not isinstance(patch["annotation"], dict)
-                                                   or set(patch["annotation"]) != {"description"}
-                                                   or "description" in patch)):
-                        raise InputContractError("Only HTML content and its description may be edited")
-                    if "description" in patch:
-                        patch["annotation"] = {"description": patch.pop("description")}
-                        proposed = semantic_merge(current["object"], patch)
+                if object_type == "html_page" and "allowedEntryIds" in patch and not expected:
+                    raise InputContractError("Changing HTML dataset access requires expected_revision")
                 if object_type == "report":
                     if not expected or set(patch) - {"data", "meta", "annotation"}:
                         raise InputContractError("A report edit requires expected_revision and only mutable content")
@@ -548,6 +555,11 @@ class ObjectMutationService:
                     changes=semantic_diff(_recordable(current["object"], object_type), _recordable(proposed, object_type)),
                     delivery_mode=delivery_mode,
                 )
+                if object_type == "html_page":
+                    from datalens_dev_mcp.authoring.html_page import linked_ids
+
+                    if (ids := linked_ids(current["object"])) is not None:
+                        item["desired"].setdefault("allowedEntryIds", ids)
                 if object_type == "dataset" and isinstance(proposed.get("dataset"), dict):
                     from datalens_dev_mcp.dataset.sources import join_intent
 
@@ -651,6 +663,11 @@ class ObjectMutationService:
                     expected_revision=observed or None,
                     desired={} if object_type == "html_page" else _recordable(_publish_content(saved["object"])),
                 )
+                if object_type == "html_page":
+                    from datalens_dev_mcp.authoring.html_page import linked_ids
+
+                    if (ids := linked_ids(saved["object"])) is not None:
+                        item["desired"]["allowedEntryIds"] = ids
                 if object_type in _PROMOTABLE_VIEWS or object_type in {"html_page", "report"}:
                     item["required_published_revision"] = observed
                 if object_type in _PROMOTABLE_VIEWS:
@@ -1089,8 +1106,11 @@ class ObjectMutationService:
                 normalizations, metric_differences = compare_metric_default(actual_intent, desired_intent, caps.registry)
         inline_created = False
         if target["object_type"] == "html_page":
+            from datalens_dev_mcp.authoring.html_page import linked_ids
             from datalens_dev_mcp.maintenance import html_semantic_content
 
+            if "allowedEntryIds" in desired_intent:
+                actual_intent["allowedEntryIds"] = linked_ids(payload)
             authored = desired_intent.get("content")
             # v2 has no preview URL. An installation may echo the exact original
             # content under versioned data. Only a byte-identical newly authored

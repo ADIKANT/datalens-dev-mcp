@@ -174,3 +174,63 @@ def test_query_alert_and_summary_have_independent_effects(installation):
     assert result["readback_verified"] and records["weekly"]["trigger"] == alert
     assert "SELECT" not in json.dumps(site.invoke("operation_get", operation_id=result["operation_id"]))
     assert not any(m.startswith("run") for m, b in site.calls)
+
+
+def test_custom_text_is_update_only_and_is_preserved_when_a_state_changes(installation):
+    site = installation()
+    records = delivery(site)
+    content = CREATE["content"]
+    copy = {"enabled": True, "headerContent": "Weekly totals", "footerContent": "Verified totals"}
+    options = {**content["options"], "customText": copy}
+    assert not site.invoke("subscription_preview", **{**CREATE, "content": {**content, "options": options}})["ok"]
+    assert not records
+    plan = site.invoke("subscription_preview", **CREATE)
+    assert submit(site, plan, "subscription_apply", **FLAGS)["readback_verified"]
+    review = site.invoke("subscription_preview", **UPDATE, content={**content, "options": options})
+    assert review["ok"] and not review["recipient_change"]
+    result = submit(site, review, "subscription_apply", allow_delivery=True)
+    assert result["readback_verified"] and records["weekly"]["content"]["options"] == options
+    receipt = site.invoke("operation_get", operation_id=result["operation_id"], include_detail=True)
+    assert receipt["ok"] and copy["headerContent"] not in str(receipt)
+    state = {**options["states"][0], "parameters": {"period": "month"}}
+    changed = {**content, "options": {"states": [state]}}
+    review = site.invoke("subscription_preview", **UPDATE, content=changed)
+    assert review["ok"] and review["proposed"]["content"]["options"].get("customText") == copy
+    assert "customText" not in changed["options"]
+    assert submit(site, review, "subscription_apply", allow_delivery=True)["readback_verified"]
+    disable = {**copy, "enabled": False, "headerContent": "", "footerContent": ""}
+    changed["options"]["customText"] = disable
+    review = site.invoke("subscription_preview", **UPDATE, content=changed)
+    assert submit(site, review, "subscription_apply", allow_delivery=True)["readback_verified"]
+    assert records["weekly"]["content"]["options"]["customText"] == disable
+
+
+def test_state_edit_retains_ai_delivery_and_requires_authority_until_explicitly_disabled(installation):
+    site = installation()
+    records = delivery(site)
+    content = CREATE["content"]
+    ai = {"enabled": True, "prompt": "Monthly summary"}
+    options = {**content["options"], "aiSummary": ai}
+    initial = site.invoke("subscription_preview", **{**CREATE, "content": {**content, "options": options}})
+    assert submit(site, initial, "subscription_apply", **FLAGS, allow_ai_summary=True)["readback_verified"]
+    state = {**options["states"][0], "parameters": {"period": "month"}}
+    changed = {**content, "options": {"states": [state]}}
+    plan = site.invoke("subscription_preview", **UPDATE, content=changed)
+    assert plan["ok"] and plan["ai_summary"] and plan["proposed"]["content"]["options"]["aiSummary"] == ai
+    assert not submit(site, plan, "subscription_apply", allow_delivery=True)["ok"]
+    assert records["weekly"]["content"]["options"] == options
+    changed["options"]["aiSummary"] = {**ai, "enabled": False}
+    plan = site.invoke("subscription_preview", **UPDATE, content=changed)
+    assert not plan["ai_summary"]
+    assert submit(site, plan, "subscription_apply", allow_delivery=True)["readback_verified"]
+    assert records["weekly"]["content"] == changed
+
+
+def test_subscription_state_cannot_override_server_context(installation):
+    site = installation()
+    delivery(site)
+    state = {**CREATE["content"]["options"]["states"][0], "parameters": {"_sys.today": "private-value"}}
+    content = {**CREATE["content"], "options": {"states": [state]}}
+    result = site.invoke("subscription_preview", **{**CREATE, "content": content})
+    assert not result["ok"] and "system parameter" in str(result) and "private-value" not in str(result)
+    assert not any(method in ("createSubscription", "updateSubscription") for method, _ in site.calls)

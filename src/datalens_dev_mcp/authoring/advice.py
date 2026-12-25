@@ -41,6 +41,32 @@ def _ambiguous_months(bindings: Mapping) -> bool:
                                     for s in labels) and len(set(labels)) > 1)
 
 
+def _context_advice(draft, add):
+    from datalens_dev_mcp.dataset.contracts import formula_references
+    from datalens_dev_mcp.dataset.system_parameters import CLOUD_CONTEXT, template_keys
+
+    def check(names, path):
+        references = sorted(CLOUD_CONTEXT.intersection(names))
+        if references:
+            add("system_parameter_unverified", path,
+                "Проверьте поддержку в текущей версии Enterprise и результат под нужной ролью. "
+                "Сверьте " + ", ".join(references) + " с документацией Cloud. Значение задает сервер.")
+
+    prefix = "dataset/" if "dataset" in draft else "snapshot/dataset/"
+    dataset = _mapping(draft.get("dataset") or _mapping(draft.get("snapshot")).get("dataset"))
+    sources = [(f"sources/{i}", s) for i, s in enumerate(_array(dataset.get("sources")))]
+    sources.append(("source", dataset.get("source")))
+    for path, source in sources:
+        for key, value in _mapping(_mapping(source).get("parameters")).items():
+            check(template_keys(value), f"{prefix}{path}/parameters/{key}")
+    for path, rows in (("wizard/local_fields", _mapping(draft.get("wizard")).get("local_fields")),
+                       (prefix + "fields", dataset.get("fields")), (prefix + "result_schema", dataset.get("result_schema"))):
+        for index, row in enumerate(_array(rows)):
+            text = _mapping(row).get("formula")
+            if isinstance(text, str) and "_sys." in text:
+                check(formula_references(text), f"{path}/{index}/formula")
+
+
 def _window_date_advice(draft, wizard, add):
     from datalens_dev_mcp.dataset.contracts import field_dependencies, lag_date_condition
 
@@ -150,6 +176,10 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
         if text and text != previous.get(name):
             result.extend(source_advice(text, f"{prefix}tabs/{name}"))
     snapshot = _mapping(draft.get("snapshot"))
+    if registry is not None and ("dataset" in draft or "dataset" in snapshot or "wizard" in draft):
+        method = "createWizardChart" if "wizard" in draft else "validateDataset"
+        if registry.catalog()["operations"].get(method, {}).get("installation") == "enterprise":
+            _context_advice(draft, add)
     if "dataset" in draft or "dataset" in snapshot:
         from datalens_dev_mcp.dataset.contracts import dataset_sql_warnings
 

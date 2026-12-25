@@ -20,6 +20,7 @@ from datalens_dev_mcp.config import DataLensConfig
 
 WORKBOOK_METHODS = (
     "getWorkbook", "getWorkbooksList", "getWorkbookEntries", "getEntriesRelations", "getPermissionsBulk",
+    "getEntriesPermissions",
     "getSharedEntryBindings", "getSharedEntryDelegation", "createSharedEntryBinding", "updateSharedEntryBinding",
     "deleteSharedEntryBinding", "getCollection", "getCollectionContent", "getCollectionBreadcrumbs",
     "getRootCollectionPermissions", "getCollectionsByIds", "getWorkbooksByIds", "getEntryState",
