@@ -166,7 +166,7 @@ module.exports = function distribution(data, config, layout) {
           // Крайние точки сдвигаем внутрь на радиус наибольшего круга.
           const px = v => left + radius + axis(v, minX, maxX) * (right - left - 2 * radius);
           const py = v => bottom - radius - axis(v, minY, maxY) * (bottom - 8 - 2 * radius);
-          const tick = `font-size="11" fill="${sub}"`;
+          const tick = `font-size="${width >= 480 ? 13 : 12}" fill="${sub}"`;
           let ticks = '';
           for (const v of new Set([minX, maxX])) {
             const anchor = minX === maxX ? 'middle' : v === minX ? 'start' : 'end';
@@ -190,14 +190,14 @@ module.exports = function distribution(data, config, layout) {
           const area = view === 'bubble' ? (en ? 'Bubble area' : 'Площадь круга') +
             ' (' + esc(model.sizeLabel) + ')' : '';
           const caption = 'display:flex;justify-content:space-between;gap:4px 12px;' +
-            'flex-wrap:wrap;align-items:baseline';
+            'flex-wrap:wrap;align-items:baseline;font-size:13px';
           body =
             `<div style="${caption}"><span style="${style}">${esc(model.yLabel)}</span>` +
             `<span style="color:${sub}">${area}</span></div>` +
             `<svg width="${w}" height="${h}">` +
             `<path d="M${left},6V${bottom}H${right}" fill="none" ${line}/>` +
             ticks + marks.join('') + '</svg>' +
-            `<div style="text-align:center">${esc(model.xLabel)}</div>`;
+            `<div style="text-align:center;font-size:13px">${esc(model.xLabel)}</div>`;
         }
         return frame(body, focus, canSelect(model));
       }

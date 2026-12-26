@@ -15,6 +15,8 @@ Reuse an already sufficient addressed read while its source and scope remain cur
 
 Dataset query success is data evidence, not proof of a saved or published chart. Editor source/static checks are distinct from browser runtime behavior. Report unsupported scope, incomplete relations, tenant denial, and branch uncertainty as limitations rather than inventing evidence.
 
+For a partial deployment separate write receipts, validation and chart data failures. For HTTP 427 compare failed and successful charts at the same revision and parameters. Look for a shared dependency, including denominator queries. Keep the request ID and safe source issue. A generic fetch error cannot establish missing rights. Reproduce locally with a controlled source and verify production separately with its owner.
+
 On a provider failure retain the compact `stage`, `method`, HTTP status, safe provider code and available `request_id`/`trace_id`. Missing IDs stay null; a local credential diagnostic ID is not a provider trace. Do not print error bodies, SQL, login HTML, authorization or complete SDK exceptions. HTTP500 after a dispatched mutation may have an unknown effect. A rendering failure does not undo a verified save or publication. The current public API has no universal chart execution/log endpoint: inspect the affected published view through read-only Browser and retain its visible error identifiers.
 
 ## Retain full state without dumping it

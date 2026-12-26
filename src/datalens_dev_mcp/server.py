@@ -1237,7 +1237,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_compile_recipe",
-        "description": "For new Editor charts use the packaged template and change data bindings only, unless the user requests a visual change. Compile to a compact local artifact reference without writing to DataLens. First read dl_authoring_defaults(family=recipe_id).recipe_contract for bindings_schema, source routes and distinct create/static/compiled-update inputs. Use placement.suggested_height for new KPI widgets. Map placement.consumers to external_selector.consumers by dashboard item ID. A prepared snapshot does not query the Dataset. Preserve existing placements. Follow recipe_contract.render_check on the same widget before and after resizing, including custom adaptations.",
+        "description": "For new Editor charts use the packaged template and change data bindings only, unless the user requests a visual change. Compile to a compact local artifact reference without writing to DataLens. First read dl_authoring_defaults(family=recipe_id).recipe_contract for bindings_schema, source routes and distinct create/static/compiled-update inputs. Use placement.suggested_height for new KPI and table widgets. Map placement.consumers to external_selector.consumers by dashboard item ID. A prepared snapshot does not query the Dataset. Preserve existing placements. Follow recipe_contract.render_check on the same widget before and after resizing, including custom adaptations.",
         "inputSchema": {
             "type": "object",
             "properties": {

@@ -23,7 +23,8 @@ import time
 from pathlib import Path
 
 def mark(event):
-    with Path("events").open("a", encoding="utf-8") as log:
+    # Each process owns its file. Concurrent append can overwrite a sibling's event on Windows.
+    with Path(f"events-{os.getpid()}").open("a", encoding="utf-8") as log:
         print(f"{os.getpid()} {event}", file=log)
 
 def wait_for(name):
@@ -124,7 +125,8 @@ def test_catalog_and_lease_lifecycle(peer, tmp_path):
     assert receive(1)["result"]["capabilities"] == {"tools": {}, **extension}
 
     def events():
-        return (tmp_path / "events").read_text(encoding="utf-8").splitlines()
+        return [event for path in tmp_path.glob("events-*")
+                for event in path.read_text(encoding="utf-8").splitlines()]
 
     discovery_pid = events()[0].split()[0]
     assert events() == [f"{discovery_pid} start", f"{discovery_pid} exit"]

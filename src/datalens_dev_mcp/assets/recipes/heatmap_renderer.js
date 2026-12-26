@@ -49,25 +49,12 @@ module.exports = function renderHeatmap(data, presentation, metricLabel) {
           if (value == null || String(value).trim() === '') return null;
           return Number.isFinite(Number(value)) ? Number(value) : null;
         }
-        const precision = Number.isInteger(presentation.labels.precision) ?
-          presentation.labels.precision : 0;
-        const format = data.format || presentation.labels.value_scale || (presentation
-          .labels.unit === '%' ? 'percent' :
-          'decimal' + precision);
-        const missing = settings.missing_label || (en ? 'No observations' :
-          'Нет наблюдений');
-        // Пропуски объясняем в подсказке, нули подписываем в ячейке.
-        const text = value => value === null ? missing : displayNumber(value, presentation,
-          format);
+        // @include heatValues
         const observed = values.flat().map(number).filter(value => value !== null);
         const peak = Math.max(0, ...observed.map(Math.abs));
         const signed = observed.some(value => value < 0);
         const ceiling = format === 'fraction' ? 1 : format === 'percent' ? 100 : 0;
         const max = !signed && peak <= ceiling ? ceiling : peak;
-        const unit = ['from_field', 'count', '%'].includes(presentation.labels.unit) ?
-          '' : presentation.labels.unit;
-        const measure = metricLabel || presentation.visible_title?.text || (en ? 'Value' :
-          'Значение');
         // Для отрицательных значений интенсивность отражает модуль, а знак остается в ячейке.
         const note = signed ?
           (en ? 'Color intensity shows magnitude' :
@@ -132,9 +119,10 @@ module.exports = function renderHeatmap(data, presentation, metricLabel) {
               'border-radius:2px;padding:0 2px;background:color-mix(in srgb,' +
               base + ' 78%,transparent)';
             const body = presentation.labels.visible && value !== null ?
-              '<span style="' + plate + '">' + esc(shown) + '</span>' : '';
+              '<span style="' + 'pointer-events:none;' + plate + '">' + esc(shown) +
+              '</span>' : '';
             const key = `heat-${row}-${column}`;
-            return `<td data-id="${key}" title="${title}" style="${style}">${body}</td>`;
+            return `<td data-id="${key}" aria-label="${title}" style="${style}">${body}</td>`;
           });
           return `<tr><th scope="row" style="${side}">${esc(label)}</th>${cells.join('')}</tr>`;
         }
@@ -154,16 +142,48 @@ module.exports = function renderHeatmap(data, presentation, metricLabel) {
     }),
     tooltip: {
       renderer: Editor.wrapFn({
-        args: [],
-        fn: function(event) {
-          const title = event.target?.getAttribute('title');
-          if (!title) return null;
-          const safe = String(title).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(
-            />/g, '&gt;');
-          const style =
-            'white-space:pre-line;padding:8px;color:var(--g-color-text-primary,#111827);' +
-            'background:var(--g-color-base-float,#FFFFFF)';
-          return Editor.generateHtml(`<div style="${style}">${safe}</div>`);
+        args: [data, presentation, metricLabel || ''],
+        fn: function(event, data, presentation, metricLabel) {
+          const hit = /^heat-(\d+)-(\d+)$/.exec(event.target?.getAttribute('data-id'));
+          if (!hit) return null;
+          // @include displayNumber
+          // @include isoWeek
+          const en = presentation.locale === 'en';
+          const settings = presentation.heatmap;
+          // @include heatValues
+          const row = Number(hit[1]),
+            col = Number(hit[2]);
+          const hourly = data.grain === 'hour' || data.hourly === true;
+          if (row >= data.row_labels.length || col >= (hourly ? 24 : data.column_labels
+              .length))
+            return null;
+          const source = hourly ? data.column_labels.findIndex(v =>
+            Number(String(v).replace(/:00$/, '')) === col) : col;
+          const raw = data.values[row][source];
+          const value = raw == null || String(raw).trim() === '' || !Number.isFinite(Number(
+              raw)) ?
+            null : Number(raw);
+          const label = data.column_labels[col];
+          const period = hourly ? String(col).padStart(2, '0') + ':00' : data.grain ===
+            'week' ?
+            shortRange(data.column_ranges?.[col] || weekBounds(label)) : label;
+          // Подписи из источника выводим только как текст.
+          const escape = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+          const shown = text(value) + (value !== null && unit ? ' ' + unit : '');
+          const muted = '__SECONDARY_INK__';
+          const tipStyle = '__TIP_STYLE__';
+          const box = tipStyle + ';font:13px/18px Inter,Arial,sans-serif;max-width:320px;' +
+            'overflow-wrap:anywhere;font-variant-numeric:tabular-nums';
+          const line =
+            'display:flex;justify-content:space-between;gap:16px;margin-top:7px;' +
+            'padding-top:7px;border-top:1px solid var(--g-color-line-generic,#E5E7EB)';
+          return Editor.generateHtml(
+            `<div style="${box}"><b>${escape(data.row_labels[row])}</b>` +
+            `<div style="color:${muted}">${escape(period)}</div>` +
+            `<div style="${line}"><span>${escape(measure)}</span>` +
+            `<strong>${escape(shown)}</strong>` +
+            '</div></div>');
         }
       })
     }

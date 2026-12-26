@@ -129,6 +129,13 @@ def data_source_issue(item: dict, status: int | None = None) -> str | None:
         return _SOURCE_CODES[code]
     if item.get("message") == "Data source refused connection":
         return "connection"
+    # Require the server signature and symbolic name together. Never expose the message.
+    for field in ("exception", "message"):
+        detail = item.get(field)
+        if isinstance(detail, str) and detail.startswith("Code: 497. DB::Exception: ") and re.search(
+            r"\(ACCESS_DENIED\)(?: \(version [^()\n]+\))?\s*$", detail
+        ):
+            return "permission"
     # Code 48 alone covers unrelated unsupported operations. Never retain the query suffix.
     for field in ("exception", "message"):
         text = item.get(field)

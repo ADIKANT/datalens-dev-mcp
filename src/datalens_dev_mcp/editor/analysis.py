@@ -281,10 +281,32 @@ def _widget_advice(root, nodes, lines, add):
                     "options.height. У таблицы с прокруткой проверьте доступ к последней колонке.")
                 break
 
+    keys = {n.text.strip(b"'\"").lower() for n in QueryCursor(_ACTION_PROPERTY).captures(root).get("key", ())}
+    # Detect actual title reads inside the tooltip, not text in comments or other handlers.
+    if b"tooltip" in keys:
+        for node in nodes:
+            if node.type != "call_expression":
+                continue
+            fn = node.child_by_field_name("function")
+            args = node.child_by_field_name("arguments")
+            if not fn or not fn.text.endswith(b".getAttribute") or not args or len(args.named_children) != 1:
+                continue
+            if args.named_children[0].text not in {b"'title'", b'"title"'}:
+                continue
+            parent = node.parent
+            while parent:
+                key = parent.child_by_field_name("key") if parent.type == "pair" else None
+                if key and key.text.strip(b"'\"") == b"tooltip":
+                    add("editor_tooltip_title_review", bisect_right(lines, node.start_byte),
+                        "Проверьте, нет ли второй подсказки браузера. Передайте в tooltip.renderer "
+                        "идентификатор ячейки и покажите категорию, период, показатель и значение с единицей.")
+                    break
+                parent = parent.parent
+            if parent:
+                break
     pointers = [n for n, text in fragments if re.search(rb"\bcursor\s*:\s*pointer\b", text)]
     if not pointers or not any(b"data-id" in text for _, text in fragments):
         return
-    keys = {n.text.strip(b"'\"").lower() for n in QueryCursor(_ACTION_PROPERTY).captures(root).get("key", ())}
     if keys.isdisjoint({b"click", b"onclick", b"mousedown", b"pointerdown"}) and not any(
         b"<a " in text or b"href=" in text for _, text in fragments
     ):
@@ -466,7 +488,7 @@ def source_advice(source: str, path: str) -> list[dict[str, str]]:
         for n in nodes
     )
     if html and path.endswith("/prepare.js") and not root.has_error and (
-        "<svg" in lowered or "cursor" in lowered
+        "<svg" in lowered or "cursor" in lowered or "tooltip" in lowered
     ):
         _widget_advice(root, nodes, lines, add)
     if html and ("rel" in lowered or "vector-effect" in lowered or "data-role" in lowered):

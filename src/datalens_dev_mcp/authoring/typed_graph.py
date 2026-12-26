@@ -12,6 +12,7 @@ from datalens_sdk.converter.dashboard import DashboardConverter
 from datalens_dev_mcp.api.private import persistent_asset_url
 from datalens_dev_mcp.api.schemas import OperationRegistry
 from datalens_dev_mcp.authoring.profiles import _deep_merge, get_authoring_defaults, normalize_presentation
+from datalens_dev_mcp.authoring.visual_advice import hint_text
 from datalens_dev_mcp.dashboard.native import PAGE_SETTINGS, STYLES, complete_tab, item_style, page_settings
 
 _DATASET_KINDS = frozenset({"dimension", "measure"})
@@ -328,7 +329,7 @@ def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: st
                     size=_tuple(item.get("size"), length=2, name="item.size", optional=True),
                     show_title=bool(item.get("show_title", show_title)),
                     auto_height=bool(item.get("auto_height", False)),
-                    hint=hint,
+                    hint=hint_text(hint),
                     params=item.get("params"),
                     enable_action_params=item.get("enable_action_params", "filter_targets" in item), **item_style(item),
                 )
@@ -371,7 +372,8 @@ def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: st
                 if not isinstance(title, str) or not title:
                     raise ValueError("dashboard title item requires title")
                 tab.add_title(title, item_id=item_id, at=at, **item_style(item),
-                              **{k: item[k] for k in ("size", "show_in_toc", "hint", "auto_height") if k in item})
+                              **{k: hint_text(item[k]) if k == "hint" else item[k]
+                                 for k in ("size", "show_in_toc", "hint", "auto_height") if k in item})
             elif kind == "text":
                 text = item.get("text")
                 if not isinstance(text, str) or not text:
@@ -443,7 +445,7 @@ def _add_chart_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple[in
         if "main" in chart and "default" in chart:
             raise ValueError("Choose main or default")
         charts.append((chart.get("order", index), DashboardChartTab(
-            chart=chart["chart_id"], title=chart["title"], hint=chart.get("hint"), params=chart.get("params"),
+            chart=chart["chart_id"], title=chart["title"], hint=hint_text(chart.get("hint")), params=chart.get("params"),
             description=chart.get("description"), default=chart.get("main", chart.get("default", False)),
             auto_height=chart.get("auto_height", False), enable_action_params=chart.get("enable_action_params", "filter_targets" in chart))))
     tab.add_chart_group([chart for _, chart in sorted(charts, key=lambda pair: pair[0])],
@@ -559,6 +561,8 @@ def _add_selector_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple
         if not member.get("item_id") or not member.get("title"):
             raise ValueError("selector_group/member requires stable item_id and title")
         kwargs = deepcopy(dict(member))
+        if "hint" in kwargs:
+            kwargs["hint"] = hint_text(kwargs["hint"])
         kwargs.pop("row", None)
         kwargs.pop("width_percent", None)
         dataset_id = kwargs.pop("dataset_id", None)

@@ -25,7 +25,7 @@ from datalens_dev_mcp.authoring.template_bindings import (
     template_layouts,
     template_params,
 )
-from datalens_dev_mcp.authoring.visual_advice import render_check
+from datalens_dev_mcp.authoring.visual_advice import hint_text, render_check
 
 
 @lru_cache(maxsize=32)
@@ -133,8 +133,11 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
             "type": "object", "additionalProperties": False,
             "properties": {key: {} for key in sorted(NATIVE_SETTINGS)},
         }
-        if recipe_id in {"native_detail_table", "cross_tab_totals"}:
-            schema["properties"]["row_count"] = {"type": "integer", "minimum": 0}
+    if recipe_id in _TABLE_RECIPES:
+        schema["properties"]["row_count"] = {
+            "type": "integer", "minimum": 0,
+            "description": "Expected visible body rows before expansion. Used to budget table height.",
+        }
     schema["properties"].update({
         "selectors": {"type": "array", "items": {"$ref": "#/$defs/dataset_selector"}},
         "periods": {"type": "object", "required": ["current"], "additionalProperties": False,
@@ -269,6 +272,35 @@ def compile_recipe(
     return result
 
 
+_TABLE_RECIPES = {"editor_table", "native_detail_table", "weekly_totals_table",
+                  "comparison_matrix", "cross_tab_totals"}
+
+
+def _table_height(bindings, contract):
+    """Budget grid rows for the header, visible records, totals and navigation."""
+    data = bindings.get("prepared_data") or {}
+    table = contract["table"]
+    columns = (data.get("columns") or data.get("column_labels") or bindings.get("columns")
+               or bindings.get("measures") or [])
+    wide = len(columns) >= 8
+    page_size = table.get("page_size", 100)
+    if type(page_size) is not int or page_size < 1:
+        raise InputContractError("/presentation/table/page_size: expected a positive integer")
+    count = bindings.get("row_count")
+    if count is None:
+        rows = data.get("rows") or data.get("row_labels")
+        count = len(rows) if isinstance(rows, list) else 6
+    paged = table.get("pagination") and count > page_size
+    visible = max(1, min(count, 10, page_size if paged else count))
+    header_px = table.get("header_height")
+    header = max(2 + int(wide), len(table.get("header_rows") or []) * 2,
+                 (header_px + 19) // 20 if type(header_px) is int else 0)
+    footer = int(table.get("total_position", "none") != "none")
+    if paged:
+        footer += 2
+    return max(12 if wide else 6, header + footer + 2 + (visible * 3 + 1) // 2)
+
+
 def _assemble_recipe(
     recipe_id: str,
     bindings: Mapping[str, Any],
@@ -377,6 +409,11 @@ def _assemble_recipe(
                     invalid.schema.get("description") or
                     "expected " + str(invalid.validator) + ": " + str(invalid.validator_value))
         raise InputContractError(f"{path}: {expected}; dl_authoring_defaults(family={recipe_id}) returns bindings_schema")
+    table_height = None
+    if recipe_id in _TABLE_RECIPES:
+        table_height = _table_height(bindings, contract)
+        if "height" not in defaults["overrides"].get("geometry", {}):
+            contract["geometry"]["height"] = table_height
     if recipe.get("renderer"):
         check_template_inputs(recipe, bindings, layout, contract)
     if "row_fields" in bindings:
@@ -485,6 +522,8 @@ def _assemble_recipe(
         if type(height) is not int or height < 1:
             raise InputContractError("/presentation/geometry/height: a KPI card needs a positive grid height in whole rows")
         draft["placement"]["suggested_height"] = height
+    if table_height is not None:
+        draft["placement"]["suggested_height"] = table_height
     renderer_name = recipe.get("renderer")
     renderer_text = ""
     if renderer_name:
@@ -815,6 +854,8 @@ def _bind_contract(contract: Mapping[str, Any], bindings: Mapping[str, Any],
     scale = metric.get("value_scale")
     if scale not in (None, "fraction", "percent"):
         raise ValueError("metric/value_scale must be fraction or percent")
+    if kind == "unit_price" and "abbreviation" not in configured:
+        labels["abbreviation"] = "none"
     if kind and scale:
         raise ValueError("Use either metric/number_kind or metric/value_scale")
     if "precision" not in configured and type(metric.get("precision")) is not int:
@@ -845,6 +886,8 @@ def _bind_contract(contract: Mapping[str, Any], bindings: Mapping[str, Any],
             result["labels"]["percent_precision"] = max(0, min(6, metric["precision"]))
     if isinstance(bindings.get("hint"), str) and not result["hint"].get("text"):
         result["hint"]["text"] = bindings["hint"]
+    if "text" in result["hint"]:
+        result["hint"]["text"] = hint_text(result["hint"]["text"])
     group = bindings.get("group")
     if isinstance(group, Mapping) and group.get("label") and "first_column_label" not in overrides.get("table", {}):
         result["table"]["first_column_label"] = str(group["label"])
@@ -869,6 +912,9 @@ def _bind_contract(contract: Mapping[str, Any], bindings: Mapping[str, Any],
         result["selector"]["consumers"] = list(bindings["consumers"])
     if isinstance(bindings.get("columns"), list):
         result["table"]["columns"] = deepcopy(bindings["columns"])
+        for column in result["table"]["columns"]:
+            if isinstance(column, dict) and "hint" in column:
+                column["hint"] = hint_text(column["hint"])
     return result
 
 

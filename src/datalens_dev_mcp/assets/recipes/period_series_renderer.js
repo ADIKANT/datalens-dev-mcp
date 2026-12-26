@@ -176,7 +176,12 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
         }
 
         // В подсказке и на оси остается исходная точность. Единица может быть в заголовке.
+        const scales = new Map();
+
         function markText(value, item) {
+          const scale = scales.get(item);
+          if (scale) return displayNumber(value / scale.base, presentation, 'decimal0', '',
+            scale.digits).replace(/([.,]\d*?)0+$/, '$1').replace(/[.,]$/, '');
           if (refined.get(item)?.has(value)) return refined.get(item).get(value);
           const format = item.format || data.primaryFormat || 'integer';
           const suffix = item.labelUnit !== undefined ? item.labelUnit : item.unit || '';
@@ -423,8 +428,42 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             .primaryScaleMax);
           const secondaryScale = seriesScale('right', secondaryMin, secondaryMax,
             data.secondaryScaleMax);
-          // Выбираем точность оси, пока соседние отметки различимы после округления.
-          function axisLabels(ticks, format) {
+          // Выбираем один масштаб для всех значений на видимой оси.
+          function axisLabels(ticks, format, right) {
+            const members = series.filter(item => (item.axis === 'right') === right);
+            const high = Math.max(...ticks.map(Math.abs));
+            const unit = members[0]?.unit || '';
+            const numeric = members.length && members.every(item => item.unit === unit &&
+                /^(integer|decimal\d+)$/.test(item.format)) &&
+              !/тыс|млн|млрд|million|billion|thousand|[%₽$€]|руб/i.test(unit) &&
+              !/\b(?:RUB|USD|EUR|K|M|B)\b|п\.\s*п\.|p\.\s*p\./i.test(unit);
+            if (showNumericLabels && high >= 100000 && numeric && !data.normalized &&
+              presentation.labels.abbreviation !== 'none') {
+              const idx = high >= 1e9 ? 2 : high >= 1e6 ? 1 : 0;
+              const base = [1e3, 1e6, 1e9][idx];
+              const suffix = (presentation.locale === 'en' ? ['K', 'M', 'B'] : ['тыс.',
+                'млн', 'млрд'
+              ])[idx] + (unit ? ' ' + unit : '');
+              const values = new Set(members.flatMap(item => item.values.map(finiteValue))
+                .filter(n => n !== null));
+              const scale = {
+                base,
+                digits: high >= 100 * base ? 0 : 1
+              };
+              // При необходимости добавляем разряды, чтобы различить близкие величины.
+              while (scale.digits < 3 && new Set(Array.from(values, n =>
+                  (n / base).toFixed(scale.digits))).size < values.size) scale.digits++;
+              const distinct = new Set(Array.from(values, n => (n / base).toFixed(scale
+                .digits)));
+              for (let d = 0; distinct.size === values.size && d <= 8; d++) {
+                const texts = ticks.map(n => n === 0 ? '0' :
+                  displayNumber(n / base, presentation, 'decimal0', suffix, d));
+                if (new Set(texts).size !== ticks.length || ticks.some(n =>
+                    Math.abs(n / base - Number((n / base).toFixed(d))) > 1e-9)) continue;
+                members.forEach(item => scales.set(item, scale));
+                return texts;
+              }
+            }
             const labels = {
               ...presentation.labels,
               small_percent: false
@@ -445,18 +484,18 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           const primaryTicks = primaryScale.ticks;
           const primaryFormat = data.primaryFormat ||
             series.find(item => item.axis !== 'right')?.format || 'integer';
-          const yLabelSamples = axisLabels(primaryTicks, primaryFormat);
+          const showNumericLabels = presentation.axes_gridlines.y_labels !== false;
+          const yLabelSamples = axisLabels(primaryTicks, primaryFormat, false);
           const longestYLabel = yLabelSamples.reduce(
             (longest, label) => Math.max(longest, String(label).length),
             1
           );
-          const showNumericLabels = presentation.axes_gridlines.y_labels !== false;
           const showCategoryLabels = presentation.axes_gridlines.x_labels !== false;
           const hasRightAxis = showNumericLabels && series.some(item => item.axis ===
             'right');
           const rightFormat = data.secondaryFormat || series.find(item => item.axis ===
             'right')?.format || 'integer';
-          const rightLabels = axisLabels(secondaryScale.ticks, rightFormat);
+          const rightLabels = axisLabels(secondaryScale.ticks, rightFormat, true);
           const rightLabelWidth = hasRightAxis ?
             Math.max(...rightLabels.map(text => text.length * 6.7 + 14)) : 0;
           const lowerPadding = bars.length && primaryMin < 0 &&
@@ -492,7 +531,9 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           if (twoRows) plot.bottom += 16;
           // Числа над узкими парами читаем по строкам в порядке ключей легенды.
           // У одиночных столбцов достаточно чередовать строки по соседним интервалам.
-          const labelWidth = (text, fontSize) => String(text).length * fontSize * 0.6 + 2;
+          const labelWidth = (text, fontSize) => Array.from(String(text)).reduce(
+            (w, c) => w + fontSize * (/[.,]/.test(c) ? .32 : c === ' ' ? .4 : c === '%' ?
+              .9 : .6), 2);
           const paired = bars.length === 2 && showLegend && plot.left >= 16;
           const stagger = mixed && bars.length === 1;
           const compact = spacing > 0 && !data.stacked && (paired || stagger) &&
@@ -504,8 +545,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             const n = finiteValue(raw);
             if (n == null) return w;
             const text = markText(n, item);
-            return Math.max(w, labelWidth(text, 11) - (text.match(/ /g) || [])
-              .length * 3);
+            return Math.max(w, labelWidth(text, 11));
           }, limit), 0) : 0;
           // В узких столбцах один знак процента на строку освобождает промежутки
           // между числами, не меняя точности и полной подписи в подсказке.
@@ -517,9 +557,12 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
           const fit = suffixOmitted ? widest - 6.6 : widest;
           // Не раздвигаем график ради длинных сумм. Они остаются в подсказке и выгрузке.
           const lanes = compact && stagger ? Math.max(2, Math.ceil(fit / spacing)) : 2;
-          const cramped = mixed ? spacing * 0.8 < (widest + 2) * bars.length :
-            spacing < widest * bars.length;
-          const strip = compact && cramped && (paired ? fit <= spacing :
+          const cramped = spacing < widest * bars.length;
+          // У плотных пар оставляем целые группы, не переносим числа в легенду.
+          const sparse = paired && compact && cramped && bars.every(item => scales.has(
+            item));
+          const strideBars = sparse ? Math.max(2, Math.ceil(widest * 2 / spacing)) : 1;
+          const strip = !sparse && compact && cramped && (paired ? fit <= spacing :
             lanes <= 2 || (lanes === 3 && widest <= 34));
           const band = strip ? 17 * lanes + 2 : 0;
           plot.top += band;
@@ -861,7 +904,8 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               const slotWidth = spacing * 0.8 / Math.max(1, bars.length);
               const barWidth = Math.min(mixed ? 72 : 36, slotWidth);
               // Число над столбцом может быть шире него. Используем свободное место группы.
-              const pitch = Math.min(slotWidth, Math.max(barWidth, groupedPitch));
+              const pitch = Math.min(spacing * .9 / bars.length, Math.max(barWidth,
+                groupedPitch));
               const gap = Math.min(1.5, barWidth * 0.08);
               bars.forEach((item, barIndex) => {
                 const itemColor = item.color;
@@ -878,7 +922,8 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                   height - plot.bottom + 16, y + barHeight + 15);
                 const barLabelText = markText(value, item);
                 // Если число шире интервала, его можно принять за значение соседнего месяца.
-                if (strip || !presentation.labels.visible || item.showBarLabels ===
+                if (strip || categoryIndex % strideBars || !presentation.labels
+                  .visible || item.showBarLabels ===
                   false ||
                   (mixed && labelWidth(barLabelText, 11) > spacing / bars.length) ||
                   (value === 0 && !mixed)) {

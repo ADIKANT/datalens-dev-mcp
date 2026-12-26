@@ -154,7 +154,7 @@ def test_hourly_heatmap_keeps_zeros_and_does_not_fill_missing_hours():
     assert html.count('<th scope="col"') == 24
     assert html.index("00:00") < html.index("12:00") < html.index("23:00")
     for time, title, label in [("00:00", "0", "0"), ("12:00", "9", "9"), ("23:00", "Нет наблюдений", "")]:
-        cell = html.split(f'title="Пн, {time}\n{title}"', 1)[1].split(">", 1)[1].split("</td>", 1)[0]
+        cell = html.split(f'aria-label="Пн, {time}\n{title}"', 1)[1].split(">", 1)[1].split("</td>", 1)[0]
         assert re.sub(r"<[^>]*>", "", cell) == label
     assert "overflow:auto" in html
 
