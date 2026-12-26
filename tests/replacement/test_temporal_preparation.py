@@ -14,7 +14,7 @@ def prepare(recipe, data, date=None, comparison=None, source=False):
     draft = compile_recipe(recipe, bindings, user_config_path='/nonexistent/profile.json')['draft']
     script = 'global.Editor={wrapFn:x=>x,generateHtml:x=>x};\n' + draft['tabs']['prepare.js']
     script += '\nconsole.log(JSON.stringify(module.exports.render.args[0]));'
-    return json.loads(subprocess.check_output(['node', '-e', script], text=True))
+    return json.loads(subprocess.check_output(["node", "-"], input=script, encoding="utf-8"))
 
 
 def test_daily_kpi_source_and_prepared_fill_null_without_changing_summary():

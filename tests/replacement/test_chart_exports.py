@@ -19,7 +19,7 @@ def test_advanced_exports_only_displayed_measures():
     code = compile_recipe("period_series", bindings)["draft"]["tabs"]["prepare.js"]
     program = ("const outputs=[];const Editor={setRawData:data=>outputs.push(data),wrapFn:fn=>fn};\n"
                + code + "\nconsole.log(JSON.stringify(outputs))")
-    result = json.loads(subprocess.check_output(["node", "-e", program]))
+    result = json.loads(subprocess.check_output(["node", "-"], input=program, encoding="utf-8"))
     assert len(result) == 1 and "private" not in str(result)
     assert result[0][1:] == [["2026-01-01", "Visits", 0, "2025-12-30", 4],
                             ["2026-01-02", "Visits", None, "2025-12-31", 7]]
