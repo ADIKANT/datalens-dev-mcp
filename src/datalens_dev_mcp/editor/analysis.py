@@ -213,12 +213,12 @@ def _unmixed_text(fragment: Node, html: bool) -> bool:
 
 
 _HTML_PARTS = re.compile(
-    rb"""<([a-z][\w:-]*)(?=\s|$)|[>"']|(?<!\S)(rel|vector-effect|data-role|href)\s*=""", re.IGNORECASE,
+    rb"""<([a-z][\w:-]*)(?=\s|>|$)|[>"']|(?<!\S)(rel|vector-effect|data-role|href)\s*=""", re.IGNORECASE,
 )
 _QUERY_LINK = re.compile(rb"""\s*(?:\\?['"]\s*)?\?""")
 
 
-def _unsupported_attributes(nodes) -> dict[bytes, int]:
+def _unsupported_markup(nodes) -> dict[bytes, int]:
     """Follow opening tags across literal fragments without matching surrounding prose."""
     opened, quoted, found = {}, {}, {}
     for fragment in nodes:
@@ -237,6 +237,8 @@ def _unsupported_attributes(nodes) -> dict[bytes, int]:
                     quoted[literal.id] = part[0]
             elif part[1]:
                 opened[literal.id] = part[1].lower()
+                if opened[literal.id] == b"colgroup":
+                    found.setdefault(b"colgroup", fragment.start_byte + part.start())
             elif part[0] == b">":
                 opened.pop(literal.id, None)
             elif literal.id in opened:
@@ -535,8 +537,12 @@ def source_advice(source: str, path: str) -> list[dict[str, str]]:
         "<svg" in lowered or "cursor" in lowered or "tooltip" in lowered or "overflow" in lowered
     ):
         _widget_advice(root, nodes, lines, add)
-    if html and ("rel" in lowered or "vector-effect" in lowered or "data-role" in lowered or "href" in lowered):
-        positions = _unsupported_attributes(nodes)
+    if html and any(part in lowered for part in ("rel", "vector-effect", "data-role", "href", "colgroup")):
+        positions = _unsupported_markup(nodes)
+        if b"colgroup" in positions:
+            add("editor_table_markup_review", bisect_right(lines, positions[b"colgroup"]),
+                "В Enterprise 26.10 Editor.generateHtml отклоняет colgroup. "
+                "Укажите ширину столбцов в ячейках первой строки и откройте таблицу на дашборде.")
         if b"href" in positions and path.endswith("/prepare.js"):
             add("editor_query_link_review", bisect_right(lines, positions[b"href"]),
                 "Editor.generateHtml может отклонить ссылку, которая начинается с вопросительного знака. "

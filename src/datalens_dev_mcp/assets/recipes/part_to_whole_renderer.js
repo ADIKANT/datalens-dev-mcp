@@ -22,6 +22,7 @@ module.exports = function partToWhole(data, config, layout) {
     en
   } = model;
   model.main = main;
+  model.measure = data?.measureLabel || layout.measureLabel || (en ? 'Value' : 'Значение');
   model.showLegend = config.legend.mode !== 'hidden';
   model.view = layout.view;
   const subtotal = rows.reduce((sum, row) => sum + (row.value || 0), 0);
@@ -107,31 +108,42 @@ module.exports = function partToWhole(data, config, layout) {
         }
         if (model.view === 'share_bars') {
           // @include barColumns
-          const columns = barColumns(rows.map(row => row.label), rows.map(row => row.mark));
-          const h = Math.min(52, Math.max(31, (height - 22) / rows.length));
-          const line = 'display:grid;grid-template-columns:' + columns.grid +
-            ';align-items:center;gap:10px;min-height:' + h + 'px';
-          const track = 'position:relative;display:flex;align-items:center;height:24px;' +
+          const amounts = rows.map(row => row.mark);
+          const name = model.measure + (model.unit ? ', ' + model.unit : '');
+          const capacity = Math.max(6, Math.floor(width / 30));
+          const columns = barColumns(rows.map(row => row.label), amounts.concat(name.slice(
+            0, capacity)));
+          const heading = Math.max(22, 17 * Math.ceil(name.length / capacity));
+          const h = Math.min(52, Math.max(29, (height - (visible ? heading : 0)) / rows
+            .length));
+          const grid = 'display:grid;grid-template-columns:' + columns.grid +
+            ';align-items:center;gap:10px;';
+          const line = grid + 'min-height:' + h + 'px';
+          const track = 'position:relative;display:flex;align-items:center;' +
+            'justify-content:flex-end;height:23px;' +
             'border-radius:4px;pointer-events:none;background:' + tint;
           const label = 'position:relative;border-radius:3px;padding:0 4px;background:' +
             back;
-          const unit = visible && model.unit ?
-            `<div style="text-align:right;color:${sub}">${esc(model.unit)}</div>` : '';
+          // Заголовки и числа занимают одни и те же колонки, включая узкие виджеты.
+          const header = visible ? '<div style="' + grid + 'min-height:' + heading +
+            'px;color:' +
+            sub + '"><span></span><span style="text-align:right">' + (en ? 'Share, %' :
+              'Доля, %') +
+            '</span><span style="text-align:right">' + esc(name) + '</span></div>' : '';
           const body = rows.map(row => {
             const fill =
-              'position:absolute;inset-block:0;border-radius:4px;background:' +
+              'position:absolute;left:0;inset-block:0;border-radius:4px;background:' +
               model.main + ';width:' + row.fraction * 100 + '%';
-            const room = columns.track * row.fraction;
-            const left = Math.max(4, room - row.share.length * 8 - 14);
             const share = visible ?
-              `<b style="${label};margin-left:${left}px">${esc(row.share)}</b>` : '';
+              '<b style="' + label + ';white-space:nowrap">' + esc(row.share) + '</b>' :
+              '';
             return `<div ${key(row)} style="${line}">` +
               `<span style="pointer-events:none">${esc(row.label)}</span>` +
               `<div style="${track}"><span style="${fill}"></span>${share}</div>` +
               '<b style="text-align:right;pointer-events:none;white-space:nowrap">' +
               (visible ? esc(row.mark) : '') + '</b></div>';
           });
-          return frame(unit + body.join(''));
+          return frame(header + body.join(''));
         }
         // @include legendFocus
         const interactive = canSelect(model);

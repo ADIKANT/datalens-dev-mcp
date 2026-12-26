@@ -13,6 +13,7 @@ from datalens_dev_mcp.api.private import persistent_asset_url
 from datalens_dev_mcp.api.schemas import OperationRegistry
 from datalens_dev_mcp.assets.hints import hint_text
 from datalens_dev_mcp.authoring.profiles import _deep_merge, get_authoring_defaults, normalize_presentation
+from datalens_dev_mcp.dashboard.adaptive import adapt_dashboard, single_list_load
 from datalens_dev_mcp.dashboard.native import PAGE_SETTINGS, STYLES, complete_tab, item_style, page_settings
 
 _DATASET_KINDS = frozenset({"dimension", "measure"})
@@ -32,6 +33,7 @@ class _DashboardCreateWithPlacement:
         settings: dict, original_tabs: list, registry: OperationRegistry,
         widths: Mapping[tuple[int, str], dict[str, str]],
         native: Mapping[tuple[int, str, str], dict[str, Any]],
+        adaptive_layout: dict | None = None,
     ) -> None:
         self._builder = builder
         self._client = client
@@ -42,6 +44,7 @@ class _DashboardCreateWithPlacement:
         self._registry = registry
         self._widths = widths
         self._native = native
+        self._adaptive_layout = adaptive_layout
         self._defaults_by_item = {key: deepcopy(dict(value)) for key, value in defaults_by_item.items()}
 
     def to_spec(self) -> Any:
@@ -86,6 +89,8 @@ class _DashboardCreateWithPlacement:
                     if item.get("type") != "control" or (item.get("data") or {}).get("sourceType") != "external":
                         raise ValueError("external selector defaults resolved to a non-external dashboard item")
                     item["defaults"] = deepcopy(defaults)
+        if self._adaptive_layout is not None:
+            adapt_dashboard(entry["data"], self._adaptive_layout, self._registry, typed=True)
         # Raw SDK create accepts a captured response snapshot and discards this
         # synthetic source identity while preserving the typed data payload.
         entry["entryId"] = "typed-dashboard-template"
@@ -247,7 +252,7 @@ def chart_presentation(specification: Mapping, item: Mapping) -> dict:
 
 
 def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: str, location: Any,
-                      registry: OperationRegistry | None = None) -> Any:
+                      registry: OperationRegistry | None = None, adaptive_layout: dict | None = None) -> Any:
     """Build dashboard tabs/widgets using the official DashboardTab surface."""
     allowed = {"tabs", "settings", "description", "project_root", "family", "presentation"}
     if set(specification) - allowed:
@@ -406,14 +411,14 @@ def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: st
     options = {**profile["values"]["dashboard"], **dict(settings)}
     additions = page_settings(options, registry)
     builder.settings(**{k: v for k, v in options.items() if k not in PAGE_SETTINGS})
-    if external_defaults or widths or additions or has_extensions:
+    if external_defaults or widths or additions or has_extensions or adaptive_layout is not None:
         return _DashboardCreateWithPlacement(
             builder,
             client,
             name=name,
             location=location,
             defaults_by_item=external_defaults, widths=widths, native=native,
-            settings=additions, original_tabs=tabs, registry=registry,
+            settings=additions, original_tabs=tabs, registry=registry, adaptive_layout=adaptive_layout,
         )
     return builder
 
@@ -616,6 +621,10 @@ def _add_selector_group(tab: DashboardTab, item: Mapping[str, Any], *, at: tuple
     options = {key: item[key] for key in ("update_on_change", "show_group_name", "show_on_tabs", "auto_height")
                if key in item}
     options.update(buttons)
+    if single_list_load(registry, apply=buttons["apply_button"], dataset_list=any(
+        m.get("dataset_id") and m.get("element", "select") == "select" for m in members
+    )):
+        options.setdefault("update_on_change", False)
     if isinstance(options.get("show_on_tabs"), list):
         options["show_on_tabs"] = tuple(options["show_on_tabs"])
     tab.add_group_selector(group=group, item_id=group, at=at,

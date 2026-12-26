@@ -1,4 +1,54 @@
 {
+  "tab_navigation": {
+    "tab-menu": {
+      "layout": {},
+      "example": {
+        "object_name": "Разделы отчета", "origin": "https://example.org", "parameter_name": "dashboard_id",
+        "prepared_data": {"tab": {"id": "index", "items": [
+          {"id": "a", "type": "text", "data": {"text": "### [Продажи](?tab=sales)"}},
+          {"id": "b", "type": "text", "data": {"text": "### [Запасы](?tab=stock)"}}
+        ], "layout": [{"i": "a", "y": 0, "x": 0}, {"i": "b", "y": 0, "x": 18}]}}
+      }
+    }
+  },
+  "interactive_table": {
+    "expandable-table": {
+      "layout": {},
+      "example": {
+        "object_name": "Поставки по складам",
+        "prepared_data": {
+          "columns": [{"label": "Склад", "description": "Место отгрузки"}, {"label": "К плану, %", "description": "Отклонение от плана поставок", "signed": true, "direction": "higher_is_better", "bar": true}],
+          "rows": [{"values": ["Запад", 3.4], "text": ["Запад", "+3,4%"]}, {"values": ["Восток", -2.8], "text": ["Восток", "−2,8%"]}]
+        }
+      }
+    }
+  },
+  "diverging_bars": {
+    "signed-ranking": {
+      "layout": {},
+      "example": {
+        "object_name": "Изменение заказов",
+        "prepared_data": {
+          "dimension": "Регион", "bands": 2,
+          "columns": [{"label": "За неделю", "unit": "%"}, {"label": "За месяц", "unit": "%"}],
+          "rows": [{"label": "Запад", "values": [10, -2]}, {"label": "Восток", "values": [0, 6]}]
+        }
+      }
+    }
+  },
+  "geo_bubbles": {
+    "coordinate-bubbles": {
+      "layout": {},
+      "example": {
+        "object_name": "Поставки по складам",
+        "prepared_data": {
+          "dimension": "Склад", "metric": "В срок, %", "sizeLabel": "Поставки", "thresholds": [85, 95],
+          "rows": [{"label": "Запад", "lat": 55, "lon": 37, "value": 90, "size": 80},
+                   {"label": "Восток", "lat": 54, "lon": 42, "value": 98, "size": 120}]
+        }
+      }
+    }
+  },
   "kpi_sparkline": {
     "kpi-value-only": {
       "layout": {"presentation": {"comparison": {"enabled": false}, "kpi": {"sparkline": false}}},

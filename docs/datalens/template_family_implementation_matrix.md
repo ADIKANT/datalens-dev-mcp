@@ -4,6 +4,10 @@ For new Editor charts select a [named template](../../skills/datalens-editor/ref
 
 | Recipe | Technology | Native object | Registry bindings |
 |---|---|---|---|
+| `interactive_table` | `advanced_chart` | `advanced-chart_node` | `object_name` |
+| `diverging_bars` | `advanced_chart` | `advanced-chart_node` | `object_name` |
+| `geo_bubbles` | `advanced_chart` | `advanced-chart_node` | `object_name` |
+| `tab_navigation` | `advanced_chart` | `advanced-chart_node` | `object_name`, `origin`, `parameter_name`, `prepared_data` |
 | `kpi_sparkline` | `advanced_chart` | `advanced-chart_node` | `metric` |
 | `time_comparison` | `wizard` | `wizard_chart` | `date`, `metric`, `comparison` |
 | `categorical_bar` | `wizard` | `wizard_chart` | `category`, `metric` |

@@ -19,6 +19,12 @@ from datalens_dev_mcp.authoring.series import SERIES_CHARTS, measure_axis
 
 # One short, observable check per family. Compiling an artifact never establishes these results.
 _RENDER_CHECKS = {
+    "tab_navigation": "Сверьте все ссылки со вкладками. Проверьте переход по краю карточки, центрирование "
+                      "заголовков и переносы на узком экране.",
+    "diverging_bars": "Перейдите в конец списка и вернитесь в начало. Сверьте первую строку, границы страницы, "
+                      "направление полос и подсказку. Выберите и верните ряд.",
+    "geo_bubbles": "Сверьте широту и долготу точек со справочником. Проверьте размер, цвет на границах "
+                   "интервалов, подписи и подсказки у края после изменения ширины.",
     "period_series": "Сузьте и снова расширьте тот же виджет. Сравните ширину страницы, виджета и SVG. "
                      "Сверьте шкалу и подсказки. Короткие числа ставьте над своими столбцами без повторения масштаба. "
                      "Выберите ряд в легенде, измените размер и верните все ряды. Постоянную цель подпишите один раз.",
@@ -45,6 +51,9 @@ _TABLE_CHECK = ("Проверьте один видимый заголовок �
 
 
 def render_check(recipe):
+    if recipe == "interactive_table":
+        return _TABLE_CHECK + (" Раскройте строку. Проверьте зазор между подписью и числом, знак и цвет "
+                               "с учетом направления показателя. Сверните строку и сбросьте сортировку.")
     if recipe in ("editor_table", "native_detail_table", "cross_tab_totals", "weekly_totals_table"):
         return _TABLE_CHECK
     if recipe in ("time_comparison", "categorical_bar"):

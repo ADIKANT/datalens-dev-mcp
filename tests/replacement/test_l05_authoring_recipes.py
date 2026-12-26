@@ -30,6 +30,10 @@ REQUIRED_RECIPES = {
     "source_status",
     "editor_table",
     "selector_group",
+    "diverging_bars",
+    "geo_bubbles",
+    "interactive_table",
+    "tab_navigation",
 }
 
 

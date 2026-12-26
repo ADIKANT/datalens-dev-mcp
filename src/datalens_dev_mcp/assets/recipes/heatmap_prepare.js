@@ -23,11 +23,8 @@ function prepareMatrix(data) {
   }
   const labels = Array.from(columns);
   return {
-    state: data.state,
-    coverage: data.coverage,
-    grain: data.grain,
-    column_ranges: data.column_ranges,
-    format: data.format,
+    ...data,
+    rows: undefined,
     row_labels: Array.from(rows.keys()),
     column_labels: labels,
     values: Array.from(rows.values(), values => labels.map(key => values.get(key) ?? null))

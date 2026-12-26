@@ -63,6 +63,17 @@
         "meta": {"type": "object", "description": "Editor Meta, including links from aliases to exact provider IDs."},
         "sources_js": {"type": "string", "minLength": 1},
         "prepare_js": {"type": "string", "minLength": 1, "description": "Export the selected recipe's prepared data; the compiler adds its shared renderer."},
+        "pagination": {
+          "type": "object", "additionalProperties": false,
+          "description": "Source returns a page plus a lookahead group. Prepare drops the extra group before rendering and export.",
+          "required": ["parameter", "alias", "size_field"],
+          "properties": {
+            "parameter": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
+            "alias": {"type": "string", "minLength": 1},
+            "size_field": {"type": "string", "minLength": 1},
+            "group_field": {"type": "string", "minLength": 1}
+          }
+        },
         "params": {"type": "object"}, "source_kind": {"enum": ["ql", "api"]}
       }
     },
@@ -243,6 +254,44 @@
         "geometry": {"preserve_manual": true}
       },
       "example": {"data_class": "synthetic", "states": ["observed", "business_zero", "missing", "narrow_viewport"]}
+    },
+    "tab_navigation": {
+      "technology": "advanced_chart",
+      "object_type": "advanced-chart_node",
+      "renderer": "tab_navigation_renderer.js",
+      "required_bindings": ["object_name", "origin", "parameter_name", "prepared_data"],
+      "binding_properties": {
+        "origin": {"type": "string", "description": "DataLens origin, without path or credentials."},
+        "parameter_name": {"type": "string", "description": "Global parameter containing the current dashboard ID."},
+        "prepared_data": {"type": "object", "required": ["tab"], "properties": {"tab": {"type": "object"}}}
+      },
+      "visual_contract": {"visible_title": {"owner": "body", "visible": false}},
+      "example": {"data_class": "synthetic", "states": ["ready", "narrow_viewport"]}
+    },
+    "interactive_table": {
+      "technology": "advanced_chart",
+      "object_type": "advanced-chart_node",
+      "renderer": "interactive_table_renderer.js",
+      "required_bindings": ["object_name"],
+      "binding_properties": {"column_count": {"type": "integer", "minimum": 1}},
+      "visual_contract": {"table": {"pagination": true, "page_size": 24, "total_position": "top"}},
+      "example": {"data_class": "synthetic", "states": ["ready", "no_data", "missing", "narrow_viewport"]}
+    },
+    "diverging_bars": {
+      "technology": "advanced_chart",
+      "object_type": "advanced-chart_node",
+      "renderer": "diverging_bars_renderer.js",
+      "required_bindings": ["object_name"],
+      "visual_contract": {"table": {"pagination": true, "page_size": 24}},
+      "example": {"data_class": "synthetic", "states": ["ready", "no_data", "missing", "narrow_viewport"]}
+    },
+    "geo_bubbles": {
+      "technology": "advanced_chart",
+      "object_type": "advanced-chart_node",
+      "renderer": "geo_bubbles_renderer.js",
+      "required_bindings": ["object_name"],
+      "visual_contract": {"labels": {"visible": true}},
+      "example": {"data_class": "synthetic", "states": ["ready", "no_data", "missing", "narrow_viewport"]}
     },
     "category_chart": {
       "technology": "advanced_chart",

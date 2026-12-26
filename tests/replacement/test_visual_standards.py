@@ -264,6 +264,19 @@ def test_attribute_examples_in_quoted_text_are_not_markup(source):
     assert not source_advice("Editor.generateHtml(" + source + ")", "tabs/prepare.js")
 
 
+def test_editor_rejected_table_markup_review_is_scoped_to_markup():
+    from datalens_dev_mcp.editor.analysis import source_advice
+
+    def review(text):
+        return [issue["code"] for issue in source_advice(text, "tabs/prepare.js")]
+
+    source = "const html = '<table><colgroup>' + columns + '</colgroup></table>';\nEditor.generateHtml(html)"
+    assert review(source) == ["editor_table_markup_review"]
+    assert not review(source.replace("colgroup", "thead"))
+    assert not review(source.replace("Editor.generateHtml", "exportTable"))
+    assert not review("Editor.generateHtml('<div title=\"Avoid <colgroup>\">Table</div>')")
+
+
 @pytest.mark.parametrize("name", ["kpi_sparkline", "comparison_matrix", "period_series",
                                   "heatmap", "weekly_totals_table", "selector"])
 def test_formatted_asset_preserves_isolated_renderer_output(name):

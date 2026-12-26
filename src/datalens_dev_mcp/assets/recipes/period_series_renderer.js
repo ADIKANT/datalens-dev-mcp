@@ -96,7 +96,9 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
     ...prepared,
     series: visible,
     showLegend: presentation.legend.mode !== 'hidden',
-    title: presentation.visible_title.text || prepared.title || '',
+    title: String(presentation.visible_title.text || prepared.title || prepared.metricLabel ||
+        '')
+      .replace('{metric}', () => prepared.metricLabel || ''),
     subtitle: presentation.hint.enabled ? (presentation.hint.text || prepared.subtitle || '') :
       '',
     kind: 'combo'
@@ -181,7 +183,8 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
         function markText(value, item) {
           const scale = scales.get(item);
           if (scale) return displayNumber(value / scale.base, presentation, 'decimal0', '',
-            scale.digits).replace(/([.,]\d*?)0+$/, '$1').replace(/[.,]$/, '');
+              scale.refined?.get(value) ?? scale.digits)
+            .replace(/([.,]\d*?)0+$/, '$1').replace(/[.,]$/, '');
           if (refined.get(item)?.has(value)) return refined.get(item).get(value);
           const format = item.format || data.primaryFormat || 'integer';
           const suffix = item.labelUnit !== undefined ? item.labelUnit : item.unit || '';
@@ -434,7 +437,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             const high = Math.max(...ticks.map(Math.abs));
             const unit = members[0]?.unit || '';
             const numeric = members.length && members.every(item => item.unit === unit &&
-                /^(integer|decimal\d+)$/.test(item.format)) &&
+                /^(integer|mass|decimal\d+)$/.test(item.format)) &&
               !/тыс|млн|млрд|million|billion|thousand|[%₽$€]|руб/i.test(unit) &&
               !/\b(?:RUB|USD|EUR|K|M|B)\b|п\.\s*п\.|p\.\s*p\./i.test(unit);
             if (showNumericLabels && high >= 100000 && numeric && !data.normalized &&
@@ -444,23 +447,37 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               const suffix = (presentation.locale === 'en' ? ['K', 'M', 'B'] : ['тыс.',
                 'млн', 'млрд'
               ])[idx] + (unit ? ' ' + unit : '');
-              const values = new Set(members.flatMap(item => item.values.map(finiteValue))
-                .filter(n => n !== null));
               const scale = {
                 base,
                 digits: high >= 100 * base ? 0 : 1
               };
-              // При необходимости добавляем разряды, чтобы различить близкие величины.
-              while (scale.digits < 3 && new Set(Array.from(values, n =>
-                  (n / base).toFixed(scale.digits))).size < values.size) scale.digits++;
-              const distinct = new Set(Array.from(values, n => (n / base).toFixed(scale
-                .digits)));
-              for (let d = 0; distinct.size === values.size && d <= 8; d++) {
+              // Точность оси определяют ее деления. Близкие наблюдения на разных
+              // датах не меняют масштаб всего графика.
+              for (let d = 0; d <= 8; d++) {
                 const texts = ticks.map(n => n === 0 ? '0' :
                   displayNumber(n / base, presentation, 'decimal0', suffix, d));
                 if (new Set(texts).size !== ticks.length || ticks.some(n =>
                     Math.abs(n / base - Number((n / base).toFixed(d))) > 1e-9)) continue;
-                members.forEach(item => scales.set(item, scale));
+                const pair = members.filter(item => item.type === 'bar');
+                const digits = new Map();
+                if (!data.stacked && pair.length === 2) {
+                  categories.forEach((_, i) => {
+                    const a = finiteValue(pair[0].values[i]);
+                    const b = finiteValue(pair[1].values[i]);
+                    if (a === null || b === null || a === b) return;
+                    let places = scale.digits;
+                    while (places < 3 && (a / base).toFixed(places) ===
+                      (b / base).toFixed(places)) places++;
+                    if (places > scale.digits) {
+                      for (const n of [a, b]) digits.set(n, Math.max(places, digits.get(
+                        n) || 0));
+                    }
+                  });
+                }
+                members.forEach(item => scales.set(item, item.type === 'bar' ? {
+                  ...scale,
+                  refined: digits
+                } : scale));
                 return texts;
               }
             }
@@ -784,6 +801,9 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                   (before === point.value && after === point.value) ||
                   (point.value - before) * (point.value - after) < 0) return;
               }
+              // Несколько линий в одной паре столбцов подписываем при выборе ряда.
+              if (paired && lines.length > 2 && item.showPointLabels !== true)
+                return;
               if (presentation.labels.visible && item.showPointLabels !== false &&
                 (!item.level || (!showLegend && point.index === categories.length -
                   1)) &&
@@ -904,9 +924,12 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               const slotWidth = spacing * 0.8 / Math.max(1, bars.length);
               const barWidth = Math.min(mixed ? 72 : 36, slotWidth);
               // Число над столбцом может быть шире него. Используем свободное место группы.
-              const pitch = Math.min(spacing * .9 / bars.length, Math.max(barWidth,
-                groupedPitch));
+              const pitch = Math.min(spacing * (scales.has(bars[0]) ? 1 : .9) / bars
+                .length, Math.max(barWidth,
+                  groupedPitch));
               const gap = Math.min(1.5, barWidth * 0.08);
+              const before = occupiedLabels.length;
+              const start = valueLabels.length;
               bars.forEach((item, barIndex) => {
                 const itemColor = item.color;
                 const numeric = finiteValue(item.values?.[categoryIndex]);
@@ -922,14 +945,18 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                   height - plot.bottom + 16, y + barHeight + 15);
                 const barLabelText = markText(value, item);
                 // Если число шире интервала, его можно принять за значение соседнего месяца.
-                if (strip || categoryIndex % strideBars || !presentation.labels
+                if (strip || categoryIndex % strideBars || (sparse && spacing <
+                    widest * 1.3) ||
+                  !presentation.labels
                   .visible || item.showBarLabels ===
                   false ||
-                  (mixed && labelWidth(barLabelText, 11) > spacing / bars.length) ||
+                  (mixed && !sparse && labelWidth(barLabelText, 11) > spacing / bars
+                    .length) ||
                   (value === 0 && !mixed)) {
                   return;
                 }
-                const labelX = x + barWidth / 2;
+                const labelX = sparse ? centerX + (barIndex - .5) * (widest + 4) :
+                  x + barWidth / 2;
                 if (reserveLabel(labelX, barLabelY, barLabelText, 11)) {
                   valueLabels += labelAt(labelX, barLabelY, barLabelText, theme
                     .textSecondary, 11);
@@ -964,6 +991,11 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
                   }
                 }
               });
+              // Частичную пару у края или на пересечении с линией легко прочесть неверно.
+              if (sparse && occupiedLabels.length - before === 1) {
+                occupiedLabels.length = before;
+                valueLabels = valueLabels.slice(0, start);
+              }
             }
           });
 
@@ -1259,7 +1291,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
 
           // @include isoWeek
           // Диапазон из одной даты сводим к одной метке.
-          function range(value) {
+          function range(value, datesOnly = false) {
             const [start, end] = String(value || '').split(' — ');
             if (!tooltip.period_label && !data.grain && !/^\d{4}-\d{2}-\d{2}/.test(start)) {
               return escapeHtml(value);
@@ -1267,6 +1299,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             const pair = end && start !== end;
             const dates = pair ? formatDate(start, true) + '–' + formatDate(end, true) :
               formatDate(start, false);
+            if (datesOnly) return escapeHtml(dates);
             const grains = en ? {
               day: 'Day',
               week: 'Week',
@@ -1337,6 +1370,26 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               return null;
             return Number(raw);
           }
+          // Доля описывает состав периода. Динамику считаем по исходному числу событий.
+          function partRow(item, index, tone, share) {
+            const count = observation(item.counts[index]);
+            const prior = observation(item.counts[index - 1]);
+            let delta = '';
+            if (index && options.relative_delta && options.values && count !== null) {
+              const text = prior === null || prior === 0 ? (en ? 'No base' : 'Нет базы') :
+                displayChange((count - prior) * 100 / prior, presentation).replace(/^-/,
+                  '−');
+              delta = '<strong style="white-space:nowrap">' + escapeHtml(text) +
+                '</strong>';
+            }
+            const amount = displayNumber(count, presentation, 'integer');
+            return '<div style="padding-top:6px;margin-top:6px;border-top:1px solid ' +
+              border +
+              '"><span style="color:' + tone + '">● </span>' + escapeHtml(item.name) +
+              '<div style="display:flex;justify-content:space-between;gap:16px;margin-top:2px">' +
+              '<span><b>' + escapeHtml(amount) + '</b> (' + escapeHtml(share) + ')</span>' +
+              delta + '</div></div>';
+          }
           // Одиночный ноль оставляем, в нескольких рядах учитываем и сравниваемое значение.
           function metricRow(item, index) {
             const current = observation(item.values[index]);
@@ -1345,7 +1398,8 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             const skipZero = !item.role && tooltip.hide_zero_multi && data.series.length >
               1;
             if (tooltip.hide_null && current === null && previous === null) return '';
-            if (skipZero && current === 0 && (previous === 0 || previous === null))
+            if (skipZero && !item.counts && current === 0 && (previous === 0 || previous ===
+                null))
               return '';
             const layout = 'margin-top:4px;display:grid;gap:12px;grid-template-columns:' +
               (compare ? '1fr 1fr' : '1fr');
@@ -1356,6 +1410,10 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
             const previousLabel = en ? 'Previous' : 'Предыдущий';
             const tone = /^#[a-f0-9]{6}$/i.test(item.color) ? themeInk(item.color, ink,
               42) : muted;
+            if (data.normalized && item.counts && !compare && data.hasCurrentData !==
+              false) {
+              return partRow(item, index, tone, now);
+            }
             return `<div style="padding-top:8px;margin-top:8px;border-top:1px solid ${border}">` +
               `<span style="color:${tone}">● </span>${escapeHtml(item.name)}` +
               `<div style="${layout}">` + cell(currentLabel, item.level?.detail || now) +
@@ -1376,8 +1434,22 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
               bucket(data.comparisonCategories?.[index]);
             const compare = options.dates && data.series.some(item => item
               .comparisonEnabled);
-            body = range(current) + (compare && previous ? ' / ' + range(previous) : '') +
-              data.series.map(item => metricRow(item, index)).join('');
+            body = range(current) + (compare && previous ? ' / ' + range(previous) : '');
+            const parts = data.normalized && data.series.length && !compare &&
+              data.series.every(item => item.counts) && data.hasCurrentData !== false;
+            if (parts && index && options.relative_delta && options.values) {
+              body += '<br>' + (en ? 'Count change vs ' : 'Изменение количества к ') +
+                range(data.currentRanges?.[index - 1] || bucket(data.categories[index - 1]),
+                  true);
+            }
+            body += data.series.map(item => metricRow(item, index)).join('');
+            if (parts && focus < 0 && data.series.every(item => item.counts[index] !=
+                null)) {
+              const sum = data.series.reduce((n, item) => n + item.counts[index], 0);
+              body += '<div style="margin-top:6px;padding-top:6px;border-top:1px solid ' +
+                border + '">' + (en ? 'Total ' : 'Всего ') + '<b>' +
+                displayNumber(sum, presentation, 'integer') + '</b></div>';
+            }
             const actual = data.series.filter(item => item.role === 'actual');
             const plan = data.series.filter(item => item.role === 'target');
             if (actual.length === 1 && plan.length === 1 && actual[0].unit === plan[0]
