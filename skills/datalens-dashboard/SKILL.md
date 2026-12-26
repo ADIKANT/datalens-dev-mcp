@@ -15,6 +15,8 @@ For a new report, redesign or migration, [map the decisions and interactions](re
 
 Apply the [dashboard defaults](references/decision-quality.md#widget-copy-and-calendars) without asking the user to repeat them. Keep titles stable, show source timestamps separately and use a shared time step for compatible trends. Include comparable periods on overview cards when supported by the data. For new Editor charts use [packaged templates](../datalens-editor/references/templates.md) and pass their placement into dashboard items. Preserve the current technology on edits. Use Wizard for standard new charts unless the request or a documented feature gap calls for Editor.
 
+Apply [tile alignment and table sizing](references/composition.md) when placing navigation, definitions or tables. End hint paragraphs without a final full stop. Preserve abbreviations and punctuation within a paragraph. A changing measure needs a matching visible label and unit.
+
 For a new dashboard or a color change, first allocate one [shared color plan](references/decision-quality.md#shared-color-plan) across the relevant widgets and tabs. Use `dl_authoring_defaults` with `explicit.color_plan`. Keep brand accents, signal colors, measures and separate category dictionaries distinct. Check marks and labels separately in both themes with and without filters. Follow [reading order and compact figures](references/decision-quality.md#reading-order-and-compact-figures).
 
 For new or edited titles, hints, filters and data status, apply [widget copy and calendars](references/decision-quality.md#widget-copy-and-calendars). Check the question each view answers, its denominator, and the next action. Keep the existing project language.

@@ -106,3 +106,16 @@ def test_cloud_recognizes_the_exact_fetch_response_without_enterprise_timing_fie
     assert data["code"] == "source_error" and data["provider_code"] == FETCH
     assert "source_issue" not in data and "has_params" not in data and "sql_query_count_verified" not in data
     assert data["failed_after_ms"] >= 0 and calls == [("getChartData", {"chartId": "chart"})]
+
+
+@pytest.mark.parametrize("reason,issue", [
+    ("Code: 497. DB::Exception: private-user requires SELECT (ACCESS_DENIED) (version 25.8)", "permission"),
+    ("Code: 497. DB::Exception: private-user requires SELECT", None),
+    ("private-message (ACCESS_DENIED)", None),
+])
+def test_nested_clickhouse_permission_requires_source_evidence(enterprise_26_10, monkeypatch, reason, issue):
+    body = {"code": FETCH, "details": {"sources": [{"exception": reason}]}}
+    calls = _reject(enterprise_26_10, monkeypatch, 427, body)
+    result = enterprise_26_10.invoke("chart_data", chart_id="chart", timing_only=True)
+    assert result["provider_code"] == FETCH and result.get("source_issue") == issue
+    assert len(calls) == 1 and "private-" not in str(result)

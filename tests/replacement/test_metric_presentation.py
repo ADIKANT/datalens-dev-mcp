@@ -366,3 +366,62 @@ def test_weekly_heading_uses_full_or_clipped_range_and_one_known_day():
     assert "29.12.25–04.01.26" in result["html"] and "2026-01-04" in result["tip"]
     assert "07.01–09.01" in result["html"] and "2026-01-09" in result["raw"][0][2]
     assert "18.01" not in result["html"] and "2026-01-18" not in str(result["raw"])
+
+
+def test_axis_owns_the_scale_for_each_mark_and_keeps_raw_values_on_hover():
+    def render(series, stacked=False, **style):
+        chart = compile_recipe("period_series", {
+            "metric": {}, "date": {}, "comparison": {},
+            "prepared_data": {"categories": ["A", "B", "C"], "stacked": stacked, "series": series},
+        }, style)["draft"]
+        return runtime(chart, width=640, focus="combo-bucket-0")
+
+    line = {"name": "Units", "type": "line", "values": [317000, 309000, 367000]}
+    result = render([line])
+    assert "тыс." in result["html"] and ">317</text>" in result["html"]
+    assert "317 000" in result["tip"] and "317000" in str(result["raw"])
+    hidden = render([line], axes_gridlines={"y_labels": False})
+    assert "тыс." not in hidden["html"] and "317 000" in hidden["html"]
+    pair = [{"name": name, "type": "bar", "values": [n, n, n]}
+            for name, n in (("A", 4100000), ("B", 3900000))]
+    html = render(pair)["html"]
+    assert "млн" in html and ">4,1</text>" in html and ">3,9</text>" in html
+    stacked = render(pair, stacked=True)
+    marks = re.findall(r'<text[^>]*font-weight="600"[^>]*>([^<]+)</text>', stacked["html"])
+    assert marks.count("8") == 3 and not any("млн" in mark for mark in marks)
+    exact = render([line], labels={"abbreviation": "none"})
+    assert "317 000" in exact["html"] and "тыс." not in exact["html"]
+    assert "4 100 000" in stacked["tip"] and "3 900 000" in stacked["tip"]
+    mixed = render([line, {**line, "name": "Cost", "axis": "right", "unit": "USD"}])
+    assert ">317</text>" in mixed["html"] and "317 000 USD" in mixed["tip"]
+    assert "тыс. USD" not in mixed["html"]
+
+
+def test_table_height_recommendation_counts_columns_and_bounded_visible_rows():
+    def table(columns, rows, **style):
+        return compile_recipe("native_detail_table", {
+            "dataset_id": "synthetic", "object_name": "Rows", "row_count": rows,
+            "columns": [{"field_guid": f"field-{i}"} for i in range(columns)],
+        }, style)["draft"]
+
+    wide = table(16, 6)
+    assert wide["placement"]["suggested_height"] >= 12
+    assert wide["placement"]["suggested_height"] > table(2, 2)["placement"]["suggested_height"]
+    assert table(16, 20000)["placement"]["suggested_height"] == table(16, 200)["placement"]["suggested_height"]
+    manual = table(16, 6, geometry={"height": 5})
+    assert manual["visual_contract"]["geometry"]["height"] == 5
+    assert manual["placement"]["suggested_height"] >= 12
+    with pytest.raises(ValueError, match="page_size"):
+        table(16, 6, table={"page_size": "5"})
+
+
+def test_hints_preserve_sentence_breaks_and_units_on_widget_and_table():
+    note = "Делим на 2. Округляем до 0,1.\n\nСумма в тыс. руб."
+    expected = note.replace("0,1.", "0,1")
+    draft = compile_recipe("editor_table", {
+        "object_name": "Totals", "template": "detail-table",
+        "columns": [{"key": "a", "label": "Amount", "kind": "number", "hint": note}],
+        "prepared_data": {"rows": [{"a": 200}]},
+    }, {"hint": {"text": note}})["draft"]
+    assert draft["placement"]["hint"]["text"] == expected
+    assert runtime(draft)["native"]["head"][0]["hint"] == expected

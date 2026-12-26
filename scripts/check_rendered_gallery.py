@@ -184,6 +184,11 @@ def gallery(root: Path, *, palette_only=False):
             "series": [{"type": "bar", "name": "Первый", "values": [12347, 11239]},
                        {"type": "bar", "name": "Второй", "values": second}],
         }, 325)
+    register("scaled-pairs", "period_series", {
+        "categories": dates(14),
+        "series": [{"type": "bar", "name": "Ordered", "values": [4100000] * 14},
+                   {"type": "bar", "name": "Shipped", "values": [3900000] * 14}],
+    }, 320)
     # Exercise each HTML renderer, including presets that normally read a Dataset.
     first, last = date(2024, 1, 1), date(2026, 1, 4)
     records = [{"Дата": (first + timedelta(days=i)).isoformat(), "Сумма": 10 + i % 7}
@@ -760,6 +765,21 @@ def inspect(page, rows, output, width, skin, palette, tables):
     failures = [item for item in state if any(item[1:5])]
     if failures:
         raise RuntimeError(f"Unexpected overflow or intersecting labels: {failures}")
+    scaled = page.locator("#scaled-pairs svg")
+    if scaled.evaluate("e => e.getBoundingClientRect().width") >= 800:
+        centers = scaled.evaluate("""svg => {
+          const labels = [...svg.querySelectorAll('text[font-weight="600"]')];
+          const bars = [...svg.querySelectorAll('rect')].filter(r => !r.hasAttribute('data-id'));
+          const center = r => r.x + r.width / 2;
+          return labels.length === 28 && bars.length === labels.length &&
+            labels.every((label,i) => {
+              const mark = bars[i].getBBox(), box = label.getBBox();
+              return label.textContent === (i % 2 ? '3,9' : '4,1') &&
+                Math.abs(center(box)-center(mark)) < 1 && box.y + box.height < mark.y;
+            });
+        }""")
+        if not centers:
+            raise RuntimeError("Scaled values must appear above the corresponding bars")
     for key, amounts in (("paired-bars", ["12 347", "12 358", "11 239", "11 248"]),
                          ("thin-stack", ["12 347", "158", "12 505", "11 239", "248", "11 487"])):
         actual = page.locator(f'#{key} svg text[font-weight="600"]').all_text_contents()

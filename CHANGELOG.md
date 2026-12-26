@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.19.0
+
+- Use a shared visible axis scale for large values on lines, columns and stacked totals. Keep precise values on hover and in exports. Fit paired labels to the available width.
+- Show the category, period and measure in heatmap tooltips. Keep sentence punctuation inside hints and remove paragraph-ending periods. Review titles that give a comparison without a measure.
+- Suggest a starting table height from the column count, visible rows, header and footer. Preserve manual geometry. Check navigation and filter reset at both ends of a long table.
+- Recognize an explicit ClickHouse access denial inside a chart source error without exposing exception text. Keep generic HTTP 427 failures unclassified.
+
 ## 1.18.1
 
 - Load the DataLens catalog once per Codex connection. Start a separate worker on each chat's first tool call, finish accepted calls on release and report failures without replay. Clients that use MCP `initialize` keep the regular stdio session.

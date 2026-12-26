@@ -544,3 +544,27 @@ def test_applying_group_review_survives_diff_and_save_without_replaying_a_write(
     same = site.invoke("object_diff", **args)
     assert same["ok"] and same["changed_field_count"] == 0 and not same["warnings"]
     assert [method for method, _ in site.calls if method != "getDashboard"] == ["updateDashboard"]
+
+
+def test_tooltip_and_heading_advice_follow_the_actual_display_surface():
+    from datalens_dev_mcp.authoring.advice import _widget_copy
+    from datalens_dev_mcp.editor.analysis import source_advice
+
+    def codes(source):
+        return {x["code"] for x in source_advice(source, "tabs/prepare.js")}
+
+    example = """module.exports={
+      render:()=>Editor.generateHtml('<td title="A">1</td>'),
+      tooltip:{renderer:event=>event.target?.getAttribute('title')}
+    };"""
+    assert "editor_tooltip_title_review" in codes(example)
+    assert "editor_tooltip_title_review" not in codes(example.replace("'title'", "'data-id'"))
+    assert "editor_tooltip_title_review" not in codes(example.replace("tooltip:", "other:"))
+    seen = []
+    _widget_copy({"title": "К прошлому году"}, "chart", lambda code, *_: seen.append(code),
+                 hint="One period. Two groups.\nAmounts in тыс.")
+    assert seen == ["widget_measure_missing"]
+    seen.clear()
+    _widget_copy({"title": "Заказы к прошлому году"}, "chart", lambda code, *_: seen.append(code),
+                 hint="One period. Two groups\nAmounts in тыс.")
+    assert not seen

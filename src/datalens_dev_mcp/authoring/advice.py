@@ -130,6 +130,12 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
             and _mapping(placement.get("title")).get("owner") == "widget"
         ):
             add("duplicate_title", "placement/title", "Заголовок уже показан внутри чарта.")
+        suggested = placement.get("suggested_height")
+        height = _mapping(contract.get("geometry")).get("height")
+        if type(suggested) is int and type(height) is int and height < suggested:
+            add("placement_height_review", "placement/suggested_height",
+                f"Для нового виджета предусмотрите {suggested} строк сетки. "
+                "В текущей высоте проверьте число целых строк и доступ к навигации.")
         hint = _mapping(contract.get("hint"))
         if (
             hint.get("enabled")
@@ -269,6 +275,10 @@ def _widget_copy(chart: Mapping, path: str, add, *, hint=None, prior=None) -> No
     title = chart.get("title")
     if isinstance(title, str) and re.search(r"\bна (?:конец|начало)\s*$", title, re.IGNORECASE):
         add("widget_title_incomplete", path + "/title", "Уточните период в заголовке, например на конец месяца.")
+    if isinstance(title, str) and re.fullmatch(
+            r"(?i)\s*(?:к (?:прошлому|предыдущему) (?:году|месяцу|периоду)|year over year|vs\.? last year)\s*", title):
+        add("widget_measure_missing", path + "/title",
+            "Укажите сравниваемый показатель. При смене показателя обновляйте видимый заголовок.")
     if isinstance(hint, str):
         if isinstance(title, str) and _copy_key(hint) and _copy_key(title) == _copy_key(hint):
             add("widget_hint_repeats_title", path + "/hint",

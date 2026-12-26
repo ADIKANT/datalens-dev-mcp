@@ -2,6 +2,10 @@
 
 Count visible titles in each active widget tab, including tables and alternate charts. A saved name alone can be invisible. On `widget_title_hidden_review`, look for a visible heading in the content first. Keep the widget title hidden for a verified body heading or a standalone key. Restore the native title for an otherwise unnamed analytical view within scope. Recheck the resulting body height and neighboring cards.
 
+For navigation tiles, center the whole link inside a consistent target. Remove heading margins that push the label down. Group related destinations under clear headings. Test every link, focus and wrapped title. Keep definitions and adjacent KPIs on the same top and bottom edges. Check auto-height after rendering and reflow all affected neighbors together.
+
+For a new table use the compiled `placement.suggested_height`. For custom tables allow space for wrapped headings, totals, toolbar, visible groups and paging. Aim to show a short complete list without vertical scrolling. Verify the final row, first and last page and expanded state. Keep existing manual heights until a layout change is requested.
+
 Keep the overall dashboard title hidden by default. Typed `dashboard.settings.hide_dash_title=true` becomes `data.settings.hideDashTitle=true` inside the native dashboard entry. Check it in the prepared request, after saving and after publication, especially when copying a dashboard snapshot. A `dashboard_title_visible` warning identifies the imported setting. Keep object names, tab names, individual widget titles and the data horizon. Omit a banner that only repeats the object name. Preserve explicit choices and unrelated settings on updates.
 
 - A new typed dashboard uses `dashboard.tabs[].items[]`; every item has `kind` and `at: [x, y, width, height]`. Charts and external selectors use `chart_id` and `title` (values below are synthetic):

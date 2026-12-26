@@ -7,6 +7,8 @@ description: Use for DataLens SQL Editor queries, reviewed execution of saved or
 
 Start in the exact project. Follow [authorized scope](../datalens-dashboard/references/authorized-scope.md) and [installation checks](../datalens-maintenance/references/boundaries.md#one-active-installation). Confirm the actual account, workbook, connection, engine, environment, business date and RLS. Use `dl_capabilities` to check the [active contract](../datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract) for the requested saved or raw execution method. If unavailable, retain the SQL and report the limitation. An Editor source or a Dataset preview cannot authorize a SQL execution. Do not change an access mode to make a query run.
 
+For slow ClickHouse dashboards, time selector and chart queries separately. Compare default, selective and reset states against the same snapshot. Test a distinct option set at the full dependency grain and aggregate additive facts before large joins. Preserve security filters, join multiplicity, nulls and period boundaries. Verify sorted row sets and totals, including missing keys. Alternate plans after warm-up, record median and range, build cost and read volume. A selective filter can make early grouping slower. Short-lived session tables permit isolated load checks. A permanent summary needs its own refresh and access design.
+
 ## Separate a definition from an execution
 
 Check [SQL Editor placement and parameters](references/results.md#placement-and-parameters) before selecting a connection, binding or argument type.

@@ -160,7 +160,10 @@ def test_standalone_kpi_defers_title_and_hint_to_placement(tmp_path):
 
 def test_plain_chart_keeps_native_default_and_explicit_placement_wins(tmp_path):
     item = {"kind": "chart", "hint": "Completed orders in the selected period.", "chart_id": "wizard-id", "title": "Native orders", "at": [0, 0, 12, 8]}
-    assert assemble(item)["items"][0]["data"]["hideTitle"] is False
+    native = assemble(item)["items"][0]["data"]
+    assert native["hideTitle"] is False
+    assert native["tabs"][0]["hint"] == "Completed orders in the selected period"
+    assert item["hint"].endswith(".")
     draft = compile_kpi(tmp_path)
     item.update(presentation=draft["visual_contract"], show_title=True, hint="Explicit help")
     before = deepcopy(item)
