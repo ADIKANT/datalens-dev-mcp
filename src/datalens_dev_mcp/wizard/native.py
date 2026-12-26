@@ -8,6 +8,7 @@ from copy import deepcopy
 from typing import Any
 
 from datalens_dev_mcp.api.schemas import OperationRegistry, ProviderValidator, resolve
+from datalens_dev_mcp.assets.hints import hint_text
 from datalens_dev_mcp.wizard.roundtrip import validate_layer_ids
 
 WIZARD_VISUALIZATIONS = frozenset({
@@ -486,7 +487,7 @@ def _style_options(spec, visual, fields, options):
     styles = spec.get("column_styles", {})
     if not isinstance(styles, Mapping) or not all(isinstance(row, Mapping) for row in styles.values()):
         raise ValueError("wizard/column_styles: expected a column mapping")
-    hints = {guid: row["hint"] for guid, row in styles.items() if "hint" in row}
+    hints = {guid: hint_text(row["hint"]) for guid, row in styles.items() if "hint" in row}
     if fields and hints:
         columns = deepcopy(visual["columns"])
         for item in columns["items"]:

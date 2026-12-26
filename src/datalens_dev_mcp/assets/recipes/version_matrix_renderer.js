@@ -11,21 +11,21 @@ module.exports = function renderVersionMatrix(data, config) {
   const columns = [{
     key: 'current',
     headers: [en ? 'Current' : 'Текущий'],
-    hint: en ? 'Value for the selected period.' : 'Значение за выбранный период.'
+    hint: en ? 'Value for the selected period' : 'Значение за выбранный период'
   }, {
     key: 'previous',
     headers: [en ? 'Previous' : 'Предыдущий'],
-    hint: en ? 'Value for the comparison period.' : 'Значение за период сравнения.'
+    hint: en ? 'Value for the comparison period' : 'Значение за период сравнения'
   }, {
     key: 'delta',
     headers: ['Δ'],
-    hint: en ? 'Current minus previous.' : 'Текущее значение минус предыдущее.'
+    hint: en ? 'Current minus previous' : 'Текущее значение минус предыдущее'
   }, {
     key: 'relative',
     headers: ['Δ %'],
     hint: en ?
-      'Change divided by the absolute previous value, in percent. Undefined for zero.' :
-      'Разница в процентах от модуля предыдущего значения. При нулевой базе процент не определен.'
+      'Change divided by the absolute previous value, in percent. Undefined for zero' :
+      'Разница в процентах от модуля предыдущего значения. При нулевой базе процент не определен'
   }];
 
   // Модуль предыдущего значения сохраняет направление изменения при отрицательной базе.
@@ -320,6 +320,7 @@ module.exports = function renderVersionMatrix(data, config) {
     tooltip: {
       renderer: Editor.wrapFn({
         fn: function(event, prepared, numeric, descriptions) {
+          // @include hintText
           const tipStyle = '__TIP_STYLE__';
           // Экранируем текст из источника до вставки в разметку.
           const escape = value => String(value ?? '').replace(/&/g, '&amp;')
@@ -334,7 +335,7 @@ module.exports = function renderVersionMatrix(data, config) {
               '<div style="' + tipStyle +
               ';max-width:320px;overflow-wrap:anywhere"><strong>' +
               (column.headers || []).map(escape).join('<br>') + '</strong><div>' +
-              escape(column.hint) + '</div></div>');
+              escape(hintText(column.hint)) + '</div></div>');
           }
           const match = id.match(/^matrix-cell-(\d+)-(\d+)$/);
           if (!match) return '';
@@ -348,7 +349,7 @@ module.exports = function renderVersionMatrix(data, config) {
             status === 'missing' && !numeric ? '-' : String(cell.value ?? '—');
           const description = Object.hasOwn(descriptions, status) ?
             descriptions[status] : descriptions.unknown;
-          const context = cell.tooltip || cell.provenance || '';
+          const context = hintText(cell.tooltip) || cell.provenance || '';
           return Editor.generateHtml('<div style="' + tipStyle + '"><strong>' + escape(row
               .label) +
             '</strong><div>' + (column.headers || []).map(escape).join('<br>') +

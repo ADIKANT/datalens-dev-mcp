@@ -4,6 +4,8 @@ import json
 from importlib.resources import files
 from textwrap import indent
 
+from datalens_dev_mcp.assets.hints import ABBREVIATIONS
+
 # Opaque marks, checked against both reference surfaces. These are not text colors.
 SERIES_PALETTE = (
     "#2385E7", "#C37A1A", "#A06ADA", "#1698A4", "#D34DCE", "#978C28",
@@ -48,6 +50,7 @@ def expand_fragments(template: str) -> str:
         "// @include comparisonFormat": "comparison_format.js",
         "// @include dataMessages": "data_status.js",
         "// @include labelInk": "label_ink.js",
+        "// @include hintText": "hint_text.js",
         "// @include themeInk": "theme_ink.js",
     }
     sections = []
@@ -56,7 +59,9 @@ def expand_fragments(template: str) -> str:
             prefix = line[:len(line) - len(line.lstrip())]
             name = fragments[line.strip()]
             source = root.joinpath(name).read_text(encoding="utf-8")
-            if name == "series_colors.js":
+            if name == "hint_text.js":
+                source = source.replace("__ABBREVIATIONS__", ABBREVIATIONS)
+            elif name == "series_colors.js":
                 source = source.replace("__SERIES_PALETTE__", json.dumps(SERIES_PALETTE))
                 source = source.replace("__SIGNAL_COLORS__", json.dumps(SIGNALS))
             sections.append(indent(source, prefix))

@@ -91,6 +91,49 @@ Editor.generateHtml('<span data-id="mode" style="' + button + '">List</span>');"
     assert not warnings(control + "\nmodule.exports = {events: {click: wrapped}}")
 
 
+def test_editor_tab_link_review_only_for_query_only_anchor_destinations():
+    from datalens_dev_mcp.editor.analysis import source_advice
+
+    def review(markup, path="tabs/prepare.js"):
+        source = "const label = 'Go';\nconst body = " + markup + ";\nEditor.generateHtml(body);"
+        return [w for w in source_advice(source, path) if w["code"] == "editor_query_link_review"]
+
+    link = '<a href="?tab=example">Go</a>'
+    for value in ("'" + link + "'", json.dumps(link), "`<A HREF = '?tab=${key}'>Go</A>`",
+                  """'<a class="' + name + '" href="?tab=' + key + '">Go</a>'"""):
+        result = review(value)
+        assert len(result) == 1 and result[0]["path"] == "tabs/prepare.js/2"
+        assert "example" not in str(result)
+    for value in (link.replace("?", "https://example.org/report?"), link.replace("href", "data-href"),
+                  '<span href="?tab=example">Go</span>', '<a title="href=?tab=example">Go</a>',
+                  '[Go](?tab=example)', 'href="?tab=example"'):
+        assert not review(json.dumps(value))
+    assert not review("""'<a href="' + base + '?tab=' + key + '">Go</a>'""")
+    assert not review(json.dumps(link), "tabs/sources.js")
+    assert not source_advice("const sample = " + json.dumps(link), "tabs/prepare.js")
+
+
+def test_editor_pager_review_distinguishes_button_order_from_screen_position():
+    from datalens_dev_mcp.editor.analysis import source_advice
+
+    def review(source):
+        return [w for w in source_advice(source, "tabs/prepare.js") if w["code"] == "editor_paging_review"]
+
+    page = """const buttons = '<div data-id="first" style="order:5">First</div>';
+const render = () => Editor.generateHtml(
+  '<div style="flex:1;overflow:auto">' + rows + '</div>' + buttons);
+const events = {click: () => Chart.setState({...state, pageNumber: 1})};"""
+    result = review(page)
+    assert len(result) == 1 and result[0]["path"] == "tabs/prepare.js/3"
+    assert "data-id" in result[0]["message"]
+    fixed = page.replace("  '<div", "  buttons + '<div").replace(" + buttons);", ");")
+    assert not review(fixed)
+    assert not review(page.replace("overflow:auto", "overflow:hidden"))
+    assert not review(page.replace("pageNumber", "selected"))
+    assert not review(page.replace("Chart.setState", "save"))
+    assert not review(page.replace("click:", "tooltip:"))
+
+
 def test_selector_advice_follows_the_member_and_ignores_unrelated_edits():
     from test_authoring_standards import _item
 

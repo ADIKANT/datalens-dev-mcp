@@ -35,24 +35,25 @@ def test_only_observed_headers_and_statuses_are_generated():
 
 
 def test_hover_describes_the_column_after_grouping_and_calendar_sort():
-    matrix = {"columns": [{"headers": ["Status", "A"], "hint": "A < B"},
+    matrix = {"columns": [{"headers": ["Status", "A"], "hint": "A < B."},
                           {"headers": ["Status", "B"], "hint": "Other"}],
               "rows": [{"label": "X", "cells": [{"value": 0}, {"value": 1}]}]}
     config = list_recipes()["comparison_matrix"]["visual_contract"]
     result = _run_renderer("version_matrix_renderer.js", matrix, config, target_id="matrix-head-1-0")
     assert 'data-id="matrix-head-1-0"' in result["html"]
-    assert "A &lt; B" in result["tooltip"] and "Other" not in result["tooltip"]
+    assert "A &lt; B</div>" in result["tooltip"] and "Other" not in result["tooltip"]
     assert "Status<br>A" in result["tooltip"] and "\u00b7" not in result["tooltip"]
     assert 'data-id="matrix-head-0-0"' not in result["html"]  # The parent spans two different hints.
 
     numeric = {"rows": [{"label": "X", "previous": -5, "current": 0}]}
     delta = _run_renderer("version_matrix_renderer.js", numeric, config, target_id="matrix-head-0-3")
     assert "модуля предыдущего" in delta["tooltip"] and "нулевой базе" in delta["tooltip"]
+    assert "значения. При" in delta["tooltip"] and "не определен</div>" in delta["tooltip"]
 
     weekly = {"weeks": [{"date_from": "2026-01-05", "date_to": "2026-01-11"},
                         {"date_from": "2025-12-29", "date_to": "2026-01-04", "observed_from": "2026-01-01"}],
               "rows": [{"label": "X", "values": [20, 0]}]}
-    weekly["weeks"][1]["hint"] = "A < B"
+    weekly["weeks"][1]["hint"] = "A < B."
     config = list_recipes()["weekly_totals_table"]["visual_contract"]
     config["labels"]["unit"] = "kW\u00b7h"
     result = _run_renderer("weekly_totals_renderer.js", weekly, config, target_id="weekly-head-0")
@@ -61,6 +62,32 @@ def test_hover_describes_the_column_after_grouping_and_calendar_sort():
     assert 'data-id="weekly-head-0"' in result["html"]
     assert "2026-01-01" in result["tooltip"] and "2026-01-04" in result["tooltip"]
     assert "2026-01-05" not in result["tooltip"]
+    total = _run_renderer("weekly_totals_renderer.js", weekly, config, target_id="weekly-head-total")
+    assert "недели. Если" in total["tooltip"] or "Сумма значений" in total["tooltip"]
+    assert ".<br>" not in total["tooltip"]
+
+
+def test_authored_paragraphs_match_in_native_and_dynamic_hints_without_rewriting_data():
+    from datalens_dev_mcp.assets.hints import hint_text
+
+    note = "Считаем за месяц.\r\nДелим на 2,5.  \r\n\r\nСумма в тыс. руб.\n\nДальше...\n\nГотово."
+    expected = note.replace("2,5.", "2,5").removesuffix(".")
+    assert hint_text(note) == expected
+    assert hint_text("В п. п.\n\nДоля, ед.") == "В п. п.\n\nДоля, ед."
+    assert hint_text("Сеть.\n\nhttps://example.org/data.") == "Сеть\n\nhttps://example.org/data."
+    assert hint_text("Пояснение.\n\n```\nData.\n```") == "Пояснение\n\n```\nData.\n```"
+    value = {"value": "v1.", "tooltip": note, "provenance": "Source."}
+    data = {"columns": [{"headers": ["Release."]}], "rows": [{"label": "X", "cells": [value]}]}
+    config = list_recipes()["comparison_matrix"]["visual_contract"]
+
+    def tip():
+        return _run_renderer("version_matrix_renderer.js", data, config,
+                             target_id="matrix-cell-0-0")["tooltip"]
+
+    rendered = tip()
+    assert expected in rendered and "v1.</div>" in rendered and "Release.</div>" in rendered
+    value.pop("tooltip")
+    assert "Source.</div>" in tip()
 
 
 def test_weekly_uses_locale_and_wraps_the_sticky_key():

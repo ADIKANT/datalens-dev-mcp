@@ -11,8 +11,8 @@ from datalens_sdk.converter.dashboard import DashboardConverter
 
 from datalens_dev_mcp.api.private import persistent_asset_url
 from datalens_dev_mcp.api.schemas import OperationRegistry
+from datalens_dev_mcp.assets.hints import hint_text
 from datalens_dev_mcp.authoring.profiles import _deep_merge, get_authoring_defaults, normalize_presentation
-from datalens_dev_mcp.authoring.visual_advice import hint_text
 from datalens_dev_mcp.dashboard.native import PAGE_SETTINGS, STYLES, complete_tab, item_style, page_settings
 
 _DATASET_KINDS = frozenset({"dimension", "measure"})

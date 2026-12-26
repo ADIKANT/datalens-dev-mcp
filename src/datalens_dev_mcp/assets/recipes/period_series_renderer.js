@@ -1216,6 +1216,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
       renderer: Editor.wrapFn({
         args: [chartData, presentation],
         fn: function(event, data, presentation) {
+          // @include hintText
           // @include legendFocus
           const focus = legendFocus(data);
           if (focus >= 0) data = {
@@ -1364,7 +1365,7 @@ module.exports = function renderPeriodSeries(prepared, presentation) {
 
           let body = '';
           if (id === 'chart-hint') {
-            body = escapeHtml(data.subtitle);
+            body = escapeHtml(hintText(data.subtitle));
           } else if (/^combo-bucket-\d+$/.test(id)) {
             const index = Number(id.slice('combo-bucket-'.length));
             if (index >= data.categories.length) return null;
