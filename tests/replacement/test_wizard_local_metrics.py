@@ -83,7 +83,7 @@ def test_native_indicator_colors_and_table_bars_follow_the_field():
     assert one["colors"]["settings"]["mountedColors"] == {"Revenue": color}
     grid = visual(
         "flat_table", roles={"columns": ["date-guid", "revenue-guid"]},
-        column_styles={"revenue-guid": {"hint": "After returns", "bars": {"positive": color, "negative": "#BF3030"}}},
+        column_styles={"revenue-guid": {"hint": "After returns.", "bars": {"positive": color, "negative": "#BF3030"}}},
     )
     first, second = grid["columns"]["items"]
     assert "barsSettings" not in first

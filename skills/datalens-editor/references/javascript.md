@@ -92,7 +92,14 @@ For an Advanced indicator that exports data, test populated, zero, empty and fai
 - Measure the final label at the actual font size. Compare it with center spacing, plot edges, neighboring labels and line paths on each render. Try the center above its own bar first. Thin complete groups before moving labels to another row. On narrow screens keep marks, hover targets and export available. On expansion restore every label that fits. Check both close and widely separated values.
 - Compare like periods at the same grain and filter scope. For a composition tooltip show count, share and signed growth in the count. Use `(current - previous) / previous` for a positive comparable base. Explicitly identify that base. Explain zero, missing, nonadjacent or partial periods instead of showing invented growth. A change in share uses percentage points. Preserve the denominator under legend focus.
 - Use the same tooltip structure for a matrix cell as for a point. Show category and period, then measure and value with its unit. Anchor on a stable cell ID, with one hover target for padding and digits. Avoid a second browser title. End each explanatory paragraph without a final full stop. Keep sentences inside it punctuated and preserve abbreviations.
-- Test first, next, last, first, previous at the lower boundary, then change a filter, reset and resize. Check actual first and last row keys, counter and scroll position. A zero page index is valid. Give the footer its own space outside the scrolling rows. Changing pages must leave the active sort and measure intact.
+
+## Links and paging
+
+For `editor_query_link_review`, check the rendered anchor. Editor can reject a query-only destination such as `?tab=details` that works in a native Markdown link. Take the absolute dashboard URL and tab ID from the verified target. Preserve intentional filters, encode parameter values and omit temporary viewer state. Rebind and retest the URL when copying between installations.
+
+For `editor_paging_review`, test the published widget. Scroll down, go to the last page, then return to the first. Check the first and last row keys, counter and scroll position. Also try next, previous, the lower boundary, a partial last page, a filter change, reset and resize. Zero is a valid page index. Keep the active sort and measure on page changes.
+
+If the handler receives the `data-id` of a row when the viewer clicks a button, check the HTML order. In a column flex container place the controls before the variable list in the markup. Put them below the list visually with CSS `order`. Reserve their height outside the scrolling area. For example, assemble `controls + heading + list` with `order:3;flex:none` on the controls and `min-height:0;flex:1;overflow:auto` on the list. Verify clicks on both the symbol and its padding in the viewer. A test that passes the expected button ID directly skips hit testing.
 
 ## Specialized views
 

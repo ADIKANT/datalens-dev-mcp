@@ -17,32 +17,14 @@ from datalens_dev_mcp.authoring.models import list_or_empty as _array
 from datalens_dev_mcp.authoring.models import mapping_or_empty as _mapping
 from datalens_dev_mcp.authoring.series import SERIES_CHARTS, measure_axis
 
-_ABBREVIATION = re.compile(
-    r"(?i)(?:\.|\b(?:тыс|руб|шт|ед|г|т|п|д|др|мин|сек|ч|кв|мес|см|рис|etc|e\.g|i\.e))\.$"
-)
-
-
-def hint_text(value):
-    """Format paragraph endings in authored explanations, preserving units and data."""
-    if not isinstance(value, str) or "." not in value:
-        return value
-
-    def paragraph(match):
-        line = match[0]
-        if _ABBREVIATION.search(line) or "://" in line or line.startswith(("```", "    ")):
-            return line
-        return line[:-1]
-
-    return re.sub(r"(?m)^[^\r\n]+\.(?=[ \t]*\r?$)", paragraph, value)
-
-
 # One short, observable check per family. Compiling an artifact never establishes these results.
 _RENDER_CHECKS = {
     "period_series": "Сузьте и снова расширьте тот же виджет. Сравните ширину страницы, виджета и SVG. "
                      "Сверьте шкалу и подсказки. Короткие числа ставьте над своими столбцами без повторения масштаба. "
                      "Выберите ряд в легенде, измените размер и верните все ряды. Постоянную цель подпишите один раз.",
     "category_chart": "Проверьте длинные названия и крайние значения при сужении. В группах выберите ряд и верните все. "
-                      "Подпишите долю над концом полосы. Сверьте число и исходный итог до выбора и после него.",
+                      "Подпишите долю над концом полосы. Сверьте число и исходный итог до выбора и после него. "
+                      "Если есть страницы, перейдите в конец и обратно. Сверьте первую группу и прокрутку.",
     "part_to_whole": "Сверьте долю с числом и итогом. У секторов проверьте выбор и снятие выделения через легенду. "
                      "На карте блоков переключитесь в список и обратно, проверьте малые и нулевые группы.",
     "distribution": "Измените размер и проверьте крайние точки и подписи осей. При выборе ряда сохраняйте "
@@ -58,7 +40,8 @@ _RENDER_CHECKS = {
     "source_status": "Измените ширину и проверьте полные даты, часовые пояса и состояние без данных.",
 }
 _TABLE_CHECK = ("Проверьте один видимый заголовок и посчитайте целые строки под шапкой. "
-                "Сверьте итог и выгрузку. Проверьте сортировку и возврат с последней страницы на первую.")
+                "Сверьте итог и выгрузку. После сортировки перейдите на последнюю страницу и вернитесь на первую. "
+                "Проверьте ключ первой строки, счетчик и прокрутку.")
 
 
 def render_check(recipe):

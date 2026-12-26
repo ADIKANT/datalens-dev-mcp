@@ -425,3 +425,11 @@ def test_hints_preserve_sentence_breaks_and_units_on_widget_and_table():
     }, {"hint": {"text": note}})["draft"]
     assert draft["placement"]["hint"]["text"] == expected
     assert runtime(draft)["native"]["head"][0]["hint"] == expected
+
+    series = compile_recipe("period_series", {
+        "metric": {"label": "Amount"}, "date": {}, "comparison": {},
+        "prepared_data": {"categories": ["A", "B"], "subtitle": note,
+                          "series": [{"name": "Sales", "type": "line", "values": [5, 8]}]},
+    }, {"visible_title": {"visible": True, "owner": "body"}, "hint": {"enabled": True, "owner": "body"}})["draft"]
+    result = runtime(series, focus="chart-hint")
+    assert 'data-id="chart-hint"' in result["html"] and expected in result["tip"]

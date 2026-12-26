@@ -169,6 +169,7 @@ module.exports = function renderWeeklyTotals(data, config) {
       renderer: Editor.wrapFn({
         args: [prepared, config, rows.some(row => row.total !== undefined)],
         fn: function(event, prepared, presentation, sourceTotals) {
+          // @include hintText
           // @include displayNumber
           // @include isoWeek
           const tipStyle = '__TIP_STYLE__';
@@ -185,14 +186,15 @@ module.exports = function renderWeeklyTotals(data, config) {
             if (head[1] === 'total') {
               const provided = presentation.table.totals_additive === false || sourceTotals;
               lines.push(provided ? (en ?
-                  'Total for the selected weeks. Source totals take precedence.' :
-                  'Итог за выбранные недели. Если источник передает итог, показано его значение.'
+                  'Total for the selected weeks. Source totals take precedence' :
+                  'Итог за выбранные недели. Если источник передает итог, показано его значение'
                 ) :
-                (en ? 'Sum of the available weekly values.' :
-                  'Сумма значений за недели с данными.'));
+                (en ? 'Sum of the available weekly values' :
+                  'Сумма значений за недели с данными'));
             } else if (week) {
               const range = weekDates(week).join(' – ');
-              const label = week.hint || week.label || week.key || (en ? 'Week' : 'Неделя');
+              const label = hintText(week.hint) || week.label || week.key || (en ? 'Week' :
+                'Неделя');
               lines.push(label, range);
             } else return '';
             if (unit && !['from_field', 'count'].includes(unit)) lines.push(unit);

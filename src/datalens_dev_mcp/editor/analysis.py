@@ -213,8 +213,9 @@ def _unmixed_text(fragment: Node, html: bool) -> bool:
 
 
 _HTML_PARTS = re.compile(
-    rb"""<([a-z][\w:-]*)(?=\s|$)|[>"']|(?<!\S)(rel|vector-effect|data-role)\s*=""", re.IGNORECASE,
+    rb"""<([a-z][\w:-]*)(?=\s|$)|[>"']|(?<!\S)(rel|vector-effect|data-role|href)\s*=""", re.IGNORECASE,
 )
+_QUERY_LINK = re.compile(rb"""\s*(?:\\?['"]\s*)?\?""")
 
 
 def _unsupported_attributes(nodes) -> dict[bytes, int]:
@@ -244,6 +245,12 @@ def _unsupported_attributes(nodes) -> dict[bytes, int]:
                 if (attr == b"data-role" or (attr == b"rel" and tag == b"a")
                         or (attr == b"vector-effect" and tag in _SVG_ELEMENTS)):
                     found.setdefault(attr, fragment.start_byte + part.start())
+                elif attr == b"href" and tag == b"a":
+                    # Escaped quotes split a JS string into several fragments. Stay
+                    # within this literal so an interpolated base URL stays opaque.
+                    offset = fragment.start_byte + part.end() - fragment.parent.start_byte
+                    if _QUERY_LINK.match(fragment.parent.text, offset):
+                        found.setdefault(attr, fragment.start_byte + part.start())
     return found
 
 
@@ -252,6 +259,36 @@ _CANVAS_FLOOR = re.compile(rb"(?:^|[;'\x22\s])min-width\s*:\s*(?:[1-9]\d{2,}px\b
 _ACTION_PROPERTY = Query(
     LANGUAGE, "[(pair key: (_) @key) (method_definition name: (_) @key)]",
 )
+
+
+def _paging_footer(nodes, fragments):
+    """Find scroll container + sibling in paged HTML. Only the viewer can confirm the click target."""
+    for node in nodes:
+        if node.type != "call_expression":
+            continue
+        fn = node.child_by_field_name("function")
+        if not fn or fn.text != b"Chart.setState":
+            continue
+        args = node.child_by_field_name("arguments")
+        if any(key.text.strip(b"'\"").lower() in {b"page", b"pagenumber", b"pageindex"}
+               for arg in args.named_children if arg.type == "object"
+               for item in arg.named_children if (key := item.child_by_field_name("key"))):
+            break
+    else:
+        return None
+    for fragment, text in fragments:
+        if not re.search(rb"<div\b[^>]*\boverflow(?:-y)?\s*:\s*(?:auto|scroll)\b", text):
+            continue
+        expr = fragment.parent
+        while expr.parent and expr.parent.type == "binary_expression":
+            expr = expr.parent
+            right = expr.child_by_field_name("right")
+            if right.type != "identifier" or expr.child_by_field_name("operator").text != b"+":
+                continue
+            suffix = expr.child_by_field_name("left").child_by_field_name("right")
+            if suffix and suffix.type == "string" and suffix.text[1:-1].rstrip().lower().endswith(b"</div>"):
+                return right
+    return None
 
 
 def _widget_advice(root, nodes, lines, add):
@@ -282,6 +319,13 @@ def _widget_advice(root, nodes, lines, add):
                 break
 
     keys = {n.text.strip(b"'\"").lower() for n in QueryCursor(_ACTION_PROPERTY).captures(root).get("key", ())}
+    if b"click" in keys and keys.intersection({b"page", b"pagenumber", b"pageindex"}):
+        footer = _paging_footer(nodes, fragments)
+        if footer and any(b"data-id" in text for _, text in fragments):
+            add("editor_paging_review", bisect_right(lines, footer.start_byte),
+                "Перейдите в конец и вернитесь в начало. Сверьте первую строку и позицию прокрутки. "
+                "Если нажатие получает data-id строки, поместите кнопки перед списком в HTML "
+                "и оставьте их внизу через CSS order.")
     # Detect actual title reads inside the tooltip, not text in comments or other handlers.
     if b"tooltip" in keys:
         for node in nodes:
@@ -488,11 +532,15 @@ def source_advice(source: str, path: str) -> list[dict[str, str]]:
         for n in nodes
     )
     if html and path.endswith("/prepare.js") and not root.has_error and (
-        "<svg" in lowered or "cursor" in lowered or "tooltip" in lowered
+        "<svg" in lowered or "cursor" in lowered or "tooltip" in lowered or "overflow" in lowered
     ):
         _widget_advice(root, nodes, lines, add)
-    if html and ("rel" in lowered or "vector-effect" in lowered or "data-role" in lowered):
+    if html and ("rel" in lowered or "vector-effect" in lowered or "data-role" in lowered or "href" in lowered):
         positions = _unsupported_attributes(nodes)
+        if b"href" in positions and path.endswith("/prepare.js"):
+            add("editor_query_link_review", bisect_right(lines, positions[b"href"]),
+                "Editor.generateHtml может отклонить ссылку, которая начинается с вопросительного знака. "
+                "Возьмите полный адрес открытого дашборда, укажите нужную вкладку и проверьте переход.")
         if b"data-role" in positions:
             add("js_html_attribute", bisect_right(lines, positions[b"data-role"]),
                 "DataLens Cloud отклоняет атрибут data-role. Уберите его. "

@@ -12,6 +12,7 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from datalens_dev_mcp.api.errors import InputContractError
+from datalens_dev_mcp.assets.hints import hint_text
 from datalens_dev_mcp.assets.recipes import ACTUAL, TARGET
 from datalens_dev_mcp.authoring.colors import series_colors, wizard_colors
 from datalens_dev_mcp.authoring.models import DraftBundle
@@ -25,7 +26,7 @@ from datalens_dev_mcp.authoring.template_bindings import (
     template_layouts,
     template_params,
 )
-from datalens_dev_mcp.authoring.visual_advice import hint_text, render_check
+from datalens_dev_mcp.authoring.visual_advice import render_check
 
 
 @lru_cache(maxsize=32)

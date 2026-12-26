@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.19.1
+
+- Check query-only Editor links and paging controls that follow a scrolling list. Verify the row key and scroll position when returning to the first page.
+- Apply the same paragraph endings to Wizard column hints and Editor tooltips on matrices, weekly totals and time series. Keep abbreviations, line breaks within a paragraph and original cell values.
+
 ## 1.19.0
 
 - Use a shared visible axis scale for large values on lines, columns and stacked totals. Keep precise values on hover and in exports. Fit paired labels to the available width.
