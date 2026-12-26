@@ -58,6 +58,26 @@ Keep the overall dashboard title hidden by default. Typed `dashboard.settings.hi
 - A fixed semantic matrix status legend is not a dynamic series legend and remains visible. Cumulative comparison may intentionally overlap periods.
 - Create object graphs in explicit `depends_on` order. There is no fixed 25-object ceiling and no claim of batch atomicity.
 
+## Place compiled charts on a new dashboard
+
+For a new layout or a requested rebuild, pass `adaptive_layout` alongside the draft's `dashboard` or `snapshot`. Populate `charts` with the saved chart IDs and each recipe's returned `placement`. Keep the ID, family and placement together. The plugin can then reserve the largest suggested height in a group of widget tabs, move affected rows below it and give an adjacent definition and KPI the same fixed frame. A title owned by the chart body hides the widget title only for a single chart. Review the actual wire preview and check for a single visible title in every state.
+
+```json
+{
+  "adaptive_layout": {
+    "charts": [
+      {"chart_id": "table_id", "family": "interactive_table", "placement": {"suggested_height": 15}},
+      {"chart_id": "card_id", "family": "kpi_sparkline", "placement": {"title": {"owner": "body"}}}
+    ],
+    "optimize_selectors": true
+  }
+}
+```
+
+Leave out the option for an exact snapshot copy. On Enterprise 26.10 an immediate dataset list already loads when mounted. In a new typed group, the plugin defaults `update_on_change` to false for that case. An explicit setting wins. On import, `optimize_selectors` opts into this change. Keep groups with Apply intact. Check that a selection refreshes dependent options, that a cleared value restores the original options and that all consumers finish in both states. Measure time to unlocked controls separately from opening a populated list and rendering its charts.
+
+If a navigation tab consists entirely of local Markdown links, compile the complete tab with `tab_navigation` when a responsive menu is requested. Include its placement in the same draft. The plugin checks the original labels, sections and target tabs. Read the new dashboard ID from the save result. Bind that ID to the declared global parameter, check the single change with `dl_object_diff`, save with the observed revision and read back before publishing. The preview before binding shows labels without active links. Verify that every link stays on the intended dashboard. Preserve any extra text or interactive content in its existing layout.
+
 ## Compact edits to existing tabs
 
 `items` and `globalItems` are separate native collections. For a global external

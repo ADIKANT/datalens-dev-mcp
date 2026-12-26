@@ -31,11 +31,17 @@ function publishChartData(data, config, recipe) {
     const series = data.series || [];
     const paired = compare && series.some(item =>
       item.comparisonEnabled !== false && item.comparisonValues?.length);
-    rows.push(paired ? [period, measure, value, previousDate, previous] : [period, measure, value]);
+    const parts = data.normalized && series.length && series.every(item => item.counts);
+    const header = [period, measure, parts && data.countLabel || value];
+    if (parts) header.push(en ? 'Share' : 'Доля');
+    if (paired) header.push(previousDate, previous);
+    rows.push(header);
     for (const item of series) {
       (data.categories || []).forEach((label, i) => {
         const current = data.hasCurrentData === false ? null : item.values?.[i] ?? null;
         const row = [data.currentRanges?.[i] || interval(label), item.name ?? measure, current];
+        if (parts) row.splice(2, 0, data.hasCurrentData === false ? null : item.counts[i] ??
+          null);
         if (paired) {
           const prior = item.comparisonEnabled === false ? null : item.comparisonValues?.[i];
           const base = data.comparisonRanges?.[i] || interval(data.comparisonCategories?.[i]);
@@ -83,6 +89,19 @@ function publishChartData(data, config, recipe) {
       ];
       rows.push([row.label, ...cells]);
     }
+  } else if (recipe === 'interactive_table' || recipe === 'diverging_bars') {
+    const header = (data.columns || []).map(column => column.label);
+    const ranked = recipe === 'diverging_bars';
+    if (ranked) header.unshift(data.dimension || (en ? 'Category' : 'Категория'));
+    rows.push(header);
+    for (const row of data.rows || []) rows.push(ranked ? [row.label, ...row.values] : row.values);
+  } else if (recipe === 'geo_bubbles') {
+    rows.push([data.dimension, data.metric, data.sizeLabel, en ? 'Latitude' : 'Широта',
+      en ? 'Longitude' : 'Долгота'
+    ]);
+    for (const row of data.rows || []) rows.push([row.label, row.value, row.size, row.lat, row
+      .lon
+    ]);
   } else if (recipe === 'editor_table') {
     const columns = config.table.columns;
     rows.push(columns.map(column => column.label));

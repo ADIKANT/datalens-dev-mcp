@@ -38,8 +38,9 @@ module.exports = function renderHeatmap(data, presentation, metricLabel) {
           Array.from({
             length: 24
           }, (_, hour) => String(hour).padStart(2, '0') + ':00') :
-          columns.map((label, index) => data.grain === 'week' ?
-            shortRange(data.column_ranges?.[index] || weekBounds(label)) : label);
+          columns.map((label, index) => data.column_headings?.[index] || (data.grain ===
+            'week' ?
+            shortRange(data.column_ranges?.[index] || weekBounds(label)) : label));
         if (!labels.length) return status('no_data');
         if (rows.length * labels.length > 10000) return status('invalid');
         const indices = labels.map((_, i) => hourly ? hours.indexOf(i) : i);
@@ -52,11 +53,17 @@ module.exports = function renderHeatmap(data, presentation, metricLabel) {
         // @include heatValues
         const observed = values.flat().map(number).filter(value => value !== null);
         const peak = Math.max(0, ...observed.map(Math.abs));
-        const signed = observed.some(value => value < 0);
+        const signed = data.signed || observed.some(value => value < 0);
+        const direction = {
+          higher_is_better: 1,
+          lower_is_better: -1
+        } [data.direction] || 0;
+        const diverging = signed && direction;
         const ceiling = format === 'fraction' ? 1 : format === 'percent' ? 100 : 0;
         const max = !signed && peak <= ceiling ? ceiling : peak;
         // Для отрицательных значений интенсивность отражает модуль, а знак остается в ячейке.
-        const note = signed ?
+        const note = diverging ? (en ? 'Green is favorable, red is unfavorable' :
+            'Зеленым отмечены благоприятные отклонения, красным неблагоприятные') : signed ?
           (en ? 'Color intensity shows magnitude' :
             'Насыщенность цвета показывает модуль') :
           (en ? 'Stronger color means higher' : 'Чем насыщеннее цвет, тем выше значение');
@@ -74,22 +81,27 @@ module.exports = function renderHeatmap(data, presentation, metricLabel) {
         const channels = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
         const rgb = channels.join(',');
         // У шкалы и ячеек одна функция насыщенности. Знак остается в числовой подписи.
-        const fill = value => 'rgba(' + rgb + ',' +
+        const fill = value => 'rgba(' + (diverging ? value * direction > 0 ?
+            '15,132,108' : value * direction < 0 ? '190,60,78' : '128,128,128' : rgb) +
+          ',' +
           (0.12 + 0.58 * Math.sqrt(Math.abs(value) / (max || 1))) + ')';
-        const range = text(0) + '–' + text(max) + (unit ? ' ' + unit : '');
+        const range = text(diverging ? -max : 0) + '–' + text(max) + (unit ? ' ' + unit :
+          '');
         const title = observed.length ? measure + ', ' + range + '. ' + note : missing;
         const gradient = [0, 0.0625, 0.25, 0.5625, 1].map(n =>
-          fill(max * n) + ' ' + n * 100 + '%').join(',');
+          fill(max * (diverging ? 2 * n - 1 : n)) + ' ' + n * 100 + '%').join(',');
         const bar = 'display:inline-block;width:92px;height:9px;border-radius:2px;' +
           'background:linear-gradient(to right,' + gradient + ')';
         const key = observed.length && max ?
           '<span style="display:inline-flex;align-items:center;gap:6px">' +
-          esc(text(0)) + '<span style="' + bar + '"></span>' + esc(text(max)) + '</span>' :
+          esc(text(diverging ? -max : 0)) + '<span style="' + bar + '"></span>' + esc(text(
+            max)) + '</span>' :
           esc(observed.length ? text(0) : missing);
         const scale = '<div title="' + esc(title) + '" style="display:flex;gap:5px 10px;' +
           'align-items:center;flex-wrap:wrap;font-size:12px;padding:5px 12px 7px;' +
           'overflow-wrap:anywhere"><strong>' + esc(measure + (unit ? ', ' + unit : '')) +
-          '</strong>' + key + (signed ? '<span>' + esc(note) + '</span>' : '') + '</div>';
+          '</strong>' + key + (signed ? '<span>' + esc(note) + '</span>' : '') +
+          (data.periodNote ? '<span>' + esc(data.periodNote) + '</span>' : '') + '</div>';
         const ink = 'var(--g-color-text-primary,#111827)';
         const base = 'var(--g-color-base-background,#FFFFFF)';
         const head = 'position:sticky;top:0;z-index:2;font-weight:500;background:' + base;
@@ -164,26 +176,14 @@ module.exports = function renderHeatmap(data, presentation, metricLabel) {
               raw)) ?
             null : Number(raw);
           const label = data.column_labels[col];
-          const period = hourly ? String(col).padStart(2, '0') + ':00' : data.grain ===
-            'week' ?
-            shortRange(data.column_ranges?.[col] || weekBounds(label)) : label;
-          // Подписи из источника выводим только как текст.
-          const escape = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;');
+          const period = hourly ? String(col).padStart(2, '0') + ':00' :
+            data.column_ranges?.[col] || (data.grain === 'week' ? shortRange(weekBounds(
+              label)) : label);
+          // @include detailTip
           const shown = text(value) + (value !== null && unit ? ' ' + unit : '');
-          const muted = '__SECONDARY_INK__';
-          const tipStyle = '__TIP_STYLE__';
-          const box = tipStyle + ';font:13px/18px Inter,Arial,sans-serif;max-width:320px;' +
-            'overflow-wrap:anywhere;font-variant-numeric:tabular-nums';
-          const line =
-            'display:flex;justify-content:space-between;gap:16px;margin-top:7px;' +
-            'padding-top:7px;border-top:1px solid var(--g-color-line-generic,#E5E7EB)';
-          return Editor.generateHtml(
-            `<div style="${box}"><b>${escape(data.row_labels[row])}</b>` +
-            `<div style="color:${muted}">${escape(period)}</div>` +
-            `<div style="${line}"><span>${escape(measure)}</span>` +
-            `<strong>${escape(shown)}</strong>` +
-            '</div></div>');
+          return detailTip(data.row_labels[row], period, [
+            [measure, shown]
+          ]);
         }
       })
     }

@@ -197,6 +197,11 @@ def gallery(root: Path, *, palette_only=False):
         if recipes[family]["object_type"] != "advanced-chart_node":
             continue
         for slug, sample in examples.items():
+            if slug == "signed-ranking":
+                # The last page should be shorter than the first one.
+                sample["bindings"]["prepared_data"]["rows"] = [
+                    {"label": f"Группа {i}", "values": [i - 25, 10 - i]} for i in range(53)
+                ]
             config = compile_recipe(family, **sample, project_root=root, user_config_path=root / "absent.json")
             if slug in rows:
                 raise ValueError(f"Gallery key already in use: {slug}")
@@ -360,7 +365,8 @@ rows => {
   for (const [key, [source, h, records]] of Object.entries(rows)) {
     const Editor = {
       generateHtml: x => x, wrapFn: x => x, setRawData: () => {},
-      getParams: () => ({}), getLoadedData: () => ({source: []})
+      getParams: () => key === 'tab-menu' ? {dashboard_id:['test']} : {},
+      getLoadedData: () => ({source: []})
     };
     const Dataset = {getDatasetRows: () => records};
     const shell = document.createElement('section');
@@ -761,7 +767,8 @@ def inspect(page, rows, output, width, skin, palette, tables):
         raise RuntimeError(f"Low label contrast at {width}px in {skin}: {report['failures'][:5]}")
     tip_labels = 0
     if page.locator('main [role="status"]').count():
-        raise RuntimeError("Synthetic chart with data rendered an empty or error state")
+        names = page.locator('main [role="status"]').evaluate_all("els => els.map(e => e.closest('section').id)")
+        raise RuntimeError(f"Synthetic chart with data rendered an empty or error state in {names}")
     failures = [item for item in state if any(item[1:5])]
     if failures:
         raise RuntimeError(f"Unexpected overflow or intersecting labels: {failures}")
@@ -931,7 +938,40 @@ def inspect(page, rows, output, width, skin, palette, tables):
             labels = section.locator('text[font-weight="600"]').all_text_contents()
             if not all(f"{1010 + i*10:,}".replace(",", " ") in labels for i in range(12)):
                 raise RuntimeError("Missing actual after label placement near plan")
-        targets = section.locator('[data-id]:not([data-id^="legend-"])')
+        if key == "tab-menu":
+            if not section.evaluate("""el => {
+                const links = Array.from(el.querySelectorAll('a'));
+                return links.length === 2 && links.every((link, i) => {
+                    const tile = link.getBoundingClientRect(), label = link.firstElementChild.getBoundingClientRect();
+                    return link.href === 'https://example.org/test?tab=' + ['sales','stock'][i]
+                      && Math.abs(tile.left+tile.right-label.left-label.right) < 2
+                      && Math.abs(tile.top+tile.bottom-label.top-label.bottom) < 2;
+                });
+            }"""):
+                raise RuntimeError("Missing or misaligned navigation links")
+            continue
+        if key == "expandable-table":
+            if section.locator("colgroup").count():
+                raise RuntimeError("Editor rejects colgroup in interactive tables")
+            section.locator('[data-id="row-0"]').first.click()
+            if not section.locator("td[colspan] span").first.evaluate("""label =>
+                    label.nextElementSibling.getBoundingClientRect().left -
+                    label.getBoundingClientRect().right >= 10"""):
+                raise RuntimeError("Expanded label touches its value")
+            section.locator('[data-id="reset-view"]').click()
+            if section.locator("td[colspan]").count():
+                raise RuntimeError("Expanded row survived reset")
+            targets = section.locator('[data-id^="sort-"]')
+        elif key == "signed-ranking":
+            section.locator('[data-id="page-last"]').click()
+            if not section.locator('[data-id="rank-48"]').is_visible():
+                raise RuntimeError("Last page did not appear")
+            section.locator('[data-id="page-first"]').click()
+            if not section.locator('[data-id="rank-0"]').evaluate("row => row.parentElement.scrollTop === 0"):
+                raise RuntimeError("First page retained its scroll offset")
+            targets = section.locator('[data-id^="rank-"]')
+        else:
+            targets = section.locator('[data-id]:not([data-id^="legend-"])')
         if targets.count() == 0:
             raise RuntimeError(f"Missing points in {key}")
         ids = set()
@@ -940,6 +980,8 @@ def inspect(page, rows, output, width, skin, palette, tables):
         edges = (targets.first,) if key == "kpi-value-only" else (targets.first, targets.last)
         for target in edges:
             page.mouse.move(1, 1)
+            if key == "signed-ranking":
+                target.scroll_into_view_if_needed()
             point = target.evaluate(HIT_POINT)
             if point is None:
                 raise RuntimeError(f"Unreachable mark {target.get_attribute('data-id')} in {key}")

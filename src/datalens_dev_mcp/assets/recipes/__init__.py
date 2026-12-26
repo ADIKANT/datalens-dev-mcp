@@ -44,6 +44,8 @@ def expand_fragments(template: str) -> str:
         "// @include rowView": "row_view.js",
         "// @include heatValues": "heat_values.js",
         "// @include barColumns": "bar_columns.js",
+        "// @include pageView": "page_view.js",
+        "// @include detailTip": "detail_tip.js",
         "// @include isoWeek": "iso_week.js",
         "// @include displayNumber": "number_format.js",
         "// @include compactLabels": "compact_labels.js",

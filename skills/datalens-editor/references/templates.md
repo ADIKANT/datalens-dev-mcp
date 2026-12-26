@@ -39,6 +39,16 @@ Read `recipe_contract.render_check` and apply the [resize and interaction checks
 
 For compact volume or monetary labels compare adjacent periods and all members of a group. For example, 124.11 and 124.14 need two decimals while 566.14 and 566.24 can use one. Check the underlying unit, configured precision, tooltips and raw export. For dense plots inspect the rendered numbers for **each** series. Give the chart more space or split it when labels would cover a neighboring period.
 
+## Responsive comparisons and tables
+
+For the current year and prior year as two columns, set `comparison.method` to `year_over_year_columns`. Return the selected `metricLabel`, `grain`, current period keys and two bar series in current, prior order. For one annual bucket the renderer uses years below the columns and a metric title in the body. A monthly view keeps the legend. For other single-bucket comparisons give a distinct `periodLabels` value per series and a common `metricLabel`. Keep independent measures as separate series. A target line uses `role: "target"` and `type: "line"`.
+
+For a normalized stack with source counts, supply `counts` alongside each series' percentage `values`, `countLabel` for the measure and `currentRanges` for the actual covered dates. Compare consecutive counts in the same category. Check the first period, a missing count and a zero base. Exports include both amounts and shares. On a narrow grouped chart, check complete pairs against the current width, then enlarge the original widget. Verify exact values even for labels that were skipped.
+
+Use `interactive_table` for expandable detail when native tables do not meet the interaction requirement. Set `dimensions` to the number of leading keys. Keep raw `values`, optional display `text` and `columns` aligned. Set `signed` only for differences. Supply `direction` from the measure definition, or keep it neutral. Pass the widest `column_count` across selectable variants and the known `row_count` for placement. In Enterprise 26.10 set widths on the first row. Editor rejects `colgroup`.
+
+For a source that already returns pages, use `source.pagination` with `parameter`, result `alias`, `size_field` and optional `group_field`. The source supplies one extra record or group for the next-page check. Exclude it from the displayed data. Test the last partial page, first row after returning and filter reset. For chart-local paging the renderer keeps page state scoped to the selection.
+
 ## Data slots
 
 Prefer a saved Dataset. Bind its exact `dataset_id`, saved `fields` with GUIDs and titles, and `row_fields` mapping output roles to those GUIDs. This generates Meta, Params, Sources and Prepare. Selectors use the same verified fields. Set `source_limit` to a bounded result size. Use the [row coverage example](metric-examples.md#row-coverage) to check the extra row, independent totals, partial choices and reset. At 100,000 rows no extra row can be requested. Treat a full page there as incomplete. Never render a partial sum as a full total.
@@ -74,6 +84,10 @@ Use the exact spelling below. Each record in `rows` has the listed roles. Supply
 
 | Recipe ID | Template names | Data and meaning |
 | --- | --- | --- |
+| `interactive_table` | `expandable-table` | For expandable rows, bind `columns`, `dimensions` and `rows` with aligned raw `values` and optional display `text`. Set `signed` and a verified `direction` for deltas. Give `column_count` and `row_count` for dynamic data. |
+| `diverging_bars` | `signed-ranking` | Supply `dimension`, `columns`, visible `bands`, and ordered `rows` with a `label` and aligned `values`. Other columns stay in hover and export. Test last, first, and previous after changing the filter. |
+| `geo_bubbles` | `coordinate-bubbles` | Bind `metric`, `sizeLabel`, `dimension`, two ordered `thresholds` and `rows` with `lat`, `lon`, `label`, `value` and positive `size`. Area encodes size. Check omitted coordinates and both thresholds. |
+| `tab_navigation` | `tab-menu` | For a full page of local Markdown links, pass `prepared_data.tab`, the installation `origin` and `parameter_name` for the current dashboard ID. Supply that ID after create, before publish. Check every destination. |
 | `kpi_sparkline` | `kpi-value-only`, `kpi-value-delta`, `kpi-value-sparkline`, `kpi-value-delta-sparkline` | Current `value`, plus `previous` for change and `points` of date and value for trend. Use the aggregate Dataset route when available. |
 | `kpi_sparkline` | `kpi-day`, `kpi-wtd`, `kpi-mtd`, `kpi-qtd`, `kpi-ytd`, `kpi-last-week`, `kpi-last-month` | One total per calendar day with `date`, `value` and enough history for both periods. Set `metric.additive=true` only for additive daily facts. |
 | `period_series` | `line-chart`, `multiline-chart`, `area-chart`, `vertical-bar-time-bucket`, `cumulative-line`, `combo-time-series` | `date`, `value`, optional `series` and aligned `previous`. For an actual and plan pair use a single `value` and `target` per date. Aligned arrays may declare series roles `actual` and `target`. |

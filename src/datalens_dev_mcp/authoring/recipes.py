@@ -35,7 +35,8 @@ def _packaged_js(name: str) -> str:
     from datalens_dev_mcp.assets.recipes import expand_fragments, renderer_source
     from datalens_dev_mcp.editor.formatting import format_editor_source
 
-    if name in {"raw_data.js", "temporal_prepare.js", "calendar_window.js", "project_day.js", "heatmap_prepare.js"}:
+    if name in {"raw_data.js", "temporal_prepare.js", "calendar_window.js", "project_day.js",
+                "heatmap_prepare.js", "page_controls.js"}:
         source = expand_fragments(files("datalens_dev_mcp.assets.recipes").joinpath(name).read_text(encoding="utf-8"))
     else:
         source = renderer_source(name)
@@ -194,6 +195,8 @@ def recipe_contract(recipe_id: str, *, values: Mapping[str, Any] | None = None) 
                ["source", "direct_source", "prepared_data", "dataset_source"] + (["dataset_id"] if recipe_id in dataset_recipes else []))
     if supports_rows:
         sources.append("row_fields")
+    if recipe_id == "tab_navigation":
+        sources = ["prepared_data"]
     if recipe_id == "comparison_matrix" or recipe.get("row_shapes"):
         schema.setdefault("allOf", []).append({
             "anyOf": [{"required": [route]} for route in sources],
@@ -273,7 +276,7 @@ def compile_recipe(
     return result
 
 
-_TABLE_RECIPES = {"editor_table", "native_detail_table", "weekly_totals_table",
+_TABLE_RECIPES = {"editor_table", "interactive_table", "native_detail_table", "weekly_totals_table",
                   "comparison_matrix", "cross_tab_totals"}
 
 
@@ -283,7 +286,7 @@ def _table_height(bindings, contract):
     table = contract["table"]
     columns = (data.get("columns") or data.get("column_labels") or bindings.get("columns")
                or bindings.get("measures") or [])
-    wide = len(columns) >= 8
+    wide = max(len(columns), bindings.get("column_count", 0)) >= 8
     page_size = table.get("page_size", 100)
     if type(page_size) is not int or page_size < 1:
         raise InputContractError("/presentation/table/page_size: expected a positive integer")
@@ -349,6 +352,16 @@ def _assemble_recipe(
         contract["selector"]["searchable"] = layout["searchable"]
     contract = _bind_contract(contract, bindings, defaults["overrides"])
     metric = bindings.get("metric")
+    if recipe_id == "period_series":
+        annual = (bindings.get("comparison") or {}).get("method") == "year_over_year_columns"
+        if annual or (bindings.get("prepared_data") or {}).get("periodLabels"):
+            title = contract["visible_title"]
+            override = defaults["overrides"].get("visible_title", {})
+            if "owner" not in override:
+                title["owner"] = "body"
+            if "text" not in override:
+                suffix = " vs last year" if contract["locale"] == "en" else " к прошлому году"
+                title["text"] = "{metric}" + (suffix if annual else "")
     if (recipe_id == "category_chart" and bindings.get("view") in {"horizontal_bar", "bullet", "pareto"}
             and isinstance(bindings.get("prepared_data"), Mapping)
             and "height" not in defaults["overrides"].get("geometry", {})):
@@ -525,6 +538,11 @@ def _assemble_recipe(
         draft["placement"]["suggested_height"] = height
     if table_height is not None:
         draft["placement"]["suggested_height"] = table_height
+    if recipe_id == "tab_navigation":
+        from datalens_dev_mcp.dashboard.navigation import navigation
+
+        menu, draft["placement"]["navigation"] = navigation(bindings)
+        bindings = {**bindings, "prepared_data": menu}
     renderer_name = recipe.get("renderer")
     renderer_text = ""
     if renderer_name:
@@ -534,6 +552,10 @@ def _assemble_recipe(
         renderer_contract = contract
         if recipe_id == "kpi_sparkline":
             renderer_contract = deepcopy(contract)
+            if (isinstance(metric, Mapping) and metric.get("label")
+                    and contract["kpi"].get("sparkline") is False
+                    and contract["comparison"].get("enabled") is False):
+                renderer_contract["kpi"]["metric_label"] = metric["label"]
             renderer_contract["hint"]["enabled"] = (
                 bool(contract["hint"].get("enabled")) and contract["hint"].get("owner") == "body"
             )
@@ -998,6 +1020,11 @@ def _binding_tabs(
     else:
         source = bindings.get("source")
         params = template_params(bindings) if recipe_id in {"kpi_sparkline", "period_series"} else {}
+        if recipe_id == "tab_navigation":
+            params[bindings["parameter_name"]] = []
+        pagination = source.get("pagination") if isinstance(source, Mapping) else None
+        if pagination and variant != "advanced-chart_node":
+            raise InputContractError("source/pagination requires an advanced chart")
         if recipe_id == "selector_group":
             params = control_params(bindings["controls"])
         if isinstance(source, Mapping):
@@ -1047,6 +1074,8 @@ def _binding_tabs(
                 if "source_grain" in date:
                     date["source_steps"] = SOURCE_STEPS[date["source_grain"]]
                 date["template"] = bindings.get("template")
+                date["annual_columns"] = (bindings.get("comparison") or {}).get(
+                    "method") == "year_over_year_columns"
                 metric = bindings.get("metric")
                 name = metric.get("label") if isinstance(metric, Mapping) else metric
                 date.setdefault("series_label", name or contract["visible_title"]["text"])
@@ -1077,6 +1106,8 @@ def _binding_tabs(
         if isinstance(metric, Mapping):
             layout["direction"] = metric.get("direction", "neutral")
             layout["measure"] = metric.get("field_guid", "")
+            if recipe_id == "part_to_whole":
+                layout["measureLabel"] = metric.get("label", "")
         extra = ""
         if recipe_id in {"category_chart", "part_to_whole", "distribution", "sankey"}:
             extra = ", " + json.dumps(layout, ensure_ascii=False, sort_keys=True)
@@ -1095,12 +1126,54 @@ def _binding_tabs(
             tabs["config.js"] = "module.exports = " + json.dumps(options, sort_keys=True) + ";\n"
         else:
             tabs["controls.js"] = "module.exports = {controls: []};\n"
+            if pagination:
+                if pagination["parameter"] not in params:
+                    raise InputContractError("source/pagination requires a matching source parameter")
+                tabs["controls.js"] = (_packaged_js("page_controls.js") + "\nmodule.exports = pageControls("
+                                       + json.dumps(pagination, ensure_ascii=False, sort_keys=True)
+                                       + ", " + json.dumps(contract["locale"]) + ");\n")
     return tabs, helpers
+
+
+def _check_interactive_rows(family, data):
+    """Check literal rows at compile time. Query results are checked in the packaged renderer."""
+    rows = data.get("rows")
+    if not isinstance(rows, list) or not all(isinstance(row, Mapping) for row in rows):
+        raise InputContractError(f"{family} needs a list of rows")
+    if family == "geo_bubbles":
+        limits = data.get("thresholds")
+        if (not isinstance(limits, list) or len(limits) != 2
+                or not all(type(n) in (float, int) for n in limits) or not limits[0] < limits[1]):
+            raise InputContractError("geo_bubbles needs two increasing thresholds")
+        if any(not {"label", "value", "size"} <= set(row) for row in rows):
+            raise InputContractError("geo_bubbles requires a label, value and size per row")
+        return
+    columns = data.get("columns")
+    if not isinstance(columns, list) or not columns or not all(
+        isinstance(col, Mapping) and col.get("label") and
+        col.get("direction", "neutral") in ("higher_is_better", "lower_is_better", "neutral") for col in columns
+    ):
+        raise InputContractError(f"{family} needs named columns and known directions")
+    ranking = family == "diverging_bars"
+    count = data.get("bands", len(columns)) if ranking else data.get("dimensions", 1)
+    if type(count) is not int or not 1 <= count <= len(columns) - int(not ranking):
+        raise InputContractError(f"{family} needs valid bands or leading dimensions")
+    for row in rows:
+        values = row.get("values")
+        if not isinstance(values, list) or len(values) != len(columns):
+            raise InputContractError(f"{family} needs one value per column")
+        if ranking and (row.get("label") is None or any(type(v) not in (int, float) for v in values if v is not None)):
+            raise InputContractError("diverging_bars needs a label and numeric measures")
+        if not ranking and "text" in row and (not isinstance(row["text"], list) or len(row["text"]) != len(columns)):
+            raise InputContractError("interactive_table needs one display string per column")
 
 
 def _validate_prepared_data(recipe_id: str, bindings: Mapping[str, Any],
                             contract: Mapping[str, Any] | None = None) -> None:
     prepared = bindings.get("prepared_data")
+    if recipe_id in ("interactive_table", "diverging_bars", "geo_bubbles") and isinstance(prepared, Mapping):
+        _check_interactive_rows(recipe_id, prepared)
+        return
     if not isinstance(prepared, Mapping) or not prepared or bindings.get("calendar_window"):
         return
     if recipe_id == "heatmap":
@@ -1132,11 +1205,16 @@ def _validate_prepared_data(recipe_id: str, bindings: Mapping[str, Any],
         for item in series:
             if not isinstance(item, Mapping) or item.get("type") not in {"line", "bar"}:
                 raise ValueError("period_series requires line/bar series")
-            for key in ("values", "comparisonValues"):
+            for key in ("values", "comparisonValues", "counts"):
                 if (key == "values" or key in item) and (
                     not isinstance(item.get(key), list) or len(item[key]) != len(categories)
                 ):
                     raise ValueError("period_series values must be aligned with categories")
+        if "periodLabels" in prepared and (
+            not isinstance(prepared["periodLabels"], list) or len(prepared["periodLabels"]) != len(series)
+            or not all(isinstance(label, str) and label.strip() for label in prepared["periodLabels"])
+        ):
+            raise ValueError("periodLabels requires one label per series")
         for key in ("comparisonCategories", "currentRanges", "comparisonRanges"):
             if key in prepared and (not isinstance(prepared[key], list) or len(prepared[key]) != len(categories)):
                 raise ValueError("period_series periods must be aligned with categories")

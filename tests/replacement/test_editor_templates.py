@@ -310,7 +310,9 @@ def test_all_packaged_templates_compile_validate_and_run(tmp_path):
                 "editor_svg_fit_review", "editor_hit_target_review", "editor_interaction_review",
                 "mark_contrast_low", "indicator_contrast_low", "table_bar_contrast_low",
             }), (slug, issues)
-            jobs.append({"name": slug, "tabs": draft["tabs"], "params": {},
+            params = {"dashboard_id": ["example"]} if family == "tab_navigation" else {}
+            jobs.append({"name": slug, "tabs": draft["tabs"], "params": params,
+                         "focus": {"interactive_table": "sort-0", "diverging_bars": "rank-0"}.get(family),
                          "records": records if "dataset_id" in sample["bindings"] else [],
                          "width": 352, "height": 244})
             expected.append((family, slug, draft["variant"], sample["bindings"]))
@@ -327,8 +329,12 @@ def test_all_packaged_templates_compile_validate_and_run(tmp_path):
         else:
             assert view["html"] and not re.search(r"NaN|undefined|Infinity|\[object Object\]", view["html"]), slug
             assert 'role="status"' not in view["html"], slug
-            assert view["raw"], slug
-            if family != "source_status":
+            if family == "tab_navigation":
+                assert view["html"].count('href="https://example.org/example?tab=') == 2
+                assert "raw" not in view
+            else:
+                assert view["raw"], slug
+            if family not in {"source_status", "tab_navigation"}:
                 assert view.get("tip"), slug
 
 
@@ -834,8 +840,12 @@ def test_combo_preserves_measure_identity_when_the_heading_describes_the_questio
     def bar_labels(view):
         return re.findall(r'<text[^>]*font-weight="600"[^>]*>([^<]+)</text>', view["html"])
 
-    assert not bar_labels(result)
-    assert "1 000 000 120" in bar_labels(runtime(draft, records=rows, width=1680, height=322))
+    assert "млрд" in result["html"] and "1" in bar_labels(result)
+    # Full numbers remain available on request and still respect horizontal space.
+    exact = compile_recipe("period_series", spec, presentation={
+        **style, "labels": {"abbreviation": "none"}})["draft"]
+    assert not bar_labels(runtime(exact, records=rows, width=560, height=322))
+    assert "1 000 000 120" in bar_labels(runtime(exact, records=rows, width=1680, height=322))
     assert len(result["raw"]) > 12
     one = compile_recipe("period_series", {**spec, "date": {"series_label": "Net", "target_label": "Budget"}},
                          presentation={"labels": {"visible": False}})["draft"]

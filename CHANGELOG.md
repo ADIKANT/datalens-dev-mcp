@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.20.0
+
+- Keep compact scales on the axis. Place amounts above their own columns and thin out whole pairs when space runs out. Preserve plan lines, exact tooltips and raw amounts.
+- Label a one-year comparison with the selected measure and the two years. Align share and count headers. Show changes in the underlying counts of normalized stacks with the observed date ranges.
+- Add responsive tab menus, signed rankings, expandable tables and coordinate plots. Verify first and last pages, signed cell colors, table headers and navigation links on narrow and wide screens.
+- Apply recipe placement on request when creating a dashboard. Align adjacent definitions with KPI cards, reserve space for wide tables and avoid redundant dataset list refreshes for immediate filters in Enterprise 26.10.
+
 ## 1.19.1
 
 - Check query-only Editor links and paging controls that follow a scrolling list. Verify the row key and scroll position when returning to the first page.

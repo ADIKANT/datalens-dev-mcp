@@ -586,7 +586,8 @@ def _validate_supported_draft(draft: Mapping[str, Any], object_type: str, *, ins
             from datalens_dev_mcp.api.sdk_adapter import prepare_dashboard_import
 
             try:
-                prepare_dashboard_import(dict(snapshot), registry or OperationRegistry.load(installation or "yacloud"))
+                prepare_dashboard_import(dict(snapshot), registry or OperationRegistry.load(installation or "yacloud"),
+                                         adaptive_layout=draft.get("adaptive_layout"))
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 errors.append(_error("dashboard_compilation_invalid", "snapshot", _compact_error(exc)))
             return errors, ["dashboard_static_contract"]

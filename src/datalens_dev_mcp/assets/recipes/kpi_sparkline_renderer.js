@@ -44,6 +44,9 @@ module.exports = function renderKpi(data, config) {
   const close = valid && difference !== 0 && Math.abs(difference) < 1;
   const main = close ? value : compactAmount(current, config, format, unit, '', value);
   const prior = close ? baseline : compactAmount(previous, config, format, unit, '', baseline);
+  // У одиночного показателя округление на карточке не должно скрывать сотые в подсказке.
+  const precise = percent && !enabled && numeric(current) && labels.percent_precision === 1 &&
+    Math.round(current * scale * 100) !== 10 * Math.round(current * scale * 10);
 
   // Цвет изменения совпадает у карточки и подсказки и учитывает направление метрики.
   const assessment = numeric(delta) ? Math.sign(delta) * direction : 0;
@@ -72,7 +75,7 @@ module.exports = function renderKpi(data, config) {
   const model = {
     value: main,
     previous: prior,
-    tooltipValue: value,
+    tooltipValue: precise ? displayNumber(current, config, format, '', 2) : value,
     tooltipPrevious: baseline,
     signal,
     changeInk,
@@ -114,13 +117,14 @@ module.exports = function renderKpi(data, config) {
         const compact = width < 520 || height < 210;
         const dense = width < 360 || height < 170;
         const custom = Number(presentation.geometry.spacing);
-        const narrow = width < 240 && model.comparisonEnabled;
+        const narrow = width < 240;
         const manual = Number.isFinite(custom) && custom !== 8;
         // Высота доступна под заголовком виджета. Учитываем отступы проекта до выбора шрифта.
         const calendar = Boolean(prepared.calendar && prepared.current_period);
         const calendarPadding = manual ? Math.max(0, custom) : 5;
         const roomForContent = height - 2 * calendarPadding;
-        const short = roomForContent < 160 && (calendar ||
+        const short = roomForContent < 160 && (calendar || (!model.comparisonEnabled &&
+            presentation.kpi.sparkline === false && height < 116) ||
           (model.comparisonEnabled && presentation.kpi.sparkline !== false && prepared
             .points?.length > 0));
         const tight = short && roomForContent < 115;
@@ -155,16 +159,19 @@ module.exports = function renderKpi(data, config) {
         const previousSize = Math.min(valueSize, tight ? (wrap ? 14 : 16) :
           short && wrap ? 16 : narrow ? 17 : dense ? 20 : compact ? 24 : 28);
         const labelSize = dense ? 11 : 12;
-        const titleSize = dense ? 18 : 20;
+        const titleSize = narrow && tight ? 13 : tight ? 15 : dense ? 18 : 20;
         const title = presentation.visible_title || {};
         const hint = presentation.hint || {};
         const showTitle = title.visible && title.owner === 'body';
         const showHint = hint.enabled && hint.owner === 'body' && hint.text;
+        const standalone = showTitle && !model.comparisonEnabled &&
+          presentation.kpi.sparkline === false && !calendar;
+        const centered = standalone ? 'justify-content:center;text-align:center;' : '';
         let html = '';
         if (showTitle || showHint) {
           const style =
             `font-size:${titleSize}px;color:${muted};font-weight:700;overflow-wrap:anywhere`;
-          html += '<div style="display:flex;align-items:center;gap:8px">' +
+          html += '<div style="display:flex;align-items:center;gap:8px;' + centered + '">' +
             (showTitle ? `<div style="${style}">${escape(title.text)}</div>` : '') +
             (showHint ? '<span data-id="kpi-hint" style="cursor:help">?</span>' : '') +
             '</div>';
@@ -180,11 +187,13 @@ module.exports = function renderKpi(data, config) {
           return model.unit && Number.isFinite(value) ? ' <small>' + escape(model.unit) +
             '</small>' : '';
         }
-        const row = 'display:flex;justify-content:space-between;align-items:flex-start;' +
+        const row = 'display:flex;align-items:flex-start;' +
+          (centered || 'justify-content:space-between;') +
           `flex-wrap:wrap;gap:${badgePadding}px ${narrow ? 6 : 10}px;min-width:0`;
         const main =
           `font-size:${valueSize}px;line-height:${valueSize + 2}px;font-weight:700;` +
-          'letter-spacing:-0.03em;overflow-wrap:anywhere;cursor:help';
+          'letter-spacing:-0.03em;cursor:help;' +
+          (model.value.endsWith('%') ? 'white-space:nowrap' : 'overflow-wrap:anywhere');
         html += `<div style="${row}"><div data-id="kpi-value" style="${main}">` +
           escape(model.value) + unitFor(prepared.value) + '</div>';
         if (model.comparisonEnabled) {
@@ -309,6 +318,7 @@ module.exports = function renderKpi(data, config) {
         const style =
           `box-sizing:border-box;width:100%;height:${height}px;padding:${py}px ${px}px;` +
           'background:transparent;font-family:Inter,Arial,sans-serif;' +
+          (standalone ? 'justify-content:safe center;' : '') +
           // Фиксированная высота строки темы может вытеснить график за нижнюю границу.
           (calendar ? `line-height:${stacked ? 1 : 1.15};` : '') +
           `color:${text};display:flex;flex-direction:column;gap:${gap}px;overflow:hidden`;
@@ -332,8 +342,9 @@ module.exports = function renderKpi(data, config) {
           const unit = model.unit ? ' ' + escape(model.unit) : '';
           let body = '';
           // Методика, точка графика и сводка за период имеют разный набор сведений.
+          const name = presentation.kpi.metric_label || presentation.visible_title.text;
           if (id === 'kpi-hint') {
-            body = '<strong>' + escape(presentation.visible_title.text) + '</strong>' +
+            body = '<strong>' + escape(name) + '</strong>' +
               '<div>' + escape(presentation.hint.text) + '</div>';
           } else if (/^sparkline-point-\d+$/.test(id) && presentation.kpi.sparkline !==
             false) {
@@ -383,10 +394,15 @@ module.exports = function renderKpi(data, config) {
               }
             }
           }
+          const hint = presentation.hint;
+          if (id === 'kpi-value' && hint.enabled && hint.owner === 'body' && hint.text) {
+            body += '<div style="margin-top:7px;padding-top:7px;border-top:1px solid ' +
+              'var(--g-color-line-generic,#DFE5E9)">' + escape(hint.text) + '</div>';
+          }
           // Вынесенный в заголовок виджета показатель нужен и при наведении на точку.
           const title = presentation.visible_title;
-          if (id !== 'kpi-hint' && title?.visible && title.text) {
-            body = '<div><strong>' + escape(title.text) + '</strong></div>' + body;
+          if (id !== 'kpi-hint' && title?.visible && name) {
+            body = '<div><strong>' + escape(name) + '</strong></div>' + body;
           }
           return Editor.generateHtml(`<div style="${style}">${body}</div>`);
         }

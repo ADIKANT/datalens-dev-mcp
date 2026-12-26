@@ -494,7 +494,8 @@ class SdkAdapter:
             if kind == "dashboard" and "dashboard" not in draft:
                 try:
                     _draft_name(draft)
-                    prepare_dashboard_import(draft.get("snapshot"), self._registry("createDashboard"))
+                    prepare_dashboard_import(draft.get("snapshot"), self._registry("createDashboard"),
+                                             adaptive_layout=draft.get("adaptive_layout"))
                 except (DataLensApiError, InputContractError) as exc:
                     errors.append((index, exc))
                 except (ValueError, TypeError, KeyError, AttributeError):
@@ -602,7 +603,8 @@ class SdkAdapter:
             snapshot = draft.get("snapshot")
             if not isinstance(snapshot, dict):
                 return None
-            snapshot = prepare_dashboard_import(snapshot, self._registry("createDashboard"))
+            snapshot = prepare_dashboard_import(snapshot, self._registry("createDashboard"),
+                                                adaptive_layout=draft.get("adaptive_layout"))
             payload = DashboardConverter.from_raw_create(RawCreateSpec(
                 response_snapshot=snapshot, name=_draft_name(draft), location=_entry_location(destination),
             )).to_payload()
@@ -612,7 +614,8 @@ class SdkAdapter:
         entry["meta"] = {**(entry.get("meta") or {}), "datalens_dev_mcp_create_id": marker}
         expected = {"entry": {key: deepcopy(entry[key]) for key in ("data", "meta", "annotation") if key in entry},
                     "name": _draft_name(draft)}
-        prepared = {key: deepcopy(value) for key, value in draft.items() if key != "dashboard"}
+        prepared = {key: deepcopy(value) for key, value in draft.items()
+                    if key not in {"dashboard", "adaptive_layout"}}
         if legacy:
             prepared["_prepared"] = PreparedDashboard({"entry": entry})
         else:
@@ -767,7 +770,8 @@ class SdkAdapter:
                 if not isinstance(snapshot, dict):
                     raise ValueError("draft.snapshot is required for this object type")
                 if object_type == "dashboard":
-                    snapshot = prepare_dashboard_import(snapshot, self._registry("createDashboard"))
+                    snapshot = prepare_dashboard_import(snapshot, self._registry("createDashboard"),
+                                                        adaptive_layout=draft.get("adaptive_layout"))
                     # The SDK uses the source identity to decode an import, but
                     # create assigns a new identity. Verify the fields actually
                     # forwarded by the raw-create converter, not the source ID.
@@ -1247,7 +1251,7 @@ def _dashboard_create(client: Any, draft: dict[str, Any], destination: dict[str,
     from datalens_dev_mcp.authoring.typed_graph import dashboard_builder
 
     builder = dashboard_builder(client, draft["dashboard"], name=_draft_name(draft), location=_entry_location(destination),
-                                registry=registry)
+                                registry=registry, adaptive_layout=draft.get("adaptive_layout"))
     payload = getattr(builder, "response_snapshot", None)
     if payload is None:
         payload = DashboardConverter.from_domain_create(builder.to_spec()).to_payload()
@@ -1294,7 +1298,8 @@ def prepare_dashboard_wire(draft: dict[str, Any], destination: dict[str, Any], *
     """Use the create converter and HTTPX JSON encoder, with no transport available."""
     if getattr(datalens_sdk, "__version__", "") != SDK_VERSION:
         raise InputContractError("Installed SDK differs from the supported pin")
-    if draft.get("object_type") != "dashboard" or not isinstance(draft.get("dashboard"), dict):
+    imported = isinstance(draft.get("snapshot"), dict) and draft.get("adaptive_layout") is not None
+    if draft.get("object_type") != "dashboard" or not (isinstance(draft.get("dashboard"), dict) or imported):
         raise InputContractError("wire preparation supports concrete typed dashboard drafts only")
     if installation not in {"yacloud", "enterprise"}:
         raise InputContractError("wire preparation requires yacloud or enterprise installation")
@@ -1303,7 +1308,17 @@ def prepare_dashboard_wire(draft: dict[str, Any], destination: dict[str, Any], *
     client = client_type(http_client=object())
     from datalens_dev_mcp.api.schemas import OperationRegistry
 
-    _, payload = _dashboard_create(client, draft, destination, registry=registry or OperationRegistry.load(installation))
+    registry = registry or OperationRegistry.load(installation)
+    if imported and "dashboard" not in draft:
+        from datalens_sdk.converter.dashboard import DashboardConverter
+        from datalens_sdk.domain.specs.raw_resource import RawCreateSpec
+
+        snapshot = prepare_dashboard_import(draft["snapshot"], registry, adaptive_layout=draft["adaptive_layout"])
+        payload = DashboardConverter.from_raw_create(RawCreateSpec(
+            response_snapshot=snapshot, name=_draft_name(draft), location=_entry_location(destination),
+        )).to_payload()
+    else:
+        _, payload = _dashboard_create(client, draft, destination, registry=registry)
     return httpx.Request("POST", "https://example.invalid", json=payload).content
 
 
@@ -1573,7 +1588,7 @@ def _validate_editor_changes(snapshot: dict[str, Any], latest: dict[str, Any], r
         raise InputContractError(f"{issues[0]['path']}: {issues[0]['message']}")
 
 
-def prepare_dashboard_import(snapshot: dict, registry) -> dict:
+def prepare_dashboard_import(snapshot: dict, registry, *, adaptive_layout=None) -> dict:
     from datalens_sdk.converter.dashboard import DashboardConverter
     from datalens_sdk.domain.specs.raw_resource import RawCreateSpec
 
@@ -1585,6 +1600,10 @@ def prepare_dashboard_import(snapshot: dict, registry) -> dict:
         raise InputContractError("Legacy dashboard creation requires a typed draft")
     _validate_dashboard_snapshot(snapshot, from_artifact=True)
     normalized = dashboard_import(snapshot, registry)
+    if adaptive_layout is not None:
+        from datalens_dev_mcp.dashboard.adaptive import adapt_dashboard
+
+        adapt_dashboard(normalized.get("entry", normalized)["data"], adaptive_layout, registry)
     # Validate the native document before any earlier draft can be created. Placeholders
     # stand in for pending batch IDs only in this local check and never enter a write.
     raw = RawCreateSpec(

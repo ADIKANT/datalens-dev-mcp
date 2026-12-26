@@ -73,6 +73,15 @@ function prepareTime(data, date, recipe) {
       });
     }
   }
+  if (!kpi && date.annual_columns && data.series?.length === 2) {
+    const year = /^(\d{4})(?:-01-01)?$/.exec(String(data.categories?.[0]));
+    const single = year && data.categories.length === 1 && data.grain === 'year';
+    data = {
+      ...data,
+      metricLabel: data.metricLabel || data.series[0].name || date.series_label,
+      periodLabels: single ? [year[1], String(Number(year[1]) - 1)] : data.periodLabels
+    };
+  }
   // Форма ряда принадлежит шаблону. Источник выбирает меры и их роли.
   if (!kpi && date.series_type && data.series?.length) {
     const combo = date.series_type === 'combo';
@@ -87,12 +96,14 @@ function prepareTime(data, date, recipe) {
     }
     let bars = 0;
     const items = data.series.map(item => {
+      // Линия плана может появиться только после переключения показателя.
+      const target = item.role === 'target' && item.type === 'line';
       const bar = combo ? item.role === 'actual' || (!item.role && item.type === 'bar') :
-        date.series_type === 'bar';
+        date.series_type === 'bar' && !target;
       if (bar) bars++;
       return {
         ...fields(item, ['name', 'guid', 'role', 'values', 'comparisonValues', 'direction',
-          'comparisonLegendName', 'unit', 'labelUnit', 'format'
+          'comparisonLegendName', 'unit', 'labelUnit', 'format', 'counts'
         ]),
         type: bar ? 'bar' : 'line',
         area: date.series_type === 'area'
@@ -108,12 +119,47 @@ function prepareTime(data, date, recipe) {
     data = {
       ...fields(data, ['categories', 'comparisonCategories', 'currentRanges',
         'comparisonRanges',
-        'state', 'grain', 'primaryFormat', 'hasCurrentData'
+        'state', 'grain', 'primaryFormat', 'hasCurrentData', 'metricLabel', 'periodLabels',
+        'normalized', 'countLabel'
       ]),
       series: items
     };
   }
+  // Одна мера за несколько периодов. Преобразуем только явно сопоставленные столбцы.
+  // Подсказка и экспорт используют ту же пару периода и значения, что и ось.
+  if (!kpi && data.periodLabels && data.categories?.length === 1) {
+    const labels = data.periodLabels;
+    const first = data.series?.[0];
+    if (!Array.isArray(labels) || !first || labels.length !== data.series.length ||
+      new Set(labels).size !== labels.length || !data.metricLabel ||
+      !labels.every(text => typeof text === 'string' && text.trim()) ||
+      data.normalized || data.stacked || !data.series.every(item =>
+        item.type === 'bar' && item.unit === first.unit && item.axis === first.axis &&
+        item.format === first.format && !item.comparisonValues && item.values?.length === 1)) {
+      throw new Error('Expected comparable columns and one distinct period label per column');
+    }
+    return {
+      time_mode: 'ordinal',
+      state: data.state,
+      hasCurrentData: data.hasCurrentData,
+      metricLabel: data.metricLabel,
+      primaryFormat: data.primaryFormat,
+      categories: labels,
+      series: [{
+        ...first,
+        name: data.metricLabel,
+        values: data.series.map(item => item.values[0])
+      }]
+    };
+  }
   const sourceDates = kpi ? (data.points || []).map(point => point.date) : (data.categories || []);
+  if (!kpi && data.normalized && data.series?.some(item => item.counts != null)) {
+    if (!data.series.every(item => Array.isArray(item.counts) &&
+        item.counts.length === sourceDates.length && item.counts.every(n =>
+          n == null || (Number.isFinite(n) && n >= 0)))) {
+      throw new Error('Expected aligned counts for each share series');
+    }
+  }
   const mode = date.mode || 'auto';
   if (!['auto', 'calendar', 'temporal', 'ordinal'].includes(mode)) {
     throw new Error('date.mode must be auto, calendar, temporal or ordinal');
@@ -326,6 +372,15 @@ function prepareTime(data, date, recipe) {
   }
   const series = (data.series || []).map(item => {
     const values = seriesValues(item.values, item.aggregation);
+    if (data.normalized && item.counts) {
+      if (date.cumulative || grid.some(time => groups.get(time)?.length > 1)) {
+        throw new Error('Compute grouped counts and shares at the source');
+      }
+      item = {
+        ...item,
+        counts: aligned(item.counts)
+      };
+    }
     if (!item.comparisonValues) return {
       ...item,
       values
