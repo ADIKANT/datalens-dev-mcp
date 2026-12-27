@@ -82,7 +82,7 @@ For a historical `readback_mismatch` or `applied_history_unverified`, [reconcile
 
 ## Two SQL sources in one Dataset
 
-Use this shape for one LEFT join between two `CH_SUBSELECT` sources on the same confirmed ClickHouse connection. Check Dataset usage and SQL permissions first. Keep one `dataset.connection_id`. Choose either `source` or `sources` with `relations`. Retain the native snapshot for other join types, formula keys and larger graphs.
+Use this shape for one LEFT join between two `CH_SUBSELECT` sources on the same confirmed ClickHouse connection. Check Dataset usage and SQL permissions first. Keep one `dataset.connection_id`. Choose either `source` or `sources` with `relations`. For several lookups, declare each source once and add one LEFT relation per lookup. Use the same left alias throughout and a distinct right alias on each relation. See [optional Wizard lookups](lookup-projection.md) for SQL projection and verification. Retain the native snapshot for other join types, formula keys or more than one parent.
 
 Each direct field uses a physical `source` column and an exact `source_alias`. The relation uses aliases as endpoints and physical columns as equality keys. The left alias identifies the root regardless of list order. Give the two keys distinct titles and stable GUIDs. Formulas use the resulting titles, including hidden helpers. Declare any [period parameters](#constrained-source-parameters) once on the Dataset.
 

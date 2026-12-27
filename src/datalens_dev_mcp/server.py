@@ -786,6 +786,7 @@ def dl_editor_validate(
     destination: dict[str, Any] | None = None,
     output_dir: str | None = None,
     project_selectors: bool = False,
+    clickhouse_columns: dict[str, dict[str, dict[str, str]]] | None = None,
 ) -> dict[str, Any]:
     if (draft is None) == (drafts is None):
         raise ValueError("provide exactly one of draft or drafts")
@@ -796,8 +797,8 @@ def dl_editor_validate(
             caps.refresh()
         return validate_drafts(drafts, installation=config.installation, base_url=config.base_url,
                                destination=destination, output_dir=output_dir, registry=caps.registry,
-                               project_selectors=project_selectors)
-    if project_selectors:
+                               project_selectors=project_selectors, clickhouse_columns=clickhouse_columns)
+    if project_selectors or clickhouse_columns is not None:
         raise ValueError("project_selectors requires drafts and output_dir, without destination")
     if destination is not None or output_dir is not None:
         raise ValueError("wire preparation requires drafts, destination and output_dir")
@@ -1202,7 +1203,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_dataset_preview",
-        "description": "Run a bounded Dataset query by exact field GUIDs. Check dl_capabilities(method='getDatasetData') for revision_selectors. Without one the provider selects the revision. metadata_revision identifies the field schema only. Check chart revisions separately. Omit fields to read Dataset metadata. In optional_join_unverified warnings, right_reference tracks direct and formula dependencies across CASE branches. Verify joins with actual SQL.",
+        "description": "Run a bounded Dataset query by exact field GUIDs. Check dl_capabilities(method='getDatasetData') for revision_selectors. Without one the provider selects the revision. metadata_revision identifies the field schema only. Check chart revisions separately. Omit fields to read Dataset metadata. query_elapsed_ms sums getDatasetData calls across pages and excludes metadata reads. In optional_join_unverified warnings, right_reference tracks direct and formula dependencies across CASE branches. Verify joins with actual SQL.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1269,13 +1270,14 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                        "Check each item by client_ref even when the batch fails. With destination and output_dir, prepare "
                        "a typed Dashboard or v3 Wizard request in a private local artifact. Provide top-level dataset_fields "
                        "for Wizard previews (static_validity_only, zero provider calls). In Cloud and Enterprise v3, keep "
-                       "filter-only ranks out of labels and formats. For new external ClickHouse selector groups, "
+                       "filter-only ranks out of labels and formats. For new ClickHouse Wizard datasets or external selectors, "
                        "pass drafts, project_selectors=true and output_dir without destination. Review each "
-                       "selector_projection and use the returned draft_reference. No source changes by default. "
+                       "selector_projection and test the returned draft_reference. For untyped lookup keys supply "
+                       "clickhouse_columns from the same connection. No source changes by default. "
                        "An Editor draft uses the observed variant "
                        "and filename-keyed tabs (meta.json, params.js, etc.). Raw provider keys are invalid here. "
-                       "Required tabs depend on subtype. For a joined Dataset use two CH_SUBSELECT sources, one LEFT "
-                       "relation in relations and explicit source_alias on every direct field. Check warnings "
+                       "Required tabs depend on subtype. Join CH_SUBSELECT sources from one root via LEFT relations "
+                       "with explicit source_alias on every direct field. Check warnings "
                        "for query compatibility, row limits and SVG fit. Keep the full saved snapshot for edits. "
                        "Verify resize, real pointer targets and restore in the widget separately.",
         "inputSchema": {
@@ -1284,6 +1286,10 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "draft": {"type": ["object", "null"]},
                 "drafts": {"type": ["array", "null"], "items": {"type": "object"}},
                 "project_selectors": {"type": "boolean"},
+                "clickhouse_columns": {"type": "object", "description": "Optional physical schema by connection ID, "
+                    "qualified table and column name. Supply complete current table schemas for Wizard lookups.",
+                    "additionalProperties": {"type": "object", "additionalProperties": {
+                        "type": "object", "additionalProperties": {"type": "string"}}}},
                 "destination": {"type": "object", "properties": {"workbook_id": {"type": "string", "minLength": 1}},
                                 "required": ["workbook_id"], "additionalProperties": False},
                 "output_dir": {"type": "string", "minLength": 1},
@@ -1328,7 +1334,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_object_create",
-        "description": "Create typed DataLens drafts or local JSON artifact references ({artifact_path: absolute path}) in dependency order, save, and read back. A single-source Dataset uses top-level object_type/name/client_ref and nested dataset.connection_id/source/fields. For two CH_SUBSELECT sources use dataset.sources and dataset.relations with one explicit LEFT join. Set source_alias on each direct field. For source parameters enable template_enabled on dataset and each opted-in dataset.parameters entry. Use a native date with a YYYY-MM-DD default and no constraint, or a string with an anchored ASCII code list in value_constraint and a listed default. Preserve native snapshots for existing localized lists. References may override client_ref/depends_on only.",
+        "description": "Create typed DataLens drafts or local JSON artifact references ({artifact_path: absolute path}) in dependency order, save, and read back. A single-source Dataset uses top-level object_type/name/client_ref and nested dataset.connection_id/source/fields. For joined CH_SUBSELECT sources use dataset.sources and dataset.relations with one LEFT join per lookup from the common root. Set source_alias on each direct field. For source parameters enable template_enabled on dataset and each opted-in dataset.parameters entry. Use a native date with a YYYY-MM-DD default and no constraint, or a string with an anchored ASCII code list in value_constraint and a listed default. Preserve native snapshots for existing localized lists. References may override client_ref/depends_on only.",
         "inputSchema": {
             "type": "object",
             "properties": {

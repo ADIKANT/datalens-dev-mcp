@@ -24,8 +24,8 @@ def source_issues(spec: Mapping) -> list[dict[str, str]]:
     joined = "sources" in spec or "relations" in spec
     if joined:
         sources = spec.get("sources")
-        if "source" in spec or not isinstance(sources, list) or len(sources) != 2:
-            issue("sources_invalid", "sources", "Use either one source or two CH_SUBSELECT sources and one LEFT relation")
+        if "source" in spec or not isinstance(sources, list) or len(sources) < 2:
+            issue("sources_invalid", "sources", "Use one source or join CH_SUBSELECT sources to a common root")
             return errors
     else:
         sources = [spec.get("source")]
@@ -48,7 +48,7 @@ def source_issues(spec: Mapping) -> list[dict[str, str]]:
         if not _text(kind):
             issue("source_type_missing", path + "/source_type", "Dataset source requires a source_type")
         elif joined and kind.upper() != "CH_SUBSELECT":
-            issue("source_type_unsupported", path + "/source_type", "Typed LEFT relations require two CH_SUBSELECT sources")
+            issue("source_type_unsupported", path + "/source_type", "Typed LEFT relations require CH_SUBSELECT sources")
         if not isinstance(params, Mapping):
             issue("source_parameters_invalid", path + "/parameters", "Dataset source parameters must be an object")
         elif joined and (set(params) - {"subsql", "manual"} or not _text(params.get("subsql"))
@@ -93,16 +93,26 @@ def source_issues(spec: Mapping) -> list[dict[str, str]]:
 
 
 def _relation_issues(relations, aliases, issue):
-    if not isinstance(relations, list) or len(relations) != 1 or not isinstance(relations[0], Mapping):
-        issue("relation_invalid", "relations", "Two sources require exactly one LEFT relation")
+    if (not isinstance(relations, list) or len(relations) != len(aliases) - 1
+            or not all(isinstance(row, Mapping) for row in relations)):
+        issue("relation_invalid", "relations", "Provide one LEFT relation per secondary source")
         return
-    relation = relations[0]
-    path = "relations/0"
+    root = relations[0].get("left")
+    seen = set()
+    for index, relation in enumerate(relations):
+        path = f"relations/{index}"
+        right = relation.get("right")
+        if (not _text(root) or root not in aliases or relation.get("left") != root
+                or not _text(right) or right not in aliases or right == root or right in seen):
+            issue("relation_alias_invalid", path, "Use one common left source and each other source exactly once")
+        else:
+            seen.add(right)
+        _check_relation(relation, path, issue)
+
+
+def _check_relation(relation, path, issue):
     if set(relation) - {"left", "right", "join_type", "required", "conditions"} or relation.get("join_type") != "left":
         issue("relation_invalid", path, "Use a LEFT relation with left, right, join_type, required and conditions")
-    left, right = relation.get("left"), relation.get("right")
-    if not _text(left) or not _text(right) or {left, right} != aliases:
-        issue("relation_alias_invalid", path, "left and right must name two distinct declared source aliases")
     if type(relation.get("required")) is not bool:
         issue("relation_required_invalid", path + "/required", "Set required explicitly to true or false")
     conditions = relation.get("conditions")
@@ -127,9 +137,9 @@ _BINDINGS = {
 
 
 def join_intent(state: Mapping) -> dict:
-    """Select stable authoring fields for a joined SQL pair, excluding refresh metadata."""
+    """Select stable authoring fields for joined SQL sources, excluding refresh metadata."""
     sources = state.get("sources")
-    if (not state.get("avatar_relations") or not isinstance(sources, list) or len(sources) != 2
+    if (not state.get("avatar_relations") or not isinstance(sources, list) or len(sources) < 2
             or not all(isinstance(s, Mapping) and s.get("source_type") == "CH_SUBSELECT" for s in sources)):
         return {}
     result = {key: state[key] for key in ("template_enabled",) if key in state}
@@ -205,5 +215,4 @@ def check_join_edit(before: Mapping, after: Mapping) -> None:
             avatar_id = field.get("avatar_id")
             if not _text(avatar_id) or avatar_id not in avatars:
                 raise InputContractError("A joined Dataset direct field requires an existing source avatar")
-    if len(sources) == 1:
-        _check_removed_fields(before["result_schema"], fields, after.get("result_schema_aux"))
+    _check_removed_fields(before["result_schema"], fields, after.get("result_schema_aux"))

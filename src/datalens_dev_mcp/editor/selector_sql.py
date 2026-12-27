@@ -7,24 +7,22 @@ trip runtime placeholders, quoted identifiers or LIMIT BY through a generator.
 from __future__ import annotations
 
 import re
-from collections import defaultdict
 from dataclasses import dataclass
 
-from sqlglot import Dialect, exp
 from sqlglot import TokenType as T
+from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
 from datalens_dev_mcp.api.sql_analysis import statements
-
-
-class Unsupported(ValueError):
-    """No equivalence proof for this option source."""
-
-
-def require(condition) -> None:
-    if not condition:
-        raise Unsupported
-
+from datalens_dev_mcp.authoring.selector_sql import (
+    CLOSE,
+    OPEN,
+    Unsupported,
+    columns,
+    require,
+    simple_dictionary,
+    token_levels,
+)
 
 _HEADER = re.compile(
     r"\s*SELECT\s+tupleElement\(\s*pick\s*,\s*1\s*\)\s+AS\s+idx\s*,\s*"
@@ -34,8 +32,6 @@ _TAIL = re.compile(
     r"LIMIT\s+(\d{1,6})\s+BY\s+idx(?:\s+LIMIT\s+(\d{1,9}))?"
     r"(?:\s+SETTINGS\s+\w+\s*=\s*\d+(?:\s*,\s*\w+\s*=\s*\d+)*)?\s*\Z", re.IGNORECASE)
 _SLOT = re.compile(r"\{\{([A-Za-z_]\w*)\}\}")
-_OPEN = {T.L_PAREN, T.L_BRACKET}
-_CLOSE = {T.R_PAREN, T.R_BRACKET}
 
 
 @dataclass(frozen=True)
@@ -44,10 +40,6 @@ class OptionSet:
     indices: set[int]
     branches: int
     retained: int
-
-
-def _columns(expression):
-    return {part.name for part in expression.find_all(exp.Column)}
 
 
 def _tag(pair) -> int:
@@ -68,7 +60,7 @@ def _map_tag(mapping) -> int:
     require(isinstance(group, exp.CombinedParameterizedAgg) and group.name == "groupUniqArrayIf")
     args = group.args["params"]
     require(len(args) == 2 and isinstance(args[0], exp.Column) and args[0].name == f"q{index}")
-    require(all(name == args[0].name or name.startswith("__") for name in _columns(group)))
+    require(all(name == args[0].name or name.startswith("__") for name in columns(group)))
     return index
 
 
@@ -83,34 +75,6 @@ def _branches(root):
         yield root
 
 
-def _simple_dictionary(join):
-    # A right side grouped by the *same* key as the equality can supply
-    # at most one matching row. Never drop a many-side or a filtering join.
-    if (join.side != "LEFT" or join.kind or not isinstance(join.this, exp.Subquery)
-            or not isinstance(join.this.this, exp.Select) or not isinstance(join.args.get("on"), exp.EQ)):
-        return None
-    right = join.this.this
-    group = right.args.get("group")
-    if not group or len(group.expressions) != 1 or any(
-            v for k, v in group.args.items() if k != "expressions"):
-        return None
-    key = join.args["on"].expression
-    if not isinstance(key, exp.Column) or key.table not in ("", join.this.alias):
-        return None
-    outputs = right.expressions
-    if (not all(isinstance(x, exp.Alias) for x in outputs) or right.find(exp.Explode, exp.Star)
-            or right.args.get("joins")):
-        return None
-    named = {x.alias: x.this for x in outputs}
-    if (len(named) != len(outputs) or key.name not in named
-            or not set(named).isdisjoint(_columns(join.args["on"].this))):
-        return None
-    by = group.expressions[0]
-    if by != named[key.name] and not (isinstance(by, exp.Column) and not by.table and by.name == key.name):
-        return None
-    return {*named, join.this.alias}
-
-
 def _live_joins(source, protected):
     joins = source.args.get("joins") or []
     rest = source.copy()
@@ -119,29 +83,13 @@ def _live_joins(source, protected):
     retained = [True] * len(joins)
     for i in reversed(range(len(joins))):
         join = joins[i]
-        names = _simple_dictionary(join)
+        names = simple_dictionary(join)
         if names and names.isdisjoint(used):
             retained[i] = False
         else:
             # Includes the input key of a dictionary reached through another one.
             used.update(v.name for v in join.find_all(exp.Identifier))
     return retained
-
-
-def _tokens(masked):
-    levels = defaultdict(list)
-    depth = 0
-    for t in Dialect.get_or_raise("clickhouse").tokenize(masked):
-        require(not t.comments and t.token_type != T.SEMICOLON)
-        if t.token_type in _CLOSE:
-            depth -= 1
-        require(0 <= depth < 256)
-        if depth <= 2:
-            levels[depth].append(t)
-        if t.token_type in _OPEN:
-            depth += 1
-    require(depth == 0)
-    return levels
 
 
 def _items(text, tokens, start, end, keep):
@@ -159,7 +107,7 @@ def _slice(text, levels, left, end, take, joins, drop_blank):
     require(outer[-1].token_type == T.R_PAREN)
     # Only the flat pick, its arrayConcat arguments and its direct input SELECT.
     start = next(t for t in outer if t.token_type == T.FROM)
-    opening, closing = [t for t in inner if t.start < start.start and t.token_type in _OPEN | _CLOSE]
+    opening, closing = [t for t in inner if t.start < start.start and t.token_type in OPEN | CLOSE]
     select = next(t for t in inner if t.token_type == T.SELECT)
     source = next(t for t in inner if t.token_type == T.FROM and t.start > select.start)
     edits = []
@@ -257,7 +205,7 @@ def _project(branch, wanted, protected):
     array.set("expressions", keep[1:])
     source.set("expressions", [e for e, flag in zip(source.expressions, take, strict=True) if flag])
     dropped = {f"q{i}" for i in indices if i not in wanted}
-    require(dropped.isdisjoint(_columns(source) | protected))
+    require(dropped.isdisjoint(columns(source) | protected))
     keep_joins = _live_joins(source, protected)
     if not all(keep_joins):
         source.set("joins", [j for j, flag in zip(source.args["joins"], keep_joins, strict=True) if flag] or None)
@@ -274,7 +222,7 @@ def project_options(sql: str, wanted: set[int], protected: set[str]) -> OptionSe
     masked = _SLOT.sub(r"__\1__", body)
     require("{" not in masked and "}" not in masked)
     try:
-        levels = _tokens(masked)
+        levels = token_levels(masked)
         rows = statements(masked, "clickhouse")
         require(len(rows) == 1)
         blocks = list(_branches(rows[0]))

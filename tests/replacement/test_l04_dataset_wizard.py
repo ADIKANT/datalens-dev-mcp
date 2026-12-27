@@ -100,7 +100,9 @@ def test_preview_requires_real_guids_and_deterministic_multipage_sort() -> None:
     assert valid["request"]["columns"] == ["date-guid", "revenue-guid"]
 
 
-def test_preview_executes_bounded_pages_with_stable_offsets() -> None:
+def test_preview_executes_bounded_pages_with_stable_offsets(monkeypatch) -> None:
+    ticks = iter((0, 2_500_000, 90_000_000, 91_750_000))
+    monkeypatch.setattr("datalens_dev_mcp.dataset.preview.perf_counter_ns", lambda: next(ticks))
     schema = [{"guid": "date-guid"}, {"guid": "revenue-guid"}]
     api = FakeApi([
         {"schema": schema, "rows": [["2026-01-01", 10], ["2026-01-02", 20]]},
@@ -118,6 +120,7 @@ def test_preview_executes_bounded_pages_with_stable_offsets() -> None:
     assert result["ok"] is True
     assert result["rows"] == [["2026-01-01", 10], ["2026-01-02", 20]]
     assert [payload["offset"] for _, payload in api.calls] == [0, 2]
+    assert result["query_elapsed_ms"] == 4.25
 
 
 def test_technical_measure_fields_cannot_be_columns_filters_or_dataset_guids() -> None:
