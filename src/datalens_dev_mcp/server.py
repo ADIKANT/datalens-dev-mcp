@@ -785,6 +785,7 @@ def dl_editor_validate(
     drafts: list[dict[str, Any]] | None = None,
     destination: dict[str, Any] | None = None,
     output_dir: str | None = None,
+    project_selectors: bool = False,
 ) -> dict[str, Any]:
     if (draft is None) == (drafts is None):
         raise ValueError("provide exactly one of draft or drafts")
@@ -794,7 +795,10 @@ def dl_editor_validate(
         if config.openapi_file:
             caps.refresh()
         return validate_drafts(drafts, installation=config.installation, base_url=config.base_url,
-                               destination=destination, output_dir=output_dir, registry=caps.registry)
+                               destination=destination, output_dir=output_dir, registry=caps.registry,
+                               project_selectors=project_selectors)
+    if project_selectors:
+        raise ValueError("project_selectors requires drafts and output_dir, without destination")
     if destination is not None or output_dir is not None:
         raise ValueError("wire preparation requires drafts, destination and output_dir")
     caps = current_capabilities()
@@ -1265,7 +1269,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                        "Check each item by client_ref even when the batch fails. With destination and output_dir, prepare "
                        "a typed Dashboard or v3 Wizard request in a private local artifact. Provide top-level dataset_fields "
                        "for Wizard previews (static_validity_only, zero provider calls). In Cloud and Enterprise v3, keep "
-                       "filter-only ranks out of labels and formats. Omit destination and output_dir for Editor. "
+                       "filter-only ranks out of labels and formats. For new external ClickHouse selector groups, "
+                       "pass drafts, project_selectors=true and output_dir without destination. Review each "
+                       "selector_projection and use the returned draft_reference. No source changes by default. "
                        "An Editor draft uses the observed variant "
                        "and filename-keyed tabs (meta.json, params.js, etc.). Raw provider keys are invalid here. "
                        "Required tabs depend on subtype. For a joined Dataset use two CH_SUBSELECT sources, one LEFT "
@@ -1277,6 +1283,7 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "properties": {
                 "draft": {"type": ["object", "null"]},
                 "drafts": {"type": ["array", "null"], "items": {"type": "object"}},
+                "project_selectors": {"type": "boolean"},
                 "destination": {"type": "object", "properties": {"workbook_id": {"type": "string", "minLength": 1}},
                                 "required": ["workbook_id"], "additionalProperties": False},
                 "output_dir": {"type": "string", "minLength": 1},

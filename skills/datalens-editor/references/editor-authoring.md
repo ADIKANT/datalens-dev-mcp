@@ -46,6 +46,25 @@ Set supported family overrides in `.datalens/authoring.json` instead of editing 
 
 These controls target `period_series`; existing horizontal bars, scatter and tables keep their technology and explicit custom renderer when no native option exists. Scatter coordinates/units and reference lines must remain readable. Heatmap columns remain available via scrolling. Category aliases/order/colors and domain-specific precision belong in project bindings/profiles, not universal source enums. Test changed shared renderers on representative allowed consumers at normal/narrow viewports; static validation or a local SVG is not published DataLens proof.
 
+## External ClickHouse lists
+
+When several external controls on one tab load the same lists, first map each visible field to the indices it consumes. Keep the search input, date range, selected values, parameter names and consumer links of each group. For a new source, select only the list fields and the keys and predicates they require. Reuse one control for genuinely shared inputs when the targets and interaction agree.
+
+For existing indexed sources, prepare the groups together before a rebuild. This call writes private local drafts and makes no provider requests.
+
+```javascript
+const result = await tools.mcp__datalens__dl_editor_validate({
+  drafts, project_selectors: true, output_dir: privateAbsoluteDirectory
+});
+const items = result.structuredContent.items;
+```
+
+Use complete `control_node` drafts with distinct `client_ref` values. Omit `destination`. The supported format uses a literal `spec.fields` in `controls.js`, with each field's `tags[].index` naming its lists. In `sources.js`, `lookup.sql` and optional `lookup.directory` contain string literals or arrays of strings joined with an empty separator. These queries return ordered `idx, label` pairs with a separate limit per index. The reader must consume options only through the declared tags. Check custom JavaScript for other consumers.
+
+1. Review each item's status and `selector_projection`. For `projected`, inspect the changes to `sources.js` and pass the returned `draft_reference` unchanged to validation and creation. For `unchanged`, keep the original. Resolve `unavailable` indices against the source. A missing index cannot supply new options.
+2. Compare `matching_templates_before` and `matching_templates_after` for each query. These counts include the item itself among recognized drafts. Equal text can serve different parameters or connections. Never share results across controls or accounts on this evidence.
+3. [Check the actual reads](../../datalens-sql/references/results.md#external-list-cost). Compare the ordered options for each retained index under the same dates and search. Include empty results, overflow, a selected value outside the search and any alternate directory. On the saved dashboard, verify selection, affected and unaffected charts, reset and link replay. Measure the time to usable controls separately from the time to rendered charts.
+
 ## Existing object to validation draft
 
 `dl_object_get(view="full")` retains the provider object. Its `object.data` keys (`meta`, `params`, `sources`, etc.) are not validator filenames, and `object.type` is the observed subtype. Keep that full object separately; a typed static draft represents editable tabs, not all provider fields and not a replacement snapshot. Do not send raw `data` as `tabs`, change the subtype or fill missing tabs with fabricated empty source.

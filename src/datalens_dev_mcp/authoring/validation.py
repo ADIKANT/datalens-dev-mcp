@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from datetime import UTC
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -77,7 +78,8 @@ KNOWN_NOT_CHECKED_TYPES = frozenset({"connection", "workbook", "ql_chart", "html
 
 def validate_drafts(
     drafts: Sequence[Mapping[str, Any]], *, installation: str = "", base_url: str = "",
-    destination: dict[str, Any] | None = None, output_dir: str | None = None, registry: Any = None
+    destination: dict[str, Any] | None = None, output_dir: str | None = None, registry: Any = None,
+    project_selectors: bool = False,
 ) -> ValidationResult:
     """Validate a concrete authoring batch without contacting DataLens."""
     if not isinstance(drafts, Sequence) or isinstance(drafts, (str, bytes, bytearray)):
@@ -97,7 +99,12 @@ def validate_drafts(
             "proof_level": "static_validity_only",
         }
 
-    if (destination is None) != (output_dir is None):
+    if not isinstance(project_selectors, bool):
+        raise TypeError("project_selectors requires a boolean")
+    if project_selectors:
+        if destination is not None or not output_dir or not Path(output_dir).expanduser().is_absolute():
+            raise ValueError("project_selectors requires an absolute output_dir and no destination")
+    elif (destination is None) != (output_dir is None):
         raise ValueError("wire preparation requires both destination and output_dir")
     advice_registry = registry
     if advice_registry is None and installation == "enterprise":
@@ -200,11 +207,15 @@ def validate_drafts(
         if item["errors"] and item["status"] == "valid":
             item["status"] = "invalid"
 
+    if project_selectors:
+        from datalens_dev_mcp.editor.selector_projection import prepare_selectors
+
+        prepare_selectors(resolved, items, Path(output_dir).expanduser(), advice_registry)
+
     if destination is not None:
         import hashlib
         import os
         from datetime import datetime
-        from pathlib import Path
 
         from datalens_dev_mcp import __version__
         from datalens_dev_mcp.api.private import private_temp
