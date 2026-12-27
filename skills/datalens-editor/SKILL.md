@@ -31,6 +31,8 @@ Work from the exact dashboard project/subproject. For a single-tab edit, read th
 
 ## Compilation and verification
 
+When creating or rebuilding external ClickHouse selectors, [check which lists each group needs](references/editor-authoring.md#external-clickhouse-lists). Use `dl_editor_validate` with `drafts`, `project_selectors=true` and a private absolute `output_dir`. Review each returned draft before creation.
+
 For interactions and data export, verify [client activities and empty slices](references/javascript.md#client-activities-and-empty-slices). A missing export can affect `dl_chart_data` even when the widget renders.
 
 Each `dl_compile_recipe` call creates a separate private directory under the selected output root. Give each chart a unique `client_ref`. Pass the returned `draft_reference` unchanged to validation and creation. For an update combine both `artifact_path` and `artifact_sha256` with the exact target identity and fresh saved revision. On a digest mismatch inspect the change and rebuild from the reviewed inputs.

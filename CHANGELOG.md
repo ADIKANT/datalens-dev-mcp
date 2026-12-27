@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.21.0
+
+- Prepare independent ClickHouse option queries for external Editor selectors. Each group requests the lists it uses and skips unrelated joins and branches when the list contract permits it. Preserve search, date filters, saved selections and per-list limits.
+- Compare matching SQL templates within a validation batch and report missing list indices. Review a new local draft before creating the selector. Ordinary validation leaves the input unchanged.
+
 ## 1.20.0
 
 - Keep compact scales on the axis. Place amounts above their own columns and thin out whole pairs when space runs out. Preserve plan lines, exact tooltips and raw amounts.

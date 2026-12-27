@@ -13,6 +13,12 @@ For a [saved Cloud SQL query](https://yandex.cloud/ru/docs/datalens/datalens-pla
 
 Use `dl_catalog(action="search", object_type="sql-query", query=...)` for discovery only where `searchObjects` supports this type. Verify identity, workbook and revision with `dl_sql_query`. In the [SQL Editor](https://yandex.cloud/ru/docs/datalens/datalens-platform/operations/sql/parameterization), define `{{period}}` under `parameters` with its name, type and optional `defaultValue`. Use `string`, `number`, `boolean`, `date`, `datetime`, `date-interval` or `datetime-interval` as supported. Retain numeric zero, false and both interval endpoints (`from`, `to`). Review runtime `params` separately from the stored defaults. Never substitute text into SQL locally. Follow [Dataset template constraints](../../datalens-dataset-wizard/references/dataset-wizard-contracts.md#constrained-source-parameters) for a parameterized Dataset source.
 
+## External list cost
+
+For [external ClickHouse lists](../../datalens-editor/references/editor-authoring.md#external-clickhouse-lists), compare actual queries within one tab opening and one connection and parameter scope. Count identical executions beyond the first. Distinguish the number of requests from repeated work within those requests. Check the columns and tables read, rows, bytes, duration and exceptions where query logs are available. Keep request text and parameter values private.
+
+Use the same data, viewport and filter state for each pair, alternating which version opens first. Report cache hits and failures separately. Compare the distribution of successful observations and the number of complete pairs. A faster SQL query alone cannot establish a faster dashboard.
+
 ## Join keys and query cost
 
 For repeated ClickHouse reads compare the original query, early aggregation and a reusable summary on the same data. Measure the selector and chart separately with broad and selective filters. Include a partial week across a year boundary. Keep every field needed for filters and access checks. An option requires an eligible row even when amounts cancel to zero. Verify sorted values, types, nulls and multiplicities before comparing elapsed time, rows read and bytes read.

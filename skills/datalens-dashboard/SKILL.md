@@ -11,6 +11,8 @@ For layout, migration or visual edits, check every affected view **inside its da
 
 ## Choose the view
 
+For a new tab or rebuild, check [external ClickHouse lists](../datalens-editor/references/editor-authoring.md#external-clickhouse-lists) before creating the controls. Compare repeated requests on the same tab and check each group's search, selection and reset independently.
+
 For a new report, redesign or migration, [map the decisions and interactions](references/report-decisions.md) before placing widgets. [Choose the first screen](references/report-decisions.md#choose-the-first-screen) for the reader's task. Keep comparisons visible together. [Check shared and local controls](references/report-decisions.md#two-rankings-and-a-local-selector) against the values each must change or preserve. Use the same guide when reviewing repeated tabs, incomplete hints, overlapping labels or a changing denominator.
 
 Apply the [dashboard defaults](references/decision-quality.md#widget-copy-and-calendars) without asking the user to repeat them. Keep titles stable, show source timestamps separately and use a shared time step for compatible trends. Include comparable periods on overview cards when supported by the data. For new Editor charts use [packaged templates](../datalens-editor/references/templates.md) and pass their placement into dashboard items. Preserve the current technology on edits. Use Wizard for standard new charts unless the request or a documented feature gap calls for Editor.
