@@ -80,6 +80,7 @@ def validate_drafts(
     drafts: Sequence[Mapping[str, Any]], *, installation: str = "", base_url: str = "",
     destination: dict[str, Any] | None = None, output_dir: str | None = None, registry: Any = None,
     project_selectors: bool = False,
+    clickhouse_columns: dict[str, dict[str, dict[str, str]]] | None = None,
 ) -> ValidationResult:
     """Validate a concrete authoring batch without contacting DataLens."""
     if not isinstance(drafts, Sequence) or isinstance(drafts, (str, bytes, bytearray)):
@@ -101,6 +102,14 @@ def validate_drafts(
 
     if not isinstance(project_selectors, bool):
         raise TypeError("project_selectors requires a boolean")
+    if clickhouse_columns is not None:
+        if not project_selectors:
+            raise ValueError("clickhouse_columns requires project_selectors")
+        if not (isinstance(clickhouse_columns, dict) and all(
+                isinstance(tables, dict) and all(isinstance(cols, dict) and
+                all(isinstance(t, str) for t in cols.values()) for cols in tables.values())
+                for tables in clickhouse_columns.values())):
+            raise TypeError("Expected connection, table, column and ClickHouse type mappings")
     if project_selectors:
         if destination is not None or not output_dir or not Path(output_dir).expanduser().is_absolute():
             raise ValueError("project_selectors requires an absolute output_dir and no destination")
@@ -210,7 +219,11 @@ def validate_drafts(
     if project_selectors:
         from datalens_dev_mcp.editor.selector_projection import prepare_selectors
 
-        prepare_selectors(resolved, items, Path(output_dir).expanduser(), advice_registry)
+        directory = Path(output_dir).expanduser()
+        prepare_selectors(resolved, items, directory, advice_registry)
+        for draft, item in zip(resolved, items, strict=True):
+            if item["object_type"] == "dataset" and item["status"] == "valid":
+                _prepare_lookups(draft, item, directory, clickhouse_columns or {}, installation, advice_registry)
 
     if destination is not None:
         import hashlib
@@ -718,6 +731,25 @@ def _validate_wizard(draft: Mapping[str, Any], *, installation: str = "yacloud",
             code = "native_feature_unavailable" if "native_feature_unavailable" in str(exc) else "wizard_compilation_invalid"
             errors.append(_error(code, "wizard", str(exc)))
     return errors
+
+
+def _prepare_lookups(draft, item, directory, schema, installation, registry):
+    from datalens_dev_mcp.authoring.artifacts import artifact_reference, write_recipe_bundle
+    from datalens_dev_mcp.dataset.projection import project_dataset
+
+    plan = item["selector_projection"] = {}
+    candidate = project_dataset(draft, schema, plan)
+    if candidate is None:
+        return
+    errors, _ = _validate_supported_draft(candidate, "dataset", installation=installation, registry=registry)
+    if errors:
+        plan["reason"] = "projected_source_invalid"
+        return
+    item["warnings"].extend(advice(candidate, registry=registry, prefix=f"drafts/{item['index']}/"))
+    files = write_recipe_bundle(directory, "wizard", candidate, None)
+    item["draft_reference"] = artifact_reference(files["draft.json"])
+    item["checks"].append("wizard_projection")
+    plan.update(status="projected", reason="optional_lookups")
 
 
 def _validate_typed_dataset(specification: Mapping[str, Any]) -> list[dict[str, str]]:

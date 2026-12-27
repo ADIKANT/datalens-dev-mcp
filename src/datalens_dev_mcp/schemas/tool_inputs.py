@@ -335,8 +335,9 @@ DRAFT = {
         "report": REPORT_DRAFT,
         "dataset": {
             "type": "object",
-            "description": "Use one connection_id, fields and either source or two CH_SUBSELECT sources with separate "
-                           "aliases. For a pair set source_alias on each direct field and supply one relations entry "
+            "description": "Use one connection_id, fields and either source or CH_SUBSELECT sources with separate "
+                           "aliases. For joins set source_alias on each direct field and one relation per lookup "
+                           "from the same root, "
                            "with left and right aliases, join_type left, boolean required and conditions containing "
                            "physical left and right column names and operator eq. Formulas use unique Dataset titles.",
         },

@@ -129,12 +129,14 @@ def validated_dataset_builder(client, builder, api, validation_registry, create_
     actions = payload["data"]["updates"]
     if spec.relations:
         # SDK 3.4 marks every avatar as a root. Use the declared LEFT endpoint,
-        # and let only the authored fields claim names shared by the two sources.
-        relation, = spec.relations
+        # and let only the authored fields claim names shared by sources.
+        roots = {relation["left_avatar_id"] for relation in spec.relations}
+        if len(roots) != 1:
+            raise InputContractError("Joined sources must have a common root")
         for op in actions:
             if op["action"] == "add_source_avatar":
                 avatar = op["source_avatar"]
-                avatar["is_root"] = avatar["id"] == relation["left_avatar_id"]
+                avatar["is_root"] = avatar["id"] in roots
                 op["disable_fields_update"] = True
     bind_parameter_actions(actions, parameters)
     workbook_id = spec.location.value if spec.location.kind == "workbook" else None

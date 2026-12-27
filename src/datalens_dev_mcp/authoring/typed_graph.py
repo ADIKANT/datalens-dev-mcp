@@ -144,12 +144,15 @@ def dataset_builder(client: Any, connection: Any, specification: Mapping[str, An
     sources = {row["alias"]: _dataset_source(client, connection, row, registry) for row in rows}
     builder = client.create.dataset(name=name, location=location)
     if "relations" in specification:
-        relation, = specification["relations"]
-        left, right = sources[relation["left"]], sources[relation["right"]]
-        builder.add_source(left).add_source(right)
+        left = sources[specification["relations"][0]["left"]]
+        builder.add_source(left)
+        for relation in specification["relations"]:
+            builder.add_source(sources[relation["right"]])
         # SDK 3.4 serializes drop_duplicates as AvatarRelation.required, without inversion.
-        builder.add_relation(type=relation["join_type"], conditions=[JoinCondition(**c) for c in relation["conditions"]],
-                             left_source=left, right_source=right, drop_duplicates=relation["required"])
+        for relation in specification["relations"]:
+            builder.add_relation(type=relation["join_type"], conditions=[JoinCondition(**c) for c in relation["conditions"]],
+                                 left_source=left, right_source=sources[relation["right"]],
+                                 drop_duplicates=relation["required"])
     else:
         builder.add_source(sources[specification["source"]["alias"]])
     if specification.get("description") is not None:

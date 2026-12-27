@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping
 from copy import deepcopy
+from time import perf_counter_ns
 from typing import Any, Protocol
 
 from datalens_dev_mcp.api.errors import DataLensApiError
@@ -225,11 +226,15 @@ class DatasetPreviewService:
         expected_first = None
         limit = request["limit"]
         pages_limit = int(compiled["max_pages"])
+        elapsed_ns = 0
         for page_index in range(pages_limit):
             # Reserve a single look-ahead row to verify the next page, without an extra source query.
             request = {**compiled["request"], "offset": compiled["request"]["offset"] + page_index * limit,
                        "limit": min(100_000, limit + int(page_index + 1 < pages_limit))}
+            # Time only the data requests, excluding field discovery and local pagination checks.
+            start = perf_counter_ns()
             raw = self.dataset_query(request) if self.dataset_query is not None else self.api.read("getDatasetData", request)
+            elapsed_ns += perf_counter_ns() - start
             try:
                 page_rows = _rows(raw, columns=request["columns"])
                 if len(page_rows) > int(request["limit"]) or any(
@@ -265,6 +270,7 @@ class DatasetPreviewService:
             "columns": list(request["columns"]),
             "rows": rows,
             "page_count": pages,
+            "query_elapsed_ms": round(elapsed_ns / 1_000_000, 3),
             "complete": not warnings and len(page_rows) < limit,
             "next_offset": request["offset"] + len(page_rows) if len(page_rows) == limit else None,
             "warnings": warnings + advice,

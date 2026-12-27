@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.22.0
+
+- Prepare a separate ClickHouse Dataset draft for native Wizard selectors and charts. Move eligible grouped lookups into optional LEFT relations, keep field identifiers and defaults, and preserve the original when a rewrite could change the result.
+- Join several SQL sources from a common root on one connection. Verify each relation, field binding and parameter before creation.
+- Measure the time spent querying Dataset rows separately from metadata reads and local validation. A preview over several pages reports the sum of the data calls.
+
 ## 1.21.0
 
 - Prepare independent ClickHouse option queries for external Editor selectors. Each group requests the lists it uses and skips unrelated joins and branches when the list contract permits it. Preserve search, date filters, saved selections and per-list limits.

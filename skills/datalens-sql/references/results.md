@@ -21,6 +21,8 @@ Use the same data, viewport and filter state for each pair, alternating which ve
 
 ## Join keys and query cost
 
+For [native Wizard lists](../../datalens-dataset-wizard/references/lookup-projection.md), check each affected field, its dependent lists and its chart consumers. `dl_dataset_preview.query_elapsed_ms` measures only the provider data calls. Record total preview latency, database execution and browser readiness separately.
+
 For repeated ClickHouse reads compare the original query, early aggregation and a reusable summary on the same data. Measure the selector and chart separately with broad and selective filters. Include a partial week across a year boundary. Keep every field needed for filters and access checks. An option requires an eligible row even when amounts cancel to zero. Verify sorted values, types, nulls and multiplicities before comparing elapsed time, rows read and bytes read.
 
 Charge preparation and refresh to the queries that reuse the result. For one query type divide build time by the time saved per call. For mixed workloads sum the savings over the actual calls between refreshes. If the summary drops a required dimension, changes an answer or costs more than it saves, keep the original path for that case. A local SQL measurement excludes DataLens processing, network and rendering.
