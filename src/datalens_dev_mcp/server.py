@@ -787,6 +787,8 @@ def dl_editor_validate(
     output_dir: str | None = None,
     project_selectors: bool = False,
     clickhouse_columns: dict[str, dict[str, dict[str, str]]] | None = None,
+    prepare_queries: bool = False,
+    wizard_groupings: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     if (draft is None) == (drafts is None):
         raise ValueError("provide exactly one of draft or drafts")
@@ -797,8 +799,9 @@ def dl_editor_validate(
             caps.refresh()
         return validate_drafts(drafts, installation=config.installation, base_url=config.base_url,
                                destination=destination, output_dir=output_dir, registry=caps.registry,
-                               project_selectors=project_selectors, clickhouse_columns=clickhouse_columns)
-    if project_selectors or clickhouse_columns is not None:
+                               project_selectors=project_selectors, clickhouse_columns=clickhouse_columns,
+                               prepare_queries=prepare_queries, wizard_groupings=wizard_groupings)
+    if project_selectors or clickhouse_columns is not None or prepare_queries or wizard_groupings is not None:
         raise ValueError("project_selectors requires drafts and output_dir, without destination")
     if destination is not None or output_dir is not None:
         raise ValueError("wire preparation requires drafts, destination and output_dir")
@@ -1273,7 +1276,10 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                        "filter-only ranks out of labels and formats. For new ClickHouse Wizard datasets or external selectors, "
                        "pass drafts, project_selectors=true and output_dir without destination. Review each "
                        "selector_projection and test the returned draft_reference. For untyped lookup keys supply "
-                       "clickhouse_columns from the same connection. No source changes by default. "
+                       "clickhouse_columns from the same connection. For new builds prepare_queries=true also "
+                       "checks chart SQL. With one Dataset and its Wizard drafts supply wizard_groupings only for "
+                       "reviewed closed choices. Test the resulting candidates together. For a trial_reference only, "
+                       "measure grain, peak memory, latency and result equality before use. No source changes by default. "
                        "An Editor draft uses the observed variant "
                        "and filename-keyed tabs (meta.json, params.js, etc.). Raw provider keys are invalid here. "
                        "Required tabs depend on subtype. Join CH_SUBSELECT sources from one root via LEFT relations "
@@ -1286,6 +1292,10 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "draft": {"type": ["object", "null"]},
                 "drafts": {"type": ["array", "null"], "items": {"type": "object"}},
                 "project_selectors": {"type": "boolean"},
+                "prepare_queries": {"type": "boolean"},
+                "wizard_groupings": {"type": "object", "description": "Opt in to constrained ClickHouse source "
+                    "templates. Map parameter GUIDs to complete allowed string values including defaults.",
+                    "additionalProperties": {"type": "array", "items": {"type": "string"}}},
                 "clickhouse_columns": {"type": "object", "description": "Optional physical schema by connection ID, "
                     "qualified table and column name. Supply complete current table schemas for Wizard lookups.",
                     "additionalProperties": {"type": "object", "additionalProperties": {

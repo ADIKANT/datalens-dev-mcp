@@ -31,7 +31,7 @@ Work from the exact dashboard project/subproject. For a single-tab edit, read th
 
 ## Compilation and verification
 
-When creating or rebuilding external ClickHouse selectors, [check which lists each group needs](references/editor-authoring.md#external-clickhouse-lists). Use `dl_editor_validate` with `drafts`, `project_selectors=true` and a private absolute `output_dir`. Review each returned draft before creation.
+For new or rebuilt ClickHouse charts and external selectors, [prepare queries](references/editor-authoring.md#prepare-chart-queries) with `dl_editor_validate`, `drafts`, `prepare_queries=true` and a private absolute `output_dir`. Check [each group's lists](references/editor-authoring.md#external-clickhouse-lists). Review the returned drafts together before creation. A `trial_reference` needs separate measurements.
 
 For interactions and data export, verify [client activities and empty slices](references/javascript.md#client-activities-and-empty-slices). A missing export can affect `dl_chart_data` even when the widget renders.
 
