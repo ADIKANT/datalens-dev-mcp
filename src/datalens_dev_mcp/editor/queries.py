@@ -15,6 +15,7 @@ from datalens_dev_mcp.authoring.selector_sql import Unsupported, require
 from datalens_dev_mcp.editor.analysis import LANGUAGE, tree
 from datalens_dev_mcp.editor.formatting import format_editor_source
 from datalens_dev_mcp.editor.membership import membership
+from datalens_dev_mcp.editor.selector_keys import selector_trial
 from datalens_dev_mcp.editor.selector_projection import _encode, _literal, _unique
 
 _CALENDAR = Query(LANGUAGE, "(ternary_expression) @choice")
@@ -162,7 +163,7 @@ def _lists(root, query, tables):
     ]
 
 
-def _update(draft, schema):
+def _update(draft, schema, indexed_selector):
     tabs = draft["tabs"]
     source = tabs["sources.js"]
     root = tree(source)
@@ -179,7 +180,11 @@ def _update(draft, schema):
             require(_static_rows(statements) == rows)
             report["bounded_calendar_lists"] = True
             changes.extend(lists)
-    if len(statements) == 2 and query.type == "identifier":
+    if indexed_selector and not changes:
+        edit, count = selector_trial(source, tables)
+        report["filtered_key_sets"] = count
+        changes.append(edit)
+    elif len(statements) == 2 and query.type == "identifier":
         require(_static_rows(statements) == rows)
         edit, detail = _constant(statements, query, tables)
         changes.append(edit)
@@ -204,11 +209,11 @@ def _update(draft, schema):
     return candidate, report
 
 
-def editor_candidate(draft, schema):
+def editor_candidate(draft, schema, *, indexed_selector=False):
     if not schema or draft.get("validation_scope") == "supplied_tabs":
         return None
     try:
-        return _update(draft, schema)
+        return _update(draft, schema, indexed_selector)
     except (
         Unsupported,
         TypeError,

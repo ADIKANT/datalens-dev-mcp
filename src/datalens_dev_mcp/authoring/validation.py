@@ -759,7 +759,11 @@ def _prepare_editor(draft, item, directory, schema, installation, registry):
     from datalens_dev_mcp.authoring.artifacts import artifact_reference, write_recipe_bundle
     from datalens_dev_mcp.editor.queries import editor_candidate
 
-    result = editor_candidate(draft, schema)
+    projection = item.get("selector_projection", {})
+    indexed = projection.get("reason") == "all_fields_used" and not any(
+        v["unavailable"] for v in projection["queries"].values()
+    )
+    result = editor_candidate(draft, schema, indexed_selector=indexed)
     if result is None:
         return
     candidate, stats = result
@@ -770,7 +774,12 @@ def _prepare_editor(draft, item, directory, schema, installation, registry):
     files = write_recipe_bundle(directory, "editor", candidate, None)
     item["checks"].append("editor_query_preparation")
     ref = artifact_reference(files["draft.json"])
-    if stats.get("partial_measures"):
+    if stats.get("filtered_key_sets"):
+        item["trial_reference"] = ref
+        item["query_preparation"] = dict(stats, status="trial", reason="measure_lookup_keys",
+                                         compare=["result", "date_range", "build_rows", "read_bytes",
+                                                  "peak_memory", "latency"])
+    elif stats.get("partial_measures"):
         # Repeated keys can amortize this aggregate. With a nearly unique
         # input the extra hash table can cost more than the original join.
         item["trial_reference"] = ref

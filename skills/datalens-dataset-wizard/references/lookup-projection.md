@@ -63,6 +63,8 @@ Review the Dataset and chart references together before use.
 
 ## Test the largest grouping
 
+For ranks sorted by a measure, compare the displayed order separately from values by key. If rows move, check the full set, the score at each position and membership of each tie. Repeat both queries. When the order must be stable, verify a secondary sort by a unique group key in the saved chart and in the actual output. A tie at a page or top-N boundary can change which groups appear. Keep the original sort for an exact copy and disclose the difference.
+
 For `wizard_grouping_result_size`, a prepared dimension participates in a chart with a measure that uses an explicit grouping or filter scope. A table can show 50 rows while the source sends several complete grouped results to DataLens. Check ranks and hidden sort measures too. The number of options in a switch tells you little about the number of groups in each option.
 
 1. Estimate distinct keys for each allowed grouping and split, including their joint grain and the comparison interval. Use permitted statistics or bounded read-only queries. A truncated list establishes only a lower bound. An identifier can produce nearly one group per row.

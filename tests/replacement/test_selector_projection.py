@@ -55,6 +55,75 @@ def _sql(draft):
     return subprocess.check_output(["node", "-e", text], text=True)
 
 
+def _dated_options():
+    branch = f"""SELECT arrayJoin(arrayConcat({_option(1)})) AS pick FROM (
+SELECT ifNull(tag, '') AS q1
+FROM demo.events
+LEFT JOIN (SELECT toString(`Event`) AS link,
+ if(uniqExact(`Label`)=1,any(`Label`),NULL) AS tag FROM demo.labels GROUP BY link) AS names ON toString(`Event`)=link
+WHERE `Day` BETWEEN toYYYYMMDD({{{{day}}}}) AND toYYYYMMDD({{{{day}}}})
+)"""
+    older = branch.replace("{{day}}", "subtractYears({{day}},1)")
+    return ("SELECT tupleElement(pick,1) AS idx, tupleElement(pick,2) AS label FROM (\n"
+            + branch + "\nUNION ALL\n" + older
+            + "\n) GROUP BY idx,label ORDER BY idx,label LIMIT 201 BY idx LIMIT 10000")
+
+
+def test_selector_key_set_is_a_separate_trial(enterprise_26_10, tmp_path):
+    draft = _draft("tags", 1, query=_dated_options(), split=True)
+    tabs = draft["tabs"]
+    tabs["sources.js"] = tabs["sources.js"].replace("'1'", json.dumps("toDate('2026-08-09')"))
+    cols = {"Day": "UInt32", "Event": "Nullable(String)"}
+    schema = {"synthetic": {"demo.events": cols, "demo.labels": {**cols, "Label": "String"}}}
+    before = deepcopy(draft)
+    check = enterprise_26_10.invoke("editor_validate", drafts=[draft], prepare_queries=True,
+                                   clickhouse_columns=schema, output_dir=str(tmp_path))
+    assert check["ok"] and check["provider_writes"] == 0 and before == draft
+    (item,) = check["items"]
+    assert "draft_reference" not in item
+    trial = resolve_artifact(item["trial_reference"])
+    assert item["query_preparation"]["status"] == "trial"
+    assert item["query_preparation"]["filtered_key_sets"] == 2
+    expected = _sql(before).replace("uniqExact(", "uniqUpTo(1)(")
+    for day in ("toDate('2026-08-09')", "subtractYears(toDate('2026-08-09'),1)"):
+        scope = f"`Day` BETWEEN toYYYYMMDD({day}) AND toYYYYMMDD({day})"
+        expected = expected.replace("FROM demo.labels GROUP BY",
+                                    "FROM demo.labels WHERE toString(`Event`) IN "
+                                    f"(SELECT toString(`Event`) FROM demo.events WHERE {scope}) GROUP BY", 1)
+    assert _sql(trial) == expected
+    assert trial["tabs"]["controls.js"] == tabs["controls.js"]
+    assert validate_drafts([trial], installation="enterprise")["ok"]
+    again = validate_drafts([trial], installation="enterprise", prepare_queries=True,
+                            clickhouse_columns=schema, output_dir=str(tmp_path))
+    assert again["ok"] and "trial_reference" not in again["items"][0]
+
+
+def test_key_set_preserves_unproven_sources_and_normal_selection(tmp_path):
+    query = _dated_options()
+    cols = {"Day": "UInt32", "Event": "String"}
+    right = {**cols, "Label": "Nullable(String)"}
+    for text, labels, prepare in [
+        (query, right, False),
+        (query, {**right, "link": "String"}, True),
+        (query, {**right, "Event": "UUID"}, True),
+        (query, {"Label": "String", "Event": "String"}, True),
+        (query.replace(" ON toString(`Event`)", " ON toString(`Other`)"), right, True),
+        (query.replace("WHERE `Day`", "WHERE rand() > 0 AND `Day`"), right, True),
+        (query.replace("{{day}}", "today()"), right, True),
+        (query.replace("SELECT ifNull(tag", "WITH 1 AS `Day` SELECT ifNull(tag"), right, True),
+        (query.replace("GROUP BY link", "WHERE active=1 GROUP BY link"), right, True),
+        (query.replace("uniqExact", "count"), right, True),
+        (query.replace("=1,any", "=2,any"), right, True),
+    ]:
+        draft = _draft("tags", 1, query=text)
+        result = validate_drafts([draft], installation="enterprise", prepare_queries=prepare,
+                                 project_selectors=True, output_dir=str(tmp_path),
+                                 clickhouse_columns={"synthetic": {"demo.events": cols, "demo.labels": labels}})
+        assert result["ok"]
+        (item,) = result["items"]
+        assert "trial_reference" not in item and "draft_reference" not in item
+
+
 def test_independent_lists_share_no_full_option_request(enterprise_26_10, tmp_path):
     batch = [_draft("cities", 10, split=True), _draft("categories", 1)]
     original = deepcopy(batch)
