@@ -40,7 +40,8 @@ def system_error_codes(document: dict) -> list[str]:
 CHART_FETCH_ACTION = (
     "Open the chart's error details in DataLens for the same revision and parameters. "
     "Match the request or trace ID when available. This fetch error alone gives no underlying cause. "
-    "Keep query text, parameter values and raw details private."
+    "For ClickHouse, check authorized logs for ExceptionBeforeStart as well as execution failures. "
+    "A parse failure can have no tables or query kind. Keep SQL, parameter values and raw details private."
 )
 
 CHART_QUERY_RESTRICTIONS = {
@@ -74,6 +75,11 @@ SOURCE_ACTIONS = {
     "query_estimate": (
         "The execution estimate exceeds the source limit. Inspect the plan before retrying. "
         "The estimate does not measure elapsed time."
+    ),
+    "query_size_limit": (
+        "ClickHouse rejected the SQL text before execution. Compare the full generated SQL byte length with "
+        "max_query_size. Check repeated sources and grouping expressions in the affected chart. "
+        "Shorten the SQL and verify the same filters and totals before retrying."
     ),
     "memory_limit": (
         "The source reported a memory limit. The cause is unconfirmed. Ask the source owner to compare the query's "
@@ -118,32 +124,48 @@ def public_source_code(value: Any) -> str | None:
     return value if isinstance(value, str) and value in _PUBLIC_SOURCE_CODES else None
 
 
+_QUERY_LIMIT = "Code: 62. DB::Exception: Max query size exceeded"
 _MULTIPLE_USING = "Code: 48. DB::Exception: Multiple USING statements are not supported"
+
+
+def _clickhouse_issue(text: Any) -> str | None:
+    # Codes 62 and 48 cover several different failures. Only match a specific
+    # signature and never forward the rejected SQL or the query suffix.
+    if not isinstance(text, str):
+        return None
+    if text == _QUERY_LIMIT or text.startswith(_QUERY_LIMIT + " (can be increased with the `max_query_size` setting)"):
+        return "query_size_limit"
+    if text.startswith("Code: 241. DB::Exception: ") and re.search(
+        r"\(MEMORY_LIMIT_EXCEEDED\)(?: \(version [^()\n]+\))?\s*$", text
+    ):
+        return "memory_limit"
+    if text.startswith("Code: 497. DB::Exception: ") and re.search(
+        r"\(ACCESS_DENIED\)(?: \(version [^()\n]+\))?\s*$", text
+    ):
+        return "permission"
+    if text == _MULTIPLE_USING or text.startswith(
+        (_MULTIPLE_USING + ": While processing ", _MULTIPLE_USING + " (NOT_IMPLEMENTED)")
+    ):
+        return "join_using_unsupported"
+    return None
 
 
 def data_source_issue(item: dict, status: int | None = None) -> str | None:
     if status in {401, 403}:
         return "authentication" if status == 401 else "permission"
     code = item.get("code")
-    if isinstance(code, str) and code in _SOURCE_CODES:
-        return _SOURCE_CODES[code]
+    issue = _SOURCE_CODES.get(code) if isinstance(code, str) else None
+    if issue and code != "ERR.DS_API.DB.INVALID_QUERY":
+        return issue
+    hints = {_clickhouse_issue(item.get(field)) for field in ("exception", "message")}
+    hints.discard(None)
     if item.get("message") == "Data source refused connection":
-        return "connection"
-    # Require the server signature and symbolic name together. Never expose the message.
-    for field in ("exception", "message"):
-        detail = item.get(field)
-        if isinstance(detail, str) and detail.startswith("Code: 497. DB::Exception: ") and re.search(
-            r"\(ACCESS_DENIED\)(?: \(version [^()\n]+\))?\s*$", detail
-        ):
-            return "permission"
-    # Code 48 alone covers unrelated unsupported operations. Never retain the query suffix.
-    for field in ("exception", "message"):
-        text = item.get(field)
-        if isinstance(text, str) and (text == _MULTIPLE_USING or text.startswith(
-            (_MULTIPLE_USING + ": While processing ", _MULTIPLE_USING + " (NOT_IMPLEMENTED)")
-        )):
-            return "join_using_unsupported"
-    return None
+        hints.add("connection")
+    if len(hints) != 1:
+        return issue
+    hint = hints.pop()
+    # Only the explicit size rejection refines a generic syntax error.
+    return hint if not issue or hint == "query_size_limit" else issue
 
 
 def safe_diagnostic_id(value: Any) -> str | None:

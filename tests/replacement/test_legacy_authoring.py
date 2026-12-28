@@ -12,13 +12,14 @@ FAMILIES = ("WizardChart", "Dashboard")
 
 
 def legacy_site(installation, edition, family, *, drift=None):
-    site = installation(edition, api_version="2")
     routes = ["get" + family, "create" + family, "update" + family]
     if family == "WizardChart":
         routes.append("getDataset")
-        site.routes["getDataset"] = _dataset()
     writes = ("createWizardChart", "updateWizardChart") if family == "WizardChart" else ()
-    site.verify_export(routes, drift=drift, reviewed_writes=writes)
+    export = {"routes": routes, "drift": drift, "reviewed_writes": writes}
+    site = installation(edition, api_version="2", v2_export=export)
+    if family == "WizardChart":
+        site.routes["getDataset"] = _dataset()
     return site
 
 

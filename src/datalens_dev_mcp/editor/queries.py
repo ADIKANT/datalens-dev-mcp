@@ -88,8 +88,13 @@ def _calendar_fields(statements):
 def _calendar(root, statements):
     # Both "Week" and "Day of Week" end in "Week". Check the selector and
     # chart expressions, never replace text in comments or SQL literals.
-    if b"Day of Week" not in root.text or b"toDayOfWeek(" not in root.text or not _calendar_fields(statements):
+    if b"Day of Week" not in root.text or b"toDayOfWeek(" not in root.text:
         return []
+    fields = _calendar_fields(statements)
+    if not fields:
+        return []
+    # A second calendar can have the same suffix and a different grouping contract.
+    weekdays = json.dumps(sorted(fields), separators=(",", ":")).encode()
     changes = []
     for node in QueryCursor(_CALENDAR).captures(root).get("choice", []):
         condition = node.child_by_field_name("condition")
@@ -102,7 +107,8 @@ def _calendar(root, statements):
             continue
         match = re.fullmatch(rb"""([A-Za-z_$][\w$]*)\.endsWith\((['"])Week\2\)""", condition.text)
         if match:
-            changes.append((condition.end_byte, condition.end_byte, b" && !" + match[1] + b".endsWith('Day of Week')"))
+            check = b" && !" + weekdays + b".includes(" + match[1] + b")"
+            changes.append((condition.end_byte, condition.end_byte, check))
     return changes
 
 

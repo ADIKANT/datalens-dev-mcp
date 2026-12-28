@@ -79,6 +79,8 @@ def test_group_before_a_nonunique_composite_left_join(tmp_path):
         ("LEFT JOIN", "FULL OUTER JOIN"),
         ("LEFT JOIN", "LEFT ANY JOIN"),
         ("sum(f.units)", "avg(f.units)"),
+        ("AS total", "AS AREA"),
+        ("AS total", "AS HITS"),
         ("sum(f.units)", "sum(d.code)"),
         ("count(f.units)", "count(DISTINCT f.units)"),
         ("f.day >= 1", "f.day >= 1 OR d.area = 'A'"),
@@ -166,6 +168,8 @@ def test_weekday_condition_matches_chart_and_ignores_unrelated_panels(enterprise
     result.rows = data(cfg.controls.dates[0].fields[0]);
     module.exports = result;"""
     assert _sql(_prepare_program(enterprise_26_10, tmp_path, source)) == "SELECT toDayOfWeek(dt) FROM demo.events"
+    other = source.replace("data(cfg.controls.dates[0].fields[0])", "data('Accounting Day of Week')")
+    assert _sql(_prepare_program(enterprise_26_10, tmp_path, other)) == "SELECT toISOWeek(dt) FROM demo.events"
 
 
 def lookup_source(usage="bucket", aggregate="min", extra="", ending=""):

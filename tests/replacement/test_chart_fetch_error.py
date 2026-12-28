@@ -50,6 +50,35 @@ def test_chart_fetch_427_retains_only_the_outer_code_and_safe_guidance(enterpris
     assert calls == [("getChartData", {"chartId": "example", "params": params})] * 2
 
 
+_SIZE = "Code: 62. DB::Exception: Max query size exceeded (can be increased with the `max_query_size` setting)"
+_MEMORY = "Code: 241. DB::Exception: Memory limit (for query) exceeded: private-value (MEMORY_LIMIT_EXCEEDED)"
+
+
+@pytest.mark.parametrize("source,issue", [
+    ({"exception": _SIZE + ": Syntax error: private-SQL (SYNTAX_ERROR)"}, "query_size_limit"),
+    ({"message": _MEMORY + " (version 25.8.1)"}, "memory_limit"),
+    ({"exception": "Code: 62. DB::Exception: Syntax error: private-SQL (SYNTAX_ERROR)"}, None),
+    ({"message": "private-SQL " + _SIZE}, None),
+    ({"message": _SIZE, "exception": _MEMORY}, None),
+    ({"code": "ERR.DS_API.DB.INVALID_QUERY", "exception": _SIZE}, "query_size_limit"),
+    ({"code": "ERR.DS_API.DB.SOURCE_ERROR.TIMEOUT", "exception": _SIZE}, "query_timeout"),
+])
+def test_chart_limits_require_specific_source_evidence(enterprise_26_10, monkeypatch, source, issue):
+    body = {"code": FETCH, "details": {"sources": [source]}, "message": "private-error"}
+    calls = _reject(enterprise_26_10, monkeypatch, 427, body)
+    for timing in (False, True):
+        reply = call_tool("dl_chart_data", {"chart_id": "example", "timing_only": timing})
+        data = reply["structuredContent"]
+        assert data.get("source_issue") == issue and data["code"] == "source_error"
+        assert data["provider_code"] == FETCH and not data["values_verified"]
+        if issue == "query_size_limit":
+            assert "max_query_size" in data["next_action"]
+        elif issue is None:
+            assert "error details" in data["next_action"] and "ExceptionBeforeStart" in data["next_action"]
+        assert not any(text in str(reply) for text in ("private-", "DB::Exception", "SYNTAX_ERROR"))
+    assert len(calls) == 2
+
+
 def test_fetch_427_keeps_a_confirmed_nested_issue_distinct_from_a_generic_failure(enterprise_26_10, monkeypatch):
     body = {"code": FETCH, "details": {"sources": [{"status": 403, "message": "private-message"}]}}
     calls = _reject(enterprise_26_10, monkeypatch, 427, body)

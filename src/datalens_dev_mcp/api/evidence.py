@@ -119,7 +119,7 @@ def chart_data(runtime: Any, chart_id: str, branch: str | None = None, revision_
     # Expose only whether the caller supplied overrides, never their keys or values.
     context = ({"has_params": bool(params), "sql_query_count_verified": False}
                if timing_only and registry.enterprise_chart_timing else {})
-    start = perf_counter_ns() if timing_only else 0
+    start = perf_counter_ns()
     try:
         data = runtime.api.read(method, request)
     except DataLensApiError as exc:
@@ -130,7 +130,7 @@ def chart_data(runtime: Any, chart_id: str, branch: str | None = None, revision_
         # of successful latency samples even when an HTTP response arrived.
         waited = perf_counter_ns() - start
         return {**chart_timing_failure(exc), **context, "failed_after_ms": round(waited / 1_000_000, 3)}
-    elapsed = perf_counter_ns() - start if timing_only else 0
+    elapsed_ms = round((perf_counter_ns() - start) / 1_000_000, 3)
     registry.validate(method, data, response=True)
     tables = data["results"]
     if len(tables) > 1000:
@@ -152,12 +152,12 @@ def chart_data(runtime: Any, chart_id: str, branch: str | None = None, revision_
         totals["columns"] += columns
         if max(totals[key] for key in ("rows", "cells", "columns")) > 100000:
             raise _invalid(method, "provider row, column or cell limit exceeded")
-    selected = {"revision_selection": revision_selection(branch, revision_id)}
+    selected = {"revision_selection": revision_selection(branch, revision_id), "elapsed_ms": elapsed_ms}
     if timing_only:
         # Keep the normal validation boundary, then discard all provider data
         # before sampling, serializing a response or creating a private file.
         return {"ok": True, "chart_id": chart_id, "branch": branch, "revision_id": revision_id,
-                **selected, **context, "evidence": "chart_request_timing", "elapsed_ms": round(elapsed / 1_000_000, 3),
+                **selected, **context, "evidence": "chart_request_timing",
                 "visual_verified": False, "values_verified": False}
     out = {"ok": True, "chart_id": chart_id, "branch": branch, "revision_id": revision_id,
            **selected, "chart_type": data["chartType"], "statistics": totals, "visual_verified": False,

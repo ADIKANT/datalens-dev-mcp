@@ -7,8 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from datalens_dev_mcp.authoring.selector_sql import Unsupported, require
-from datalens_dev_mcp.dataset.lookup_keys import arms
-from datalens_dev_mcp.dataset.lookup_sql import Lookup, _only
+from datalens_dev_mcp.dataset.lookup_sql import Lookup
 from datalens_dev_mcp.dataset.time_buckets import calendar_columns
 
 # Only a flat CASE of strings. Never substitute a default for a dynamic field.
@@ -108,14 +107,15 @@ def _labels(fields, plan, native):
             continue
         title = f.get("title") or f.get("name")
         if column in by_source:
-            labels[title] = _Value(plan.defaults[column], by_source[column], column)
+            # Names valid in a projection can be literals in an expression (NULL, true).
+            labels[title] = _Value(f"`{plan.defaults[column]}`", by_source[column], f"`{column}`")
         elif (
             native
             and f.get("initial_data_type") == f.get("data_type") == "string"
             and f["calc_mode"] == "direct"
             and _NAME.fullmatch(column)
         ):
-            labels[title] = _Value(column)
+            labels[title] = _Value(f"`{column}`")
     return labels
 
 
@@ -168,7 +168,7 @@ def choose_groups(ds, native, plan, domains, formulas, charts):
     fields = ds["result_schema" if native else "fields"]
     params = [f for f in fields if f["calc_mode"] == "parameter"] if native else ds.get("parameters", [])
     names = [(f.get("title") or f.get("name") or "").casefold() for f in fields + ([] if native else params)]
-    columns = [v.alias_or_name for v in next(arms(_only(plan.query))).selects]
+    columns = plan.columns
     taken = names + [v.lower() for v in columns] + [f["guid"].lower() for f in fields]
     if (
         len(names) != len(set(names))

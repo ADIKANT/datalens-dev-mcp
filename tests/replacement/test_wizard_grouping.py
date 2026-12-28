@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 import pytest
+from sqlglot import exp, parse_one
 from test_wizard_projection import draft
 
 from datalens_dev_mcp.authoring.artifacts import resolve_artifact
@@ -57,6 +58,26 @@ def test_one_lookup_for_the_chosen_label(tmp_path):
     assert "{{mode}}" in root and "{{mode}}" in lookup and "{{start_day}}" in root
     assert all(table in lookup for table in ("demo.areas", "demo.owners"))
     assert "'All'" in root
+
+
+@pytest.mark.parametrize("name", ["NULL", "true"])
+def test_reserved_identifier_keeps_its_column_in_both_branches(tmp_path, name):
+    doc = example()
+    ds = doc["dataset"]
+    ds["fields"][1]["source"] = name
+    params = ds["source"]["parameters"]
+    params["subsql"] = params["subsql"].replace("AS area,", f"AS `{name}`,")
+    item, prepared = prepare(tmp_path, doc)
+    assert item["query_preparation"]["dynamic_groupings"] == 1
+    root, _, _, lookup = [s["parameters"]["subsql"].replace("{{mode}}", "area") for s in prepared["sources"]]
+    # A literal here would silently change the result on matched or missing keys.
+    master = parse_one(root, read="clickhouse")
+    choices = parse_one(lookup, read="clickhouse")
+    (arm,) = [cte.this for cte in choices.ctes if cte.alias.endswith("_src_area")]
+    (label,) = [col.this for col in arm.selects if col.alias == "dl_choice_1"]
+    (fallback,) = [cte.this for cte in master.ctes if cte.alias.endswith("_area") and cte.this.name == name]
+    for node in (label, fallback):
+        assert isinstance(node, exp.Column) and node.name == name and node.this.quoted
 
 
 @pytest.mark.parametrize("issue", ["domain", "duplicate", "nested", "shadow", "unlisted", "template", "collision"])
@@ -359,7 +380,9 @@ def test_two_scoped_breakdowns_can_be_compared_on_the_same_dataset(enterprise_26
     assert "trial_reference" not in duplicate
 
 
-@pytest.mark.parametrize("scope", ["SUM([Units] TOTAL)", "SUM([Units] EXCLUDE [Label])"])
+@pytest.mark.parametrize("scope", [
+    "SUM([Units] TOTAL)", "SUM([Units] EXCLUDE [Label])", "lag ([Units], 1)", "RSUM([Units])", "MSUM([Units], 2)",
+])
 def test_grouped_scope_can_fetch_more_than_the_page(enterprise_26_10, tmp_path, scope):
     site = enterprise_26_10
     dataset, chart = bundle(site)
@@ -416,7 +439,7 @@ def test_scope_words_in_data_are_not_aggregation_modifiers(enterprise_26_10, tmp
     spec.pop("expected_sources")
     spec["local_fields"].append(
         {"guid": "n", "title": "Count", "type": "MEASURE", "data_type": "integer",
-         "formula": "SUM(IF([Area] = 'TOTAL RANK_UNIQUE(', 1, 0)) /* EXCLUDE [Owner] */"}
+         "formula": "SUM(IF([Area] = 'TOTAL RANK_UNIQUE( RSUM( LAG(', 1, 0)) /* EXCLUDE [Owner] */"}
     )
     spec["roles"]["y"] = ["n"]
     _, item = project(enterprise_26_10, tmp_path, (dataset, chart))

@@ -1,0 +1,7 @@
+tests/replacement/test_query_preparation.py
+tests/replacement/test_selector_projection.py
+tests/replacement/test_wizard_projection.py
+tests/replacement/test_wizard_grouping.py
+tests/replacement/test_window_date_parameters.py
+tests/replacement/test_conditional_join.py
+tests/replacement/test_enterprise_dataset_join.py

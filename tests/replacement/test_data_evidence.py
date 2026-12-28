@@ -58,7 +58,9 @@ def test_no_cross_revision_guid_or_offset_without_sort(fake):
     assert not calls
 
 
-def test_editor_raw_and_multiple_results(fake):
+def test_editor_raw_and_multiple_results(fake, monkeypatch):
+    ticks = iter([10_000_000, 15_625_000])
+    monkeypatch.setattr(server.evidence, "perf_counter_ns", lambda: next(ticks))
     calls, replies, _ = fake
     data = [{"schema": [{"name": "x"}, {"name": "x"}], "rows": [["0001", None]]},
             {"schema": [{"name": "y"}], "rows": [[0]]}, {"rawData": {"data": {"raw": "значение"}}}]
@@ -67,6 +69,7 @@ def test_editor_raw_and_multiple_results(fake):
                                               "params": {"region": ["a", "b"]}})["structuredContent"]
     assert result["ok"] and result["results"] == data and result["statistics"]["cells"] == 3
     assert not result["visual_verified"] and calls[0][1]["branch"] == "saved"
+    assert len(calls) == 1 and result["elapsed_ms"] == 5.625
 
 
 def test_chart_timing_only_never_returns_a_sample_or_writes_an_artifact(fake, monkeypatch):

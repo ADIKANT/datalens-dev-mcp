@@ -29,8 +29,12 @@ def changes_group_scope(formula: str) -> bool:
     return bool(
         _LOD_RE.search(code)
         or re.search(r"\b(?:TOTAL|WITHIN|BEFORE\s+FILTER\s+BY)\b", code, re.IGNORECASE)
-        # A hidden rank can be evaluated after fetching the entire grouped result.
-        or re.search(r"\bRANK(?:_DENSE|_PERCENTILE|_UNIQUE)?\s*\(", code, re.IGNORECASE)
+        # These window functions can consume other groups without an explicit scope.
+        or re.search(
+            r"\b(?:RANK(?:_DENSE|_PERCENTILE|_UNIQUE)?|LAG|FIRST|LAST|[MR](?:AVG|COUNT|MIN|MAX|SUM))\s*\(",
+            code,
+            re.IGNORECASE,
+        )
     )
 
 

@@ -2,6 +2,10 @@
 
 ## 1.23.1
 
+- Include the client request duration in a successful chart data response so one read can check both values and time. Keep timing-only calls free of data and files.
+- Reuse the verified SQL tree during Wizard preparation and reduce expression copying for wide Editor aggregates. Keep validation of the rewritten statement.
+- Preserve quoted column names in dynamic groupings, flag window measures with implicit scope and restrict weekday corrections to fields declared by the panel.
+- Distinguish a ClickHouse SQL text limit from memory exhaustion when a source provides a specific error. Include failures before table resolution when investigating a generic chart fetch error.
 - Keep a disabled Wizard breakdown constant before aggregation when its closed choice returns a string literal. Preserve active choices and missing labels.
 - Flag remaining joins with a key subquery in the prepared source. Check peak memory with filters before narrowing any comparison period.
 - Keep the build, archive audit and installed skill checks consistent across Windows and POSIX. Pin checkout line endings for the measured files and compare exact bytes at runtime.
