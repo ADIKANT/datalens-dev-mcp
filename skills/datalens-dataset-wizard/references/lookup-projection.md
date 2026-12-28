@@ -61,6 +61,14 @@ Review the Dataset and chart references together before use.
 - Compare `query_preparation` on the Dataset and each chart. Check the matched chart count, changed fields, date boundaries and omitted parameter updates. Verify hidden formulas, filters, roles, totals and field IDs on readback. A parameter used only in SQL still matters.
 - Revalidate all returned references together. Keep source and consumers paired when binding the new Dataset. Never apply a partial group of references to a shared Dataset. Compare each choice and reset against the original chart, including simultaneous selections and empty results. Follow the [plan and read checks](conditional-join.md).
 
+## Test the largest grouping
+
+For `wizard_grouping_result_size`, a prepared dimension participates in a chart with a measure that uses an explicit grouping or filter scope. A table can show 50 rows while the source sends several complete grouped results to DataLens. Check ranks and hidden sort measures too. The number of options in a switch tells you little about the number of groups in each option.
+
+1. Estimate distinct keys for each allowed grouping and split, including their joint grain and the comparison interval. Use permitted statistics or bounded read-only queries. A truncated list establishes only a lower bound. An identifier can produce nearly one group per row.
+2. On the heaviest branch, start with one parent and a short period. Check the returned rows per SQL statement, server peak memory, result size, chart response and rendered values. Increase the interval separately from the number of parents. Verify a total at its own grain and restore the original parameters on a safe branch.
+3. Stop widening a failing branch. Distinguish a database memory limit from a provider result cap and a client timeout. Raising one limit may leave the others unchanged. Keep bounded successes separate from full-range checks. If the complete choice is impractical, propose a detail view after a parent selection. Preserve the requested filters and verify the denominator and totals against the intended population.
+
 ## Measure the cost for other widgets
 
 When `wizard_shared_source_cost` appears, inspect `selector_projection.shared_root`. It compares the UTF-8 size of the root SQL after lookup projection alone (`lookup_only_bytes`) with the size after grouping preparation (`prepared_bytes`). Both sizes refer to the template before binding parameters. `charts_without_grouping_rewrite` counts matched charts whose local grouping and period formulas stayed intact. These charts and native lists can still send the longer source to ClickHouse. SQL size alone cannot predict request time.

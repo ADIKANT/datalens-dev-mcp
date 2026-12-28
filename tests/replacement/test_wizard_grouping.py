@@ -228,6 +228,52 @@ def test_grouping_reports_cost_for_consumers_that_do_not_use_it(enterprise_26_10
         assert sum(w["code"] == "wizard_shared_source_cost" for w in item["warnings"]) == n
 
 
+@pytest.mark.parametrize("scope", ["SUM([Units] TOTAL)", "SUM([Units] EXCLUDE [Label])"])
+def test_grouped_scope_can_fetch_more_than_the_page(enterprise_26_10, tmp_path, scope):
+    site = enterprise_26_10
+    dataset, chart = bundle(site)
+    table = chart["wizard"]
+    table.pop("expected_sources")
+    table.update(visualization="flat_table", table={"page_size": 10, "pagination": True, "totals": False})
+    table["local_fields"].extend([
+        {"guid": "base", "title": "Base", "type": "MEASURE", "data_type": "integer", "formula": scope},
+        {"guid": "ratio", "title": "Ratio", "type": "MEASURE", "data_type": "float",
+         "formula": "FDIV_SAFE([Units], [Base])"},
+    ])
+    table["roles"] = {"columns": ["label", "ratio"]}
+    _, flagged = project(site, tmp_path / "active", (dataset, chart))
+    (issue,) = [w for w in flagged["warnings"] if w["code"] == "wizard_grouping_result_size"]
+    assert issue["path"] == "drafts/1/wizard/roles"
+    result = resolve_artifact(flagged["draft_reference"])["wizard"]
+    assert result["table"] == table["table"] and result["roles"] == table["roles"]
+    assert result["local_fields"][-2:] == table["local_fields"][-2:] and "filters" not in result
+
+    # A hidden unused calculation must not warn. A measure used only for sorting still participates.
+    table["roles"] = {"columns": ["label", "units"]}
+    _, unused = project(site, tmp_path / "unused", (dataset, chart))
+    assert not any(w["code"] == "wizard_grouping_result_size" for w in unused["warnings"])
+    table["sort"] = [{"field_guid": "ratio", "direction": "desc"}]
+    _, ordered = project(site, tmp_path / "ordered", (dataset, chart))
+    assert any(w["code"] == "wizard_grouping_result_size" for w in ordered["warnings"])
+    table["roles"] = {"columns": ["dates", "ratio"]}
+    _, fixed = project(site, tmp_path / "fixed", (dataset, chart))
+    assert not any(w["code"] == "wizard_grouping_result_size" for w in fixed["warnings"])
+
+
+def test_scope_words_in_data_are_not_aggregation_modifiers(enterprise_26_10, tmp_path):
+    dataset, chart = bundle(enterprise_26_10)
+    spec = chart["wizard"]
+    spec.pop("expected_sources")
+    spec["local_fields"].append(
+        {"guid": "n", "title": "Count", "type": "MEASURE", "data_type": "integer",
+         "formula": "SUM(IF([Area] = 'TOTAL', 1, 0)) /* EXCLUDE [Owner] */"}
+    )
+    spec["roles"]["y"] = ["n"]
+    _, item = project(enterprise_26_10, tmp_path, (dataset, chart))
+    assert item["query_preparation"]["dynamic_fields"] == 1
+    assert not any(w["code"] == "wizard_grouping_result_size" for w in item["warnings"])
+
+
 def test_unmatched_interval_and_dependencies_in_hidden_local_fields(enterprise_26_10, tmp_path):
     from test_wizard_roundtrip import _data
 

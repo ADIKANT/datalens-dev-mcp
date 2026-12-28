@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from datalens_dev_mcp.dataset.contracts import field_dependencies
+from datalens_dev_mcp.dataset.contracts import changes_group_scope, field_dependencies
 
 
 def matching_charts(source, drafts, items):
@@ -85,6 +85,28 @@ def _trim(spec, dataset):
         )
     ]
     return before - len(source["updates"])
+
+
+def grouped_scope(draft, replacements):
+    """A page of groups may depend on much larger intermediate results."""
+    spec = draft["wizard"]
+    local = spec.get("local_fields", ())
+    dynamic = {f["guid"] for f in local if f.get("type") == "DIMENSION" and f.get("formula") in replacements}
+    if not dynamic:
+        return False
+    fields = {f["guid"]: f for f in (*draft["dataset_fields"], *local)}
+    roots = {g for role in spec["roles"].values() for g in role if isinstance(g, str)}
+    roots.update(item["field_guid"] for item in spec.get("sort", ()) if "field_guid" in item)
+    # A reference in EXCLUDE or a filter alone does not add a grouping column.
+    dimensions = {g for g in roots if fields.get(g, {}).get("type") == "DIMENSION"}
+    if not dynamic.intersection(field_dependencies(fields, dimensions)[0]):
+        return False
+    roots.update(item["field_guid"] for item in spec.get("filters", ()) if "field_guid" in item)
+    used, _ = field_dependencies(fields, roots)
+    return any(
+        field.get("type") == "MEASURE" and changes_group_scope(field.get("formula") or "")
+        for guid in used if (field := fields.get(guid))
+    )
 
 
 def chart_candidate(draft, fields, replacements):

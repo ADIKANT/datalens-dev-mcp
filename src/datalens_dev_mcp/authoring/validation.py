@@ -784,7 +784,7 @@ def _prepare_editor(draft, item, directory, schema, installation, registry):
 def _prepare_lookups(draft, item, directory, schema, installation, registry, charts, domains, prepare):
     from datalens_dev_mcp.authoring.artifacts import artifact_reference, write_recipe_bundle
     from datalens_dev_mcp.dataset.projection import project_dataset
-    from datalens_dev_mcp.wizard.queries import chart_candidate, grouping_formulas
+    from datalens_dev_mcp.wizard.queries import chart_candidate, grouped_scope, grouping_formulas
 
     plan = item["selector_projection"] = {}
     projected = project_dataset(draft, schema, plan, domains=domains, formulas=grouping_formulas(charts), charts=charts)
@@ -815,7 +815,15 @@ def _prepare_lookups(draft, item, directory, schema, installation, registry, cha
                 "Сравните с вариантом prepare_queries=true без wizard_groupings на исходных черновиках. "
                 "Замерьте открытие списков и загрузку всей вкладки при выборе и сбросе фильтров.",
             ))
-    for child, result, stats in prepared:
+    for (original, _), (child, result, stats) in zip(charts, prepared, strict=True):
+        if stats["dynamic_fields"] and grouped_scope(original, replacements):
+            child["warnings"].append(_error(
+                "wizard_grouping_result_size", f"drafts/{child['index']}/wizard/roles",
+                "Даже для одной страницы DataLens может запросить все группы, если мера зависит от итогов "
+                "или других разрезов. Оцените число групп с учетом периода сравнения. На самом подробном "
+                "разрезе начните с одного объекта. Проверьте объем ответа, память каждого запроса, итог и сброс "
+                "фильтра. Сохраните исходные условия отбора.",
+            ))
         files = write_recipe_bundle(directory, "wizard", result, None)
         child["draft_reference"] = artifact_reference(files["draft.json"])
         child["query_preparation"] = stats

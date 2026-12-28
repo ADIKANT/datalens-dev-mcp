@@ -3,6 +3,7 @@
 ## 1.23.1
 
 - Report how much grouping preparation expands the shared ClickHouse source. Compare list requests and charts that keep their original formulas before choosing a configuration for the tab.
+- Warn when a dynamic breakdown and measures at different levels can fetch many more rows than the chart displays. Check the most detailed choice and its comparison period.
 - Flag interactions between requested Wizard totals, pagination and measure filters on Enterprise 26.10. Check unassigned groups and totals from different source grains without changing filters or page sizes.
 
 ## 1.23.0
