@@ -815,13 +815,22 @@ def _prepare_lookups(draft, item, directory, schema, installation, registry, cha
         item["query_preparation"] = {"dynamic_groupings": count, "time_groupings": periods, "matched_charts": len(prepared)}
         if audience := grouping_consumers(draft, charts, domains):
             plan["grouping_consumers"] = audience
+        source_path = f"drafts/{item['index']}/" + ("snapshot/dataset/sources/0" if "snapshot" in draft else "dataset/source")
+        if plan.get("retained_key_joins"):
+            item["warnings"].append(_error(
+                "wizard_lookup_key_filter",
+                source_path,
+                "В правой части JOIN остался подзапрос IN. При смене фильтра проверьте повторное чтение ключей "
+                "и пик памяти. Сужайте набор ключей только после проверки всех периодов, итогов и списков. "
+                "Сохраните все записи справочника для каждого выбранного ключа.",
+            ))
         if root := plan.get("shared_root"):
             root["charts_without_grouping_rewrite"] = sum(
                 not (stats["dynamic_fields"] or stats["date_boundaries"]) for _, _, stats in prepared
             )
             item["warnings"].append(_error(
                 "wizard_shared_source_cost",
-                f"drafts/{item['index']}/" + ("snapshot/dataset/sources/0" if "snapshot" in draft else "dataset/source"),
+                source_path,
                 "Группировка расширяет общий SQL датасета. Списки и чарты без новой группировки могут замедлиться. "
                 "Сравните с вариантом prepare_queries=true без wizard_groupings на исходных черновиках. "
                 "Замерьте открытие списков и загрузку всей вкладки при выборе и сбросе фильтров.",

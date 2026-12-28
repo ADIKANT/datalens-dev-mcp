@@ -41,6 +41,16 @@ class Projection:
     lookups: list[Lookup]
     removed: int
     defaults: dict[str, str]
+    retained_key_joins: int
+
+
+def retained_key_joins(nodes):
+    """Count surviving joins with IN subqueries on the right. Do not infer a safe date range."""
+    return sum(
+        any(test.args.get("query") is not None for test in join.this.find_all(exp.In))
+        for node in nodes
+        for join in node.find_all(exp.Join)
+    )
 
 
 @dataclass
@@ -412,4 +422,4 @@ def split_lookups(source, schema):
         for name in lookup.labels:
             signature = tuple(part.selects[list(branches[0].fields).index(name)].this for part in actual)
             defaults[name] = same.setdefault(signature, name)
-    return Projection(source, lookups, sum(len(b.drop) for b in branches), defaults)
+    return Projection(source, lookups, sum(len(b.drop) for b in branches), defaults, retained_key_joins(actual))

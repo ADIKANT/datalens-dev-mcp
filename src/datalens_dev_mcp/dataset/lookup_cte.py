@@ -5,7 +5,15 @@ from sqlglot import exp
 
 from datalens_dev_mcp.authoring.selector_sql import Unsupported, require, token_levels
 from datalens_dev_mcp.dataset.lookup_keys import sql, string_cast, table_columns
-from datalens_dev_mcp.dataset.lookup_sql import Lookup, Projection, _apply, _branches, _only, _string
+from datalens_dev_mcp.dataset.lookup_sql import (
+    Lookup,
+    Projection,
+    _apply,
+    _branches,
+    _only,
+    _string,
+    retained_key_joins,
+)
 
 
 def _stable(value):
@@ -289,4 +297,5 @@ def nested_lookups(source, tree, schema):
     for item in _only("SELECT " + outer).selects:
         expected.append("expressions", item.copy())
     require(_only(text) == expected)
-    return Projection(text, lookups, len(first.drop), {name: name for lookup in lookups for name in lookup.labels})
+    defaults = {name: name for lookup in lookups for name in lookup.labels}
+    return Projection(text, lookups, len(first.drop), defaults, retained_key_joins([expected]))

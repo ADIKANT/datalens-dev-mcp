@@ -207,8 +207,9 @@ def _bind_fields(ds, plan, bindings, native, groups, dates):
             if name in groups:
                 remote = helper(binding, name, "string")
                 local = helper(root, name, "string")
-                for formula in groups[name]:
-                    replacements[formula] = f"IFNULL([{remote}], [{local}])"
+                group = groups[name]
+                for formula in group.formulas:
+                    replacements[formula] = group.bind(remote, local)
                 continue
             (original,) = direct[name]
             kind = original.get("cast", "string")
@@ -270,6 +271,8 @@ def project_dataset(draft, schema, report, *, domains=None, formulas=(), charts=
         source["parameters"]["subsql"] = plan.query
         bindings = (_native_sources if native else _typed_sources)(ds, source, plan)
         helpers, replacements = _bind_fields(ds, plan, bindings, native, groups, dates)
+        if plan.retained_key_joins:
+            report["retained_key_joins"] = plan.retained_key_joins
         if groups or dates:
             # Even a list which skips all optional joins still embeds the root.
             # This measures the template, not the executed query or its latency.

@@ -14,8 +14,9 @@ from datalens_dev_mcp.dataset.time_buckets import calendar_columns
 # Only a flat CASE of strings. Never substitute a default for a dynamic field.
 _HEAD = re.compile(r"CASE\s+\[([^\[\]]+)\]\s+")
 _FIELD = r"(?:STR\(\[([^\[\]]+)\]\)|\[([^\[\]]+)\])"
-_ARM = re.compile(r"WHEN\s+'([^']+)'\s+THEN\s+" + _FIELD + r"\s+")
-_LAST = re.compile(r"ELSE\s+(?:" + _FIELD + r"|'([\w -]{1,80})')\s+END")
+_RESULT = r"(?:" + _FIELD + r"|'([\w -]{1,80})')"
+_ARM = re.compile(r"WHEN\s+'([^']+)'\s+THEN\s+" + _RESULT + r"\s+")
+_LAST = re.compile(r"ELSE\s+" + _RESULT + r"\s+END")
 _NAME = re.compile(r"[a-zA-Z_][a-zA-Z_0-9]*")
 _NULL = "CAST(NULL AS Nullable(String))"
 
@@ -25,20 +26,40 @@ class _Value:
     base: str
     lookup: str = ""
     column: str = ""
+    literal: bool = False
+
+
+@dataclass(frozen=True)
+class _Grouping:
+    formulas: frozenset[str]
+    parameter: str
+    constants: tuple[tuple[str, str], ...]
+
+    def bind(self, remote: str, local: str) -> str:
+        active = f"IFNULL([{remote}], [{local}])"
+        if not self.constants:
+            return active
+        # A disabled breakdown is a scalar. Reading even the empty lookup
+        # here can make ClickHouse group and join another copy of the fact.
+        arms = " ".join(f"WHEN '{option}' THEN {literal}" for option, literal in self.constants)
+        return f"CASE [{self.parameter}] {arms} ELSE {active} END"
 
 
 def _parse(text, parameter, values, labels):
+    def target(cast, field, literal):
+        return _Value("'" + literal + "'", literal=True) if literal else labels[cast or field]
+
     head = _HEAD.match(text)
     require(head and head[1] == parameter)
     pos = head.end()
     choices = {}
     while m := _ARM.match(text, pos):
         require(m[1] in values and m[1] not in choices)
-        choices[m[1]] = labels[m[2] or m[3]]
+        choices[m[1]] = target(*m.groups()[1:])
         pos = m.end()
     last = _LAST.fullmatch(text, pos)
     require(last and choices)
-    default = _Value("'" + last[3] + "'") if last[3] else labels[last[1] or last[2]]
+    default = target(*last.groups())
     result = tuple(choices.get(value, default) for value in values)
     # A local choice also avoids a read. A single relation used for every
     # option would always be needed and should keep the original formula.
@@ -187,7 +208,12 @@ def choose_groups(ds, native, plan, domains, formulas, charts):
         prefix = f"dl_choice_{len(chosen) + 1}"
         dynamic, lookup = _columns(prefix, name, values, targets, lookups, inner)
         param.update(template_enabled=True, value_constraint=constraint)
-        chosen[prefix] = expressions
+        constants = tuple(
+            (value, target.base)
+            for value, target in zip(values, targets, strict=True)
+            if native and target.literal
+        )
+        chosen[prefix] = _Grouping(frozenset(expressions), name, constants)
         outer.extend(dynamic)
         plan.lookups.append(lookup)
         plan.defaults[prefix] = prefix

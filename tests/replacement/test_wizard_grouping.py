@@ -199,6 +199,75 @@ def test_time_pair_is_scoped_to_one_chart_and_rechecked_on_the_wire(enterprise_2
     assert result["wizard"]["roles"] == docs[1]["wizard"]["roles"]
 
 
+def test_an_inactive_grouping_stays_constant_before_aggregation(enterprise_26_10, tmp_path):
+    from test_wizard_roundtrip import _data
+
+    site = enterprise_26_10
+    dataset, chart = bundle(site)
+    table = chart["wizard"]
+    label = table["local_fields"][-1]
+    label["formula"] = "CASE [mode] WHEN 'area' THEN [Area] WHEN 'owner' THEN STR([Owner]) ELSE 'All' END"
+    table.pop("expected_sources")
+    table["expected_sources"] = _data(site, chart)["sources"]
+    root, item = project(site, tmp_path / "inactive", (dataset, chart), mode=["none", "owner", "area"])
+    prepared = resolve_artifact(item["draft_reference"])
+    result = prepared["wizard"]["local_fields"][-1]
+    assert result["formula"].startswith("CASE [mode] WHEN 'none' THEN 'All' ELSE IFNULL([dl_input_")
+    assert result["formula"].endswith(") END")
+    assert _data(site, prepared)["sources"] == prepared["wizard"]["expected_sources"]
+    assert root["query_preparation"]["dynamic_groupings"] == 1
+
+    # A literal fallback outside the closed domain is unreachable.
+    _, reachable = project(site, tmp_path / "all_active", (dataset, chart))
+    selected = resolve_artifact(reachable["draft_reference"])["wizard"]["local_fields"][-1]
+    assert selected["formula"].startswith("IFNULL(")
+    assert "All" not in selected["formula"]
+
+
+def test_multiple_disabled_choices_keep_their_own_labels(enterprise_26_10, tmp_path):
+    from test_wizard_roundtrip import _data
+
+    site = enterprise_26_10
+    dataset, chart = bundle(site)
+    table = chart["wizard"]
+    table["local_fields"][-1]["formula"] = (
+        "CASE [mode] WHEN 'skip' THEN 'Summary' WHEN 'owner' THEN STR([Owner]) ELSE 'All' END"
+    )
+    table.pop("expected_sources")
+    table["expected_sources"] = _data(site, chart)["sources"]
+    _, item = project(site, tmp_path, (dataset, chart), mode=["skip", "owner", "area", "off"])
+    prepared = resolve_artifact(item["draft_reference"])
+    formula = prepared["wizard"]["local_fields"][-1]["formula"]
+    assert formula.startswith(
+        "CASE [mode] WHEN 'skip' THEN 'Summary' WHEN 'area' THEN 'All' WHEN 'off' THEN 'All' ELSE IFNULL("
+    )
+    assert _data(site, prepared)["sources"] == prepared["wizard"]["expected_sources"]
+
+
+def test_remaining_key_filter_is_reported_and_never_narrowed(tmp_path):
+    from test_wizard_projection import SQL
+
+    condition = "WHERE code IN (SELECT area_id FROM demo.sales WHERE day >= toDate('{{start_day}}'))"
+    spec = draft(SQL.replace("demo.areas GROUP", f"demo.areas {condition} GROUP"))
+    entries = []
+    static_source = draft(SQL.replace("demo.areas GROUP", "demo.areas WHERE code IN ('a', 'b') GROUP"))
+    for label, source in (("keyset", spec), ("plain", draft()), ("static", static_source)):
+        result = validate_drafts(
+            [source], installation="enterprise", prepare_queries=True, output_dir=str(tmp_path / label)
+        )
+        assert result["ok"] and not result["provider_writes"]
+        (item,) = result["items"]
+        entries.append(item)
+        assert sum(w["code"] == "wizard_lookup_key_filter" for w in item["warnings"]) == int(label == "keyset")
+    flagged, plain, static = entries
+    assert flagged["selector_projection"]["retained_key_joins"] == 1
+    assert all("retained_key_joins" not in row["selector_projection"] for row in (plain, static))
+    candidate = resolve_artifact(flagged["draft_reference"])["dataset"]
+    assert len(candidate["relations"]) == 1
+    root = candidate["sources"][0]["parameters"]["subsql"]
+    assert condition in root and "demo.owners" not in root
+
+
 def test_grouping_reports_cost_for_consumers_that_do_not_use_it(enterprise_26_10, tmp_path):
     site = enterprise_26_10
     dataset, chart = bundle(site)

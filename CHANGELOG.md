@@ -2,6 +2,8 @@
 
 ## 1.23.1
 
+- Keep a disabled Wizard breakdown constant before aggregation when its closed choice returns a string literal. Preserve active choices and missing labels.
+- Flag remaining joins with a key subquery in the prepared source. Check peak memory with filters before narrowing any comparison period.
 - Keep the build, archive audit and installed skill checks consistent across Windows and POSIX. Pin checkout line endings for the measured files and compare exact bytes at runtime.
 - Identify which supplied Wizard charts reference each closed grouping parameter before query preparation. Leave dashboard connections unchanged.
 - Offer a separate Wizard trial for multiple dynamic dimensions and a cross-group calculation. Compare the original and prepared dimension formulas on the same prepared Dataset.
