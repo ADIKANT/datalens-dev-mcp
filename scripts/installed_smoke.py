@@ -12,8 +12,13 @@ from pathlib import Path
 PROBE = r"""
 import importlib.metadata
 import json
+import os
+import shutil
+import tempfile
 from pathlib import Path
 import datalens_dev_mcp
+from datalens_dev_mcp.provenance import build_provenance
+from datalens_dev_mcp.runtime_identity import runtime_identity
 from datalens_dev_mcp.server import dl_server_info, list_tools
 from datalens_dev_mcp.api.sdk_adapter import SdkAdapter
 SdkAdapter()  # Admit the installed SDK against the adapter's actual pin; no HTTP.
@@ -36,6 +41,25 @@ assert info['skills_match_build'] is True
 assert info['skills_version'] == info['version']
 assert info['build']['source_commit']
 assert info['build']['sdk_pin'] == info['runtime']['sdk_version']
+source = Path(os.environ["DATALENS_PLUGIN_ROOT"])
+expected = build_provenance(source)
+active = runtime_identity()
+for field in ("skills_sha256", "package_content_sha256", "assets_sha256", "schema_sha256"):
+    assert info["build"][field] == active["build"][field] == expected[field], field
+assert active["observed_skills_sha256"] == expected["skills_sha256"]
+with tempfile.TemporaryDirectory() as scratch:
+    replica = Path(scratch)
+    (replica / ".codex-plugin").mkdir()
+    shutil.copyfile(source / ".codex-plugin/plugin.json", replica / ".codex-plugin/plugin.json")
+    shutil.copytree(source / "skills", replica / "skills")
+    os.environ["DATALENS_PLUGIN_ROOT"] = str(replica)
+    assert dl_server_info()["skills_match_build"] is True
+    path = next((replica / "skills").glob("*/SKILL.md"))
+    data = path.read_bytes()
+    path.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+    assert dl_server_info()["skills_match_build"] is False
+    path.write_bytes(data)
+    assert dl_server_info()["skills_match_build"] is True
 print(json.dumps({"version": datalens_dev_mcp.__version__, "tools": names, 'active': info}))
 """
 
@@ -94,6 +118,7 @@ def main() -> None:
         assert {tool["name"] for tool in replies[1]["result"]["tools"]} == set(installed["tools"])
         info = replies[2]['result']['structuredContent']
         assert info['runtime']['import_kind'] == 'site-packages'
+        assert info['skills_match_build'] is True
         assert info['active_version_matches_installed'] is True
         assert info['version'] == replies[0]['result']['serverInfo']['version'] == installed['version']
         assert info['runtime']['sdk_version'] == installed['active']['runtime']['sdk_version']
@@ -128,10 +153,12 @@ def main() -> None:
         assert modern_replies[2]["resultType"] == modern_replies[4]["resultType"] == "complete"
         modern_info = modern_replies[3]["structuredContent"]
         assert modern_info["runtime"]["import_kind"] == "site-packages"
+        assert modern_info["skills_match_build"] is True
         assert modern_info["build"]["package_content_sha256"] == info["build"]["package_content_sha256"]
         print(json.dumps({'version': info['version'], 'sdk': info['runtime']['sdk_version'],
                           'import_kind': info['runtime']['import_kind'], 'tools': len(installed['tools']),
                           'package_content_sha256': info['build']['package_content_sha256'],
+                          'skills_sha256': info['observed_skills_sha256'],
                           'invalid_input': 'rejected_before_provider'}))
 
         assert list(Path(directory).iterdir()) == [], "stdio wrote to the caller directory"

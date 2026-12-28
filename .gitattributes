@@ -1,1 +1,4 @@
 docs/cookbook/**/code/** text eol=lf
+# The release stamp covers the exact bytes, including line endings.
+skills/** text=auto eol=lf
+src/datalens_dev_mcp/** text=auto eol=lf

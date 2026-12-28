@@ -12,7 +12,7 @@ import tarfile
 import tomllib
 import zipfile
 from email.parser import Parser
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 REQUIRED_RUNTIME = ("server.py", "api/sdk_adapter.py", "assets/recipes/registry.json",
                     "assets/recipes/templates.json", "authoring/template_bindings.py",
@@ -75,7 +75,8 @@ def audit(path: Path) -> None:
     import hashlib
     prefix = stamp_name.removesuffix("_build_provenance.json")
     digest = hashlib.sha256()
-    for name in sorted(contents):
+    # Match the build and installed runtime's case-sensitive component order.
+    for name in sorted(contents, key=lambda member: PurePosixPath(member).parts):
         if (name.startswith(prefix) and name != stamp_name
                 and Path(name).suffix in {".py", ".json", ".js", ".md"}):
             digest.update(name[len(prefix):].encode())

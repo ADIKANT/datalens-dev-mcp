@@ -1,4 +1,5 @@
 """Active plugin files and package provenance are independent evidence."""
+import hashlib
 import json
 from pathlib import Path
 
@@ -27,10 +28,23 @@ def test_report_observed_skill_version_and_digest_separately(monkeypatch, tmp_pa
     make_plugin(tmp_path)
     monkeypatch.setattr(identity, "__version__", "1.1.0")
     monkeypatch.setenv("DATALENS_PLUGIN_ROOT", str(tmp_path))
-    monkeypatch.setattr(identity, "_ACTIVE_PROVENANCE", {"skills_sha256": identity.content_digest(tmp_path / "skills")})
-    assert identity.observed_skills()["skills_match_build"] is True
-    (tmp_path / "skills/test/SKILL.md").write_text("# Changed")
-    assert identity.observed_skills()["skills_match_build"] is False
+    skills = tmp_path / "skills"
+    (skills / "test/references").mkdir()
+    (skills / "test/references/view.md").write_bytes(b"Filter\n")
+    (skills / "test-note.md").write_bytes(b"Note\n")
+    # A case-insensitive path order puts references first. Comparing slash-joined
+    # strings instead of components puts test-note.md before the entire test folder.
+    expected = hashlib.sha256(
+        b"test/SKILL.md\0# Preview"
+        b"test/references/view.md\0Filter\n"
+        b"test-note.md\0Note\n"
+    ).hexdigest()
+    monkeypatch.setattr(identity, "_ACTIVE_PROVENANCE", {"skills_sha256": expected})
+    assert identity.runtime_identity()["observed_skills_sha256"] == expected
+    assert dl_server_info()["skills_match_build"] is True
+    for altered in (b"filter\n", b"Filter\r\n"):
+        (skills / "test/references/view.md").write_bytes(altered)
+        assert dl_server_info()["skills_match_build"] is False
     assert identity.observed_skills()["skills_version"] == "1.1.0"
     (tmp_path / ".codex-plugin/plugin.json").write_text('{"name":"other-plugin"}')
     assert identity.observed_skills()["skills_version"] is None
