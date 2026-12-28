@@ -46,7 +46,7 @@ def _parse(text, parameter, values, labels):
     return result
 
 
-def _domain(param, options, native):
+def grouping_parameter(param, options, native, statements):
     name = param["title" if native else "name"]
     require(_NAME.fullmatch(name) and param["cast" if native else "type"] == "string")
     require(not param.get("template_enabled"))
@@ -65,6 +65,8 @@ def _domain(param, options, native):
     require(len(set(options)) == len(options) and param["default_value" if native else "default"] in options)
     constraint = {"type": "regex", "pattern": "^(" + "|".join(options) + ")$"}
     require(param.get("value_constraint") in (None, constraint))
+    placeholder = re.compile(r"\{\{\s*" + re.escape(name) + r"\s*\}\}")
+    require(not any(placeholder.search(s) for s in statements))
     return name, constraint
 
 
@@ -162,9 +164,7 @@ def choose_groups(ds, native, plan, domains, formulas, charts):
         if not values:
             continue
         try:
-            name, constraint = _domain(param, values, native)
-            placeholder = re.compile(r"\{\{\s*" + re.escape(name) + r"\s*\}\}")
-            require(not any(placeholder.search(s) for s in (plan.query, *(v.query for v in plan.lookups))))
+            name, constraint = grouping_parameter(param, values, native, (plan.query, *(v.query for v in plan.lookups)))
         except Unsupported:
             continue
         variants = defaultdict(set)

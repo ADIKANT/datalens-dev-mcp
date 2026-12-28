@@ -61,6 +61,12 @@ Review the Dataset and chart references together before use.
 - Compare `query_preparation` on the Dataset and each chart. Check the matched chart count, changed fields, date boundaries and omitted parameter updates. Verify hidden formulas, filters, roles, totals and field IDs on readback. A parameter used only in SQL still matters.
 - Revalidate all returned references together. Keep source and consumers paired when binding the new Dataset. Never apply a partial group of references to a shared Dataset. Compare each choice and reset against the original chart, including simultaneous selections and empty results. Follow the [plan and read checks](conditional-join.md).
 
+## Check which charts need a parameter
+
+`selector_projection.grouping_consumers` maps a parameter GUID to the supplied chart `client_ref` values that may use it. It is computed from the original drafts before choices move into the SQL template. It includes nested formulas, hidden calculations and filters. Only partial lists are shown. If an entry is absent, keep the existing links. A matching chart count does not prove that all consumers of a shared Dataset were supplied.
+
+Check each dashboard separately. Find the exact required single-choice control and its default, then inspect every widget view, parameter override, alias, action, connected selector and cross-tab setting. A chart outside the batch or a view with unknown dependencies keeps receiving the parameter. Preserve existing links on an exact copy. For a new layout with a verified audience, [limit affected widgets](../../datalens-dashboard/references/composition.md#limit-a-grouping-parameter) and measure a selection and reset. Keep the whole tab connected if any required value or option changes.
+
 ## Test the largest grouping
 
 For ranks sorted by a measure, compare the displayed order separately from values by key. If rows move, check the full set, the score at each position and membership of each tie. Repeat both queries. When the order must be stable, verify a secondary sort by a unique group key in the saved chart and in the actual output. A tie at a page or top-N boundary can change which groups appear. Keep the original sort for an exact copy and disclose the difference.
@@ -70,6 +76,12 @@ For `wizard_grouping_result_size`, a prepared dimension participates in a chart 
 1. Estimate distinct keys for each allowed grouping and split, including their joint grain and the comparison interval. Use permitted statistics or bounded read-only queries. A truncated list establishes only a lower bound. An identifier can produce nearly one group per row.
 2. On the heaviest branch, start with one parent and a short period. Check the returned rows per SQL statement, server peak memory, result size, chart response and rendered values. Increase the interval separately from the number of parents. Verify a total at its own grain and restore the original parameters on a safe branch.
 3. Stop widening a failing branch. Distinguish a database memory limit from a provider result cap and a client timeout. Raising one limit may leave the others unchanged. Keep bounded successes separate from full-range checks. If the complete choice is impractical, propose a detail view after a parent selection. Preserve the requested filters and verify the denominator and totals against the intended population.
+
+## Compare two formulas on one Dataset
+
+Several dynamic dimensions with a rank or a measure at a different grain can increase the cost of intermediate grouping. A `wizard_grouping_trial` warning points to a separate chart `trial_reference` for comparison. It keeps the original dimension formulas, prepared period boundaries, parameter cleanup and the same prepared Dataset as `draft_reference`. Never include both variants with the same `client_ref` in a creation batch. Use the trial only in an authorized comparison.
+
+Compare the default, different and equal choices, a missing lookup, a filter on the right, and the reset. Check row order, null groups, totals, peak memory and the number of rows before and after each join. Alternate the order of the two variants on the same source. Include slow branches even when the default improves. Retain the verified original if the new variant changes the result or exceeds the budget.
 
 ## Measure the cost for other widgets
 

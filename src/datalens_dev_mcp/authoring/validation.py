@@ -793,7 +793,7 @@ def _prepare_editor(draft, item, directory, schema, installation, registry):
 def _prepare_lookups(draft, item, directory, schema, installation, registry, charts, domains, prepare):
     from datalens_dev_mcp.authoring.artifacts import artifact_reference, write_recipe_bundle
     from datalens_dev_mcp.dataset.projection import project_dataset
-    from datalens_dev_mcp.wizard.queries import chart_candidate, grouped_scope, grouping_formulas
+    from datalens_dev_mcp.wizard.queries import chart_candidate, grouped_scope, grouping_consumers, grouping_formulas
 
     plan = item["selector_projection"] = {}
     projected = project_dataset(draft, schema, plan, domains=domains, formulas=grouping_formulas(charts), charts=charts)
@@ -813,6 +813,8 @@ def _prepare_lookups(draft, item, directory, schema, installation, registry, cha
         prepared.append((child, result, stats))
     if prepare:
         item["query_preparation"] = {"dynamic_groupings": count, "time_groupings": periods, "matched_charts": len(prepared)}
+        if audience := grouping_consumers(draft, charts, domains):
+            plan["grouping_consumers"] = audience
         if root := plan.get("shared_root"):
             root["charts_without_grouping_rewrite"] = sum(
                 not (stats["dynamic_fields"] or stats["date_boundaries"]) for _, _, stats in prepared
@@ -824,8 +826,10 @@ def _prepare_lookups(draft, item, directory, schema, installation, registry, cha
                 "Сравните с вариантом prepare_queries=true без wizard_groupings на исходных черновиках. "
                 "Замерьте открытие списков и загрузку всей вкладки при выборе и сбросе фильтров.",
             ))
+    periods_only = {k: v for k, v in replacements.items() if isinstance(k, tuple)}
     for (original, _), (child, result, stats) in zip(charts, prepared, strict=True):
-        if stats["dynamic_fields"] and grouped_scope(original, replacements):
+        scope = grouped_scope(original, replacements) if stats["dynamic_fields"] else 0
+        if scope:
             child["warnings"].append(_error(
                 "wizard_grouping_result_size", f"drafts/{child['index']}/wizard/roles",
                 "Для расчета ранга, доли от итога или меры в другом разрезе DataLens может запросить все группы, "
@@ -833,6 +837,18 @@ def _prepare_lookups(draft, item, directory, schema, installation, registry, cha
                 "На самом подробном разрезе начните с одного объекта. Проверьте объем ответа, память каждого запроса, "
                 "итог и сброс фильтра. Сохраните исходные условия отбора.",
             ))
+        if scope > 1:
+            # Isolate the formula change from the cost of the shared Dataset.
+            trial, _ = chart_candidate(original, result["dataset_fields"], periods_only)
+            if not _validate_wizard(trial, installation=installation, registry=registry):
+                alternative = write_recipe_bundle(directory, "wizard-trial", trial, None)
+                child["trial_reference"] = artifact_reference(alternative["draft.json"])
+                child["warnings"].append(_error(
+                    "wizard_grouping_trial", f"drafts/{child['index']}/wizard/roles",
+                    "Несколько разрезов могут замедлить расчет сложной меры. В trial_reference сохранены "
+                    "исходные формулы разрезов на том же датасете. Сравните значения, итоги, время и память "
+                    "при разных сочетаниях разрезов. Публикуйте только проверенный вариант.",
+                ))
         files = write_recipe_bundle(directory, "wizard", result, None)
         child["draft_reference"] = artifact_reference(files["draft.json"])
         child["query_preparation"] = stats

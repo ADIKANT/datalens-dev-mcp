@@ -164,14 +164,14 @@ def bundle(site):
     return dataset, chart
 
 
-def project(site, folder, docs):
+def project(site, folder, docs, **domains):
     original = deepcopy(docs)
     result = site.invoke(
         "editor_validate",
         drafts=list(docs),
         output_dir=str(folder),
         prepare_queries=True,
-        wizard_groupings={"mode": ["area", "owner"], "step": ["day", "week", "month"]},
+        wizard_groupings={"mode": ["area", "owner"], "step": ["day", "week", "month"], **domains},
     )
     assert result["ok"], [item["errors"] for item in result["items"]]
     assert not site.calls and docs == original
@@ -224,8 +224,70 @@ def test_grouping_reports_cost_for_consumers_that_do_not_use_it(enterprise_26_10
     }
     assert changed["query_preparation"]["date_boundaries"] == 2
     assert other["query_preparation"]["dynamic_fields"] == 0
+    assert candidate["selector_projection"]["grouping_consumers"] == {"mode": ["chart"], "step": ["chart"]}
     for item, n in ((candidate, 1), (lean, 0), (changed, 0), (other, 0)):
         assert sum(w["code"] == "wizard_shared_source_cost" for w in item["warnings"]) == n
+
+
+def test_consumers_include_private_calculations_and_exclude_source_parameters(enterprise_26_10, tmp_path):
+    site = enterprise_26_10
+    dataset, chart = bundle(site)
+    detail = deepcopy(chart)
+    detail["client_ref"] = "detail"
+    spec = detail["wizard"]
+    spec.pop("expected_sources")
+    spec["local_fields"] = [
+        {"guid": "helper", "title": "Helper", "type": "DIMENSION", "data_type": "string",
+         "formula": """IF([mode] = 'owner', [Owner], "[step]")"""},
+    ]
+    spec["roles"] = {"x": ["dates"], "y": ["units"]}
+    plain = deepcopy(detail)
+    plain["client_ref"] = "plain"
+    plain["wizard"]["local_fields"] = []
+    root, *_ = project(site, tmp_path, (dataset, chart, detail, plain), in_sql=["2024-01-01", "2024-01-02"])
+    assert root["selector_projection"]["grouping_consumers"] == {"mode": ["chart", "detail"], "step": ["chart"]}
+
+
+def test_two_scoped_breakdowns_can_be_compared_on_the_same_dataset(enterprise_26_10, tmp_path):
+    from test_wizard_roundtrip import _data
+
+    site = enterprise_26_10
+    dataset, chart = bundle(site)
+    fields = chart["dataset_fields"]
+    mode = next(f for f in fields if f["guid"] == "mode")
+    fields.append(dict(mode, guid="split", title="split", default_value="owner"))
+    table = chart["wizard"]
+    table.pop("expected_sources")
+    table.update(visualization="flat_table", table={"page_size": 10, "pagination": True, "totals": True})
+    label = table["local_fields"][-1]
+    split = dict(label, guid="second", title="Second", formula=label["formula"].replace("[mode]", "[split]"))
+    table["local_fields"].extend([
+        split,
+        {"guid": "base", "title": "Base", "type": "MEASURE", "data_type": "integer",
+         "formula": "SUM([Units] EXCLUDE [Label])"},
+    ])
+    table["roles"] = {"columns": ["end", "label", "second", "base"]}
+    table["expected_sources"] = _data(site, chart)["sources"]
+    fields = dataset["snapshot"]["dataset"]["result_schema"]
+    assert fields == chart["dataset_fields"]
+    root, item = project(site, tmp_path / "active", (dataset, chart), split=["owner", "area"])
+    main = resolve_artifact(item["draft_reference"])
+    trial = resolve_artifact(item["trial_reference"])
+    assert main["dataset_fields"] == trial["dataset_fields"] == resolve_artifact(root["draft_reference"])["snapshot"]["dataset"]["result_schema"]
+    assert main["wizard"]["local_fields"][2:4] != [label, split]
+    assert trial["wizard"]["local_fields"] == main["wizard"]["local_fields"][:2] + table["local_fields"][2:]
+    assert trial["wizard"]["local_fields"][:2] != table["local_fields"][:2]
+    assert trial["wizard"]["roles"] == table["roles"] and trial["wizard"]["table"] == table["table"]
+    for doc in (main, trial):
+        assert _data(site, doc)["sources"] == doc["wizard"]["expected_sources"]
+    table.pop("expected_sources")
+    table["roles"]["columns"].remove("second")
+    _, single = project(site, tmp_path / "hidden", (dataset, chart), split=["owner", "area"])
+    assert "trial_reference" not in single
+    table["roles"]["columns"].append("second")
+    split["formula"] = label["formula"]
+    _, duplicate = project(site, tmp_path / "repeated", (dataset, chart), split=["owner", "area"])
+    assert "trial_reference" not in duplicate
 
 
 @pytest.mark.parametrize("scope", ["SUM([Units] TOTAL)", "SUM([Units] EXCLUDE [Label])"])

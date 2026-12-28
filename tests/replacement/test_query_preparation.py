@@ -230,11 +230,20 @@ def test_one_label_test_keeps_its_scope_and_missing_values(enterprise_26_10, tmp
         {"usage": "all"},
         {"aggregate": "any"},
         {"extra": ", r.pick AS raw"},
+        {"extra": ", pick AS raw"},
+        {"ending": " AND notEmpty(COLUMNS('^reg'))"},
+        {"extra": ", `r` . `ref` AS other_key"},
         {"usage": "all", "ending": " OR units<3 AND (region=unhex('41'))"},
+        {"usage": "all", "ending": " AND 0 BETWEEN 0 AND (region=unhex('41'))"},
         {"ending": " AND notEmpty(region)"},
     ):
         src, baseline = lookup_source(**options)
         assert applied(src) == baseline
+    for field in ("pick", "region"):
+        gate = "WHERE f.id>0 AND notEmpty(" + field + ")"
+        assert applied(source.replace("WHERE f.id>0", gate)) == original.replace("WHERE f.id>0", gate)
+    src, baseline = lookup_source(extra=", param AS raw")
+    assert applied(src.replace("WITH 1 AS", "WITH pick AS")) == baseline.replace("WITH 1 AS", "WITH pick AS")
     schema["demo.names"]["ref"] = "String"
     assert applied(source) == original
 

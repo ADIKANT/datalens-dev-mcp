@@ -2,6 +2,10 @@
 
 ## 1.23.1
 
+- Keep the build, archive audit and installed skill checks consistent across Windows and POSIX. Pin checkout line endings for the measured files and compare exact bytes at runtime.
+- Identify which supplied Wizard charts reference each closed grouping parameter before query preparation. Leave dashboard connections unchanged.
+- Offer a separate Wizard trial for multiple dynamic dimensions and a cross-group calculation. Compare the original and prepared dimension formulas on the same prepared Dataset.
+- Keep an Editor lookup when a second expression reads its key or label without a table prefix, or an inner filter uses the calculated label.
 - Offer a separate Editor selector trial for a dated fact and an event lookup. Measure short and wide periods before adopting the extra key scan.
 - Report how much grouping preparation expands the shared ClickHouse source. Compare list requests and charts that keep their original formulas before choosing a configuration for the tab.
 - Warn when a dynamic breakdown, a hidden rank filter or measures at different levels can fetch many more rows than the chart displays. Check the most detailed choice and its comparison period.

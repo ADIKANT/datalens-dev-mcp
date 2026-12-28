@@ -6,7 +6,8 @@ function dlMatchSet(sql, rule) {
   const sections = sql.split('\nFROM (\nWITH ');
   if (sections.length !== 2) return sql;
   const parts = sections[1].split('\n)\nWHERE ');
-  if (parts.length !== 2 || /\b(?:UNION|EXCEPT|INTERSECT|ARRAY JOIN|DISTINCT|QUALIFY)\b/i.test(sql))
+  if (parts.length !== 2 || /\b(?:UNION|EXCEPT|INTERSECT|ARRAY JOIN|DISTINCT|QUALIFY|COLUMNS)\b/i
+    .test(sql))
     return sql;
   const {
     label,
@@ -16,6 +17,7 @@ function dlMatchSet(sql, rule) {
     join,
     expression,
     key,
+    valueColumn,
     lookup,
     left
   } = rule;
@@ -25,8 +27,12 @@ function dlMatchSet(sql, rule) {
   if (inside.length !== 2 || !inside[0].endsWith(',\n' + definition) ||
     inside[0].includes(' JOIN ') || !inside[1].includes(from) ||
     inside[1].split(project).length !== 2 || inside[1].split(from).length !== 2) return sql;
-  const rest = inside[1].replace(from, '').replace(project, '');
-  if (new RegExp('\\b' + alias + '\\.').test(rest) ||
+  const rest = inside[0].slice(0, -definition.length) + '\n' +
+    inside[1].replace(from, '\n').replace(project, '');
+  // Оба столбца справочника могут использоваться без префикса. Отбор
+  // по псевдониму вычисленного поля также должен видеть исходные метки.
+  const retained = [alias, key, valueColumn, label].join('|');
+  if (new RegExp('\\b(?:' + retained + ')\\b', 'i').test(rest) ||
     /\b(?:JOIN|GROUP|HAVING|ORDER|LIMIT|OFFSET|SAMPLE|OVER|SELECT)\b|\*/i.test(rest.replace(
       /\x60[^\x60]*\x60/g, ' '))) return sql;
   const outer = sections[0] + '\n' + parts[1];
@@ -44,7 +50,7 @@ function dlMatchSet(sql, rule) {
     // Сохраняем исходное условие. Другие группы допустимо заменить
     // пустой строкой только при обязательном отборе по этому значению.
     const where = parts[1].split('\nGROUP BY ');
-    if (where.length !== 2 || /\b(?:OR|XOR|CASE|SELECT)\b|\n/i.test(where[0])) return sql;
+    if (where.length !== 2 || /\b(?:OR|XOR|CASE|SELECT|BETWEEN)\b|\n/i.test(where[0])) return sql;
     const last = new RegExp(' AND \\(' + label + '=' + value + '\\)$').exec(where[0]);
     if (!last) return sql;
     target = last[1];
