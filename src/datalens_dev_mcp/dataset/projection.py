@@ -49,7 +49,7 @@ def _snapshot_source(dataset):
     return source
 
 
-def _raw(name):
+def _raw(name, kind="string"):
     return {
         "name": name,
         "title": name,
@@ -57,9 +57,9 @@ def _raw(name):
         "lock_aggregation": False,
         "has_auto_aggregation": False,
         "nullable": True,
-        "user_type": "string",
+        "user_type": kind,
         "native_type": {
-            "name": "string",
+            "name": kind,
             "nullable": True,
             "lowcardinality": False,
             "native_type_class_name": "clickhouse_native_type",
@@ -143,7 +143,7 @@ def _typed_sources(ds, source, plan):
     return [row["alias"] for row in ds["sources"]]
 
 
-def _bind_fields(ds, plan, bindings, native):
+def _bind_fields(ds, plan, bindings, native, groups, dates):
     fields = ds["result_schema" if native else "fields"]
     direct = {}
     taken = set()
@@ -194,11 +194,22 @@ def _bind_fields(ds, plan, bindings, native):
         return guid
 
     root = bindings[0]
+    replacements = {}
+    for name, references in dates.items():
+        field = helper(root, name, "date")
+        for reference in references:
+            replacements[reference] = f"[{field}]"
     for binding, lookup in zip(bindings[1:], plan.lookups, strict=True):
         for name in lookup.labels + lookup.flags:
             # A flag gates a numeric or string fact. Ordinary labels restore
             # the original arm's fallback on a missing or unmatched key.
             flag = name in lookup.flags
+            if name in groups:
+                remote = helper(binding, name, "string")
+                local = helper(root, name, "string")
+                for formula in groups[name]:
+                    replacements[formula] = f"IFNULL([{remote}], [{local}])"
+                continue
             (original,) = direct[name]
             kind = original.get("cast", "string")
             require(
@@ -220,10 +231,14 @@ def _bind_fields(ds, plan, bindings, native):
             else:
                 original.pop("source")
                 original.pop("source_alias")
-    return len(helpers)
+    if not native:
+        for f in fields:
+            if f.get("kind") == "dimension" and f.get("cast") == "string" and f.get("formula") in replacements:
+                f["formula"] = replacements[f["formula"]]
+    return len(helpers), replacements
 
 
-def project_dataset(draft, schema, report):
+def project_dataset(draft, schema, report, *, domains=None, formulas=(), charts=()):
     """Return a separate candidate only for recognized and independently testable contracts."""
     report.update(status="unchanged", reason="unsupported_contract")
     try:
@@ -240,16 +255,27 @@ def project_dataset(draft, schema, report):
         report.update(reason="no_proven_lookup")
         plan = split_lookups(statement, schema.get(connection, {}))
         report.update(reason="unsupported_field_binding")
+        groups, dates = {}, {}
+        if domains:
+            from datalens_dev_mcp.dataset.grouping import choose_groups
+
+            if not native:
+                formulas = {f["formula"] for f in ds["fields"] if f.get("formula")
+                            and f.get("kind") == "dimension" and f.get("cast") == "string"}
+            groups, dates = choose_groups(ds, native, plan, domains, formulas, charts)
+            if native:
+                source["raw_schema"].extend(_raw(name) for name in groups)
+                source["raw_schema"].extend(_raw(name, "date") for name in dates)
         source["parameters"]["subsql"] = plan.query
         bindings = (_native_sources if native else _typed_sources)(ds, source, plan)
-        helpers = _bind_fields(ds, plan, bindings, native)
+        helpers, replacements = _bind_fields(ds, plan, bindings, native, groups, dates)
         report.update(
             optional_relations=len(plan.lookups),
             fact_joins_removed=plan.removed,
             projected_fields=sum(len(v.labels) + len(v.flags) for v in plan.lookups),
             hidden_fields_added=helpers,
         )
-        return candidate
+        return candidate, replacements, len(groups), len(dates) // 2
     except (
         Unsupported,
         ValueError,

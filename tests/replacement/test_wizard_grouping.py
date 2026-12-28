@@ -1,0 +1,222 @@
+"""Closed grouping choices must preserve grain and never guess an unlisted source."""
+
+from copy import deepcopy
+
+import pytest
+from test_wizard_projection import draft
+
+from datalens_dev_mcp.authoring.artifacts import resolve_artifact
+from datalens_dev_mcp.authoring.validation import validate_drafts
+
+
+def example():
+    entry = draft()
+    spec = entry["dataset"]
+    spec["parameters"].append({"guid": "mode", "name": "mode", "type": "string", "default": "area"})
+    spec["fields"].append(
+        {
+            "guid": "display",
+            "title": "Display",
+            "kind": "dimension",
+            "cast": "string",
+            "formula": "CASE [mode] WHEN 'area' THEN STR([Area]) WHEN 'owner' THEN STR([Owner]) ELSE 'All' END",
+        }
+    )
+    return entry
+
+
+def prepare(path, original, values=None):
+    previous = deepcopy(original)
+    result = validate_drafts(
+        [original],
+        installation="enterprise",
+        prepare_queries=True,
+        output_dir=str(path),
+        wizard_groupings={"mode": values or ["area", "owner", "none"]},
+    )
+    assert original == previous and result["ok"] and not result["provider_writes"]
+    (item,) = result["items"]
+    candidate = resolve_artifact(item["draft_reference"])
+    assert validate_drafts([candidate], installation="enterprise")["ok"]
+    return item, candidate["dataset"]
+
+
+def test_one_lookup_for_the_chosen_label(tmp_path):
+    item, ds = prepare(tmp_path, example())
+    assert item["query_preparation"]["dynamic_groupings"] == 1
+    assert ds["parameters"][-1]["value_constraint"] == {"type": "regex", "pattern": "^(area|owner|none)$"}
+    assert ds["parameters"][-1]["template_enabled"]
+    assert len(ds["relations"]) == 3 and not any(r["required"] for r in ds["relations"])
+    fields = {f["guid"]: f for f in ds["fields"]}
+    assert "Area" not in fields["display"]["formula"]
+    assert "Owner" not in fields["display"]["formula"]
+    assert "IFNULL(" in fields["display"]["formula"]
+    assert fields["a"]["formula"] != fields["b"]["formula"]
+    assert fields["caption"]["formula"] == 'IFNULL([Area], "N/A")'
+    root, _, _, lookup = [s["parameters"]["subsql"] for s in ds["sources"]]
+    assert "{{mode}}" in root and "{{mode}}" in lookup and "{{start_day}}" in root
+    assert all(table in lookup for table in ("demo.areas", "demo.owners"))
+    assert "'All'" in root
+
+
+@pytest.mark.parametrize("issue", ["domain", "duplicate", "nested", "shadow", "unlisted", "template", "collision"])
+def test_no_dynamic_join_without_a_total_unambiguous_binding(tmp_path, issue):
+    doc = example()
+    ds = doc["dataset"]
+    values = ["area", "owner", "none"]
+    if issue == "domain":
+        values[0] = "other"
+    if issue == "duplicate":
+        values.append("none")
+    if issue == "nested":
+        ds["fields"][-1]["formula"] = ds["fields"][-1]["formula"].replace("[Owner]", "[Caption]")
+    if issue == "shadow":
+        ds["fields"][-1]["formula"] = ds["fields"][-1]["formula"].replace("'owner'", "'area'")
+    if issue == "unlisted":
+        values.remove("owner")
+    if issue == "template":
+        values[-1] = "{{next}}"
+    if issue == "collision":
+        ds["fields"][-1]["guid"] = "dl_choice_1"
+    item, result = prepare(tmp_path, doc, values)
+    assert item["query_preparation"]["dynamic_groupings"] == 0
+    assert result["parameters"] == ds["parameters"]
+    assert result["fields"][4] == ds["fields"][4]
+    assert len(result["relations"]) == 2
+
+
+def bundle(site):
+    from test_wizard_projection import native
+    from test_wizard_roundtrip import _data
+
+    dataset = native()
+    ds = dataset["snapshot"]["dataset"]
+    ds["template_enabled"] = True
+    sql = ds["sources"][0]["parameters"]
+    sql["subsql"] = sql["subsql"].replace("f.units AS units", "f.units AS units, f.day AS date_column")
+    ds["sources"][0]["raw_schema"].append({"name": "date_column", "native_type": {"name": "date"}, "user_type": "date"})
+    schema = ds["result_schema"]
+    schema.append(
+        {
+            "guid": "dates",
+            "title": "Date",
+            "initial_data_type": "date",
+            "source": "date_column",
+            "cast": "date",
+            "data_type": "date",
+            "type": "DIMENSION",
+            "aggregation": "none",
+            "calc_mode": "direct",
+            "avatar_id": "base",
+            "hidden": False,
+        }
+    )
+    for name, value in (("mode", "area"), ("step", "day"), ("unused", "keep"), ("in_sql", "2024-01-01")):
+        template = name == "in_sql"
+        kind = "date" if template else "string"
+        schema.append(
+            {
+                "guid": name,
+                "title": "start_day" if template else name,
+                "cast": kind,
+                "data_type": kind,
+                "initial_data_type": kind,
+                "type": "DIMENSION",
+                "calc_mode": "parameter",
+                "valid": True,
+                "hidden": False,
+                "default_value": value,
+                "template_enabled": template,
+            }
+        )
+    start = (
+        "CASE [step] WHEN 'month' THEN DATETRUNC([Date], 'month') "
+        "WHEN 'week' THEN DATETRUNC([Date], 'week') ELSE [Date] END"
+    )
+    edge = (
+        "CASE [step] WHEN 'week' THEN DATEADD(DATEADD([First], 'day', 7), 'day', -1) "
+        "WHEN 'month' THEN DATEADD(DATEADD([First], 'month', 1), 'day', -1) ELSE [Date] END"
+    )
+    group = "CASE [mode] WHEN 'area' THEN [Area] ELSE STR([Owner]) END"
+    fields = [
+        {"guid": guid, "title": title, "formula": formula, "data_type": kind, "type": "DIMENSION"}
+        for guid, title, formula, kind in (
+            ("begin", "First", start, "date"),
+            ("end", "Last", edge, "date"),
+            ("label", "Label", group, "string"),
+        )
+    ]
+    chart = {
+        "name": "Weekly",
+        "client_ref": "chart",
+        "object_type": "wizard_chart",
+        "dataset_fields": schema,
+        "wizard": {
+            "dataset_id": "template",
+            "visualization": "line",
+            "roles": {"x": ["end"], "y": ["units"], "colors": ["label"]},
+            "local_fields": fields,
+        },
+    }
+    chart["wizard"]["expected_sources"] = _data(site, chart)["sources"]
+    return dataset, chart
+
+
+def project(site, folder, docs):
+    original = deepcopy(docs)
+    result = site.invoke(
+        "editor_validate",
+        drafts=list(docs),
+        output_dir=str(folder),
+        prepare_queries=True,
+        wizard_groupings={"mode": ["area", "owner"], "step": ["day", "week", "month"]},
+    )
+    assert result["ok"], [item["errors"] for item in result["items"]]
+    assert not site.calls and docs == original
+    return result["items"]
+
+
+def test_time_pair_is_scoped_to_one_chart_and_rechecked_on_the_wire(enterprise_26_10, tmp_path):
+    from test_wizard_roundtrip import _data
+
+    site = enterprise_26_10
+    docs = bundle(site)
+    dataset, chart = project(site, tmp_path, docs)
+    assert dataset["query_preparation"] == {"dynamic_groupings": 1, "time_groupings": 1, "matched_charts": 1}
+    assert chart["query_preparation"] == {"dynamic_fields": 1, "date_boundaries": 2, "parameter_updates_removed": 1}
+    result = resolve_artifact(chart["draft_reference"])
+    ds = resolve_artifact(dataset["draft_reference"])["snapshot"]["dataset"]
+    assert result["dataset_fields"] == ds["result_schema"]
+    root = ds["sources"][0]["parameters"]["subsql"]
+    assert "{{step}}" in root and "INTERVAL 1 week" in root and "toIntervalMonth(1)" in root
+    assert _data(site, result)["sources"] == result["wizard"]["expected_sources"]
+    updates = [x["field"] for x in result["wizard"]["expected_sources"]["updates"]]
+    assert {v["guid"] for v in updates} == {"mode", "step", "in_sql", "begin", "end", "label"}
+    assert [f["guid"] for f in result["wizard"]["local_fields"]] == ["begin", "end", "label"]
+    assert all(f["formula"].startswith("[dl_input_") for f in updates if f["guid"] in {"begin", "end"})
+    assert result["wizard"]["roles"] == docs[1]["wizard"]["roles"]
+
+
+def test_unmatched_interval_and_dependencies_in_hidden_local_fields(enterprise_26_10, tmp_path):
+    from test_wizard_roundtrip import _data
+
+    site = enterprise_26_10
+    docs = bundle(site)
+    spec = docs[1]["wizard"]
+    spec.pop("expected_sources")
+    end = spec["local_fields"][1]
+    end["formula"] = end["formula"].replace("7)", "6)")
+    spec["local_fields"].append(
+        {
+            "title": "Hidden",
+            "guid": "hidden",
+            "type": "DIMENSION",
+            "data_type": "string",
+            "formula": "IF([unused] = 'keep', [Area], [Owner])",
+        }
+    )
+    spec["expected_sources"] = _data(site, docs[1])["sources"]
+    dataset, chart = project(site, tmp_path, docs)
+    assert dataset["query_preparation"]["time_groupings"] == 0
+    assert chart["query_preparation"]["parameter_updates_removed"] == 0
+    assert resolve_artifact(chart["draft_reference"])["wizard"]["local_fields"][1] == end

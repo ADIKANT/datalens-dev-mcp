@@ -65,6 +65,16 @@ Use complete `control_node` drafts with distinct `client_ref` values. Omit `dest
 2. Compare `matching_templates_before` and `matching_templates_after` for each query. These counts include the item itself among recognized drafts. Equal text can serve different parameters or connections. Never share results across controls or accounts on this evidence.
 3. [Check the actual reads](../../datalens-sql/references/results.md#external-list-cost). Compare the ordered options for each retained index under the same dates and search. Include empty results, overflow, a selected value outside the search and any alternate directory. On the saved dashboard, verify selection, affected and unaffected charts, reset and link replay. Measure the time to usable controls separately from the time to rendered charts.
 
+## Prepare chart queries
+
+For new or rebuilt ClickHouse sources, pass complete drafts to `dl_editor_validate` with `prepare_queries=true`, a private absolute `output_dir` and [verified column types](../../datalens-dataset-wizard/references/lookup-projection.md#prepare-a-candidate) in `clickhouse_columns`. Omit `destination`. This also prepares external option lists. Review each `query_preparation` and keep the original when no suitable reference is available. For recipes carry the prepared source binding into compilation and verify the emitted tabs.
+
+Check the actual query for each runtime state. The validator reads syntax and literal settings without running supplied JavaScript.
+
+- Keep weekday controls and consuming charts together. A suffix test for “Week” also matches “Day of Week”. Compare days 1 through 7 against dates and test ISO week 53 when present. Compatible lists of dates and calendar numbers can share a scan. Check that each list keeps its own order and cap. A search predicate, a second table or an unbounded text field can require the original branches.
+- A grouped dictionary with one deterministic label per key can supply membership for a single selected value. Verify missing and null keys, duplicate keys, ties, an empty selection, a literal containing a quote and another active dimension. The generated helper keeps the join when other fields or filters need it.
+- A `trial_reference` is for comparison only. Use the [join checks](../../datalens-sql/references/results.md#compare-a-whole-tab) before choosing an early aggregate. Never send trials directly into an automatic creation batch.
+
 ## Existing object to validation draft
 
 `dl_object_get(view="full")` retains the provider object. Its `object.data` keys (`meta`, `params`, `sources`, etc.) are not validator filenames, and `object.type` is the observed subtype. Keep that full object separately; a typed static draft represents editable tabs, not all provider fields and not a replacement snapshot. Do not send raw `data` as `tabs`, change the subtype or fill missing tabs with fabricated empty source.

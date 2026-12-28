@@ -81,6 +81,8 @@ def validate_drafts(
     destination: dict[str, Any] | None = None, output_dir: str | None = None, registry: Any = None,
     project_selectors: bool = False,
     clickhouse_columns: dict[str, dict[str, dict[str, str]]] | None = None,
+    prepare_queries: bool = False,
+    wizard_groupings: dict[str, list[str]] | None = None,
 ) -> ValidationResult:
     """Validate a concrete authoring batch without contacting DataLens."""
     if not isinstance(drafts, Sequence) or isinstance(drafts, (str, bytes, bytearray)):
@@ -102,6 +104,17 @@ def validate_drafts(
 
     if not isinstance(project_selectors, bool):
         raise TypeError("project_selectors requires a boolean")
+    if not isinstance(prepare_queries, bool):
+        raise TypeError("prepare_queries requires a boolean")
+    if wizard_groupings is not None:
+        if not prepare_queries:
+            raise ValueError("wizard_groupings requires prepare_queries")
+        if not isinstance(wizard_groupings, dict) or not all(
+            isinstance(k, str) and isinstance(v, list) and all(isinstance(x, str) for x in v)
+            for k, v in wizard_groupings.items()
+        ):
+            raise TypeError("wizard_groupings requires parameter GUIDs mapped to closed lists of strings")
+    project_selectors = project_selectors or prepare_queries
     if clickhouse_columns is not None:
         if not project_selectors:
             raise ValueError("clickhouse_columns requires project_selectors")
@@ -221,9 +234,18 @@ def validate_drafts(
 
         directory = Path(output_dir).expanduser()
         prepare_selectors(resolved, items, directory, advice_registry)
+        if wizard_groupings and sum(i["object_type"] == "dataset" for i in items) != 1:
+            raise ValueError("wizard_groupings requires exactly one Dataset and its associated charts")
         for draft, item in zip(resolved, items, strict=True):
             if item["object_type"] == "dataset" and item["status"] == "valid":
-                _prepare_lookups(draft, item, directory, clickhouse_columns or {}, installation, advice_registry)
+                from datalens_dev_mcp.wizard.queries import matching_charts
+
+                charts = matching_charts(draft, resolved, items) if prepare_queries else []
+                _prepare_lookups(draft, item, directory, clickhouse_columns or {}, installation, advice_registry,
+                                 charts, wizard_groupings, prepare_queries)
+            elif (prepare_queries and item["status"] == "valid" and item["object_type"] in EDITOR_OBJECT_TYPES
+                  and "draft_reference" not in item):
+                _prepare_editor(draft, item, directory, clickhouse_columns, installation, advice_registry)
 
     if destination is not None:
         import hashlib
@@ -733,18 +755,60 @@ def _validate_wizard(draft: Mapping[str, Any], *, installation: str = "yacloud",
     return errors
 
 
-def _prepare_lookups(draft, item, directory, schema, installation, registry):
+def _prepare_editor(draft, item, directory, schema, installation, registry):
+    from datalens_dev_mcp.authoring.artifacts import artifact_reference, write_recipe_bundle
+    from datalens_dev_mcp.editor.queries import editor_candidate
+
+    result = editor_candidate(draft, schema)
+    if result is None:
+        return
+    candidate, stats = result
+    errors, _ = _validate_supported_draft(candidate, item["object_type"], installation=installation, registry=registry)
+    if errors:
+        item["query_preparation"] = {"status": "unchanged", "reason": "candidate_invalid"}
+        return
+    files = write_recipe_bundle(directory, "editor", candidate, None)
+    item["checks"].append("editor_query_preparation")
+    ref = artifact_reference(files["draft.json"])
+    if stats.get("partial_measures"):
+        # Repeated keys can amortize this aggregate. With a nearly unique
+        # input the extra hash table can cost more than the original join.
+        item["trial_reference"] = ref
+        item["query_preparation"] = dict(stats, status="trial", reason="measure_fact_grain",
+                                         compare=["result", "input_rows", "groups", "peak_memory", "latency"])
+    else:
+        item["draft_reference"] = ref
+        item["query_preparation"] = dict(stats, status="projected")
+
+
+def _prepare_lookups(draft, item, directory, schema, installation, registry, charts, domains, prepare):
     from datalens_dev_mcp.authoring.artifacts import artifact_reference, write_recipe_bundle
     from datalens_dev_mcp.dataset.projection import project_dataset
+    from datalens_dev_mcp.wizard.queries import chart_candidate, grouping_formulas
 
     plan = item["selector_projection"] = {}
-    candidate = project_dataset(draft, schema, plan)
-    if candidate is None:
+    projected = project_dataset(draft, schema, plan, domains=domains, formulas=grouping_formulas(charts), charts=charts)
+    if projected is None:
         return
+    candidate, replacements, count, periods = projected
     errors, _ = _validate_supported_draft(candidate, "dataset", installation=installation, registry=registry)
     if errors:
         plan["reason"] = "projected_source_invalid"
         return
+    prepared = []
+    for chart, child in charts:
+        result, stats = chart_candidate(chart, _dataset_fields(candidate), replacements)
+        if _validate_wizard(result, installation=installation, registry=registry):
+            plan["reason"] = "projected_chart_invalid"
+            return
+        prepared.append((child, result, stats))
+    if prepare:
+        item["query_preparation"] = {"dynamic_groupings": count, "time_groupings": periods, "matched_charts": len(prepared)}
+    for child, result, stats in prepared:
+        files = write_recipe_bundle(directory, "wizard", result, None)
+        child["draft_reference"] = artifact_reference(files["draft.json"])
+        child["query_preparation"] = stats
+        child["checks"].append("wizard_query_preparation")
     item["warnings"].extend(advice(candidate, registry=registry, prefix=f"drafts/{item['index']}/"))
     files = write_recipe_bundle(directory, "wizard", candidate, None)
     item["draft_reference"] = artifact_reference(files["draft.json"])

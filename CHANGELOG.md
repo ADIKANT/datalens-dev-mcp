@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.23.0
+
+- Prepare a ClickHouse Dataset and its Wizard charts together. Bind a closed grouping control to the selected lookup, share matched period boundaries and omit unused parameter updates when all dependencies resolve.
+- Prepare calendar lists and the charts that use them together. Distinguish weekdays from ISO weeks and read compatible date lists in one scan. For a single selected label, use a key set when the lookup yields a single value per key.
+- Return trial drafts for eligible additive queries over repeated keys. Compare row multiplicity, results, time and peak memory before choosing a trial. Ordinary validation leaves the original drafts unchanged.
+
 ## 1.22.0
 
 - Prepare a separate ClickHouse Dataset draft for native Wizard selectors and charts. Move eligible grouped lookups into optional LEFT relations, keep field identifiers and defaults, and preserve the original when a rewrite could change the result.

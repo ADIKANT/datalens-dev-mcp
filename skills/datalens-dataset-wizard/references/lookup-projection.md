@@ -48,6 +48,19 @@ Expect `selector_projection.status=projected`, one optional relation and a `draf
 
 Review the original warnings and candidate. The projection handles a restricted set of grouped LEFT lookups, including some chains, composite keys and aligned `UNION ALL` branches. A filter, missing type evidence, ambiguous reference or nonunique key can keep a join in the root. Already joined sources, extracts and snapshots with row policies or mandatory filters stay unchanged. If the status is `unchanged`, inspect the reason and keep the original draft. Never remove a restriction to make the rewrite eligible. Validation in the ordinary mode does not generate a candidate.
 
+## Grouping controls
+
+For a new build, use `prepare_queries=true` in place of `project_selectors=true`. It includes lookup preparation. Give the call one Dataset creation snapshot and its Wizard drafts. Keep their complete original `dataset_fields`, matching Dataset binding, distinct `client_ref` values and any `expected_sources`. Check that the drafts all belong to the same source. Matching titles alone cannot establish this.
+
+Read the actual control, default and allowed values first. Pass `wizard_groupings` only for a required single choice with a closed list. For example, the mapping `{"view": ["region", "brand", "total"], "step": ["day", "week", "month"]}` uses parameter GUIDs as keys. Include every allowed value, including the reset value. Check links, saved states, dependent controls and direct chart consumers. Leave out free text, optional blanks, multiple selections and unknown domains. Enabling a source template adds a constraint. A value outside the list may be rejected even if the original formula had a fallback. Keep the original contract if a consumer needs that fallback.
+
+Review the Dataset and chart references together before use.
+
+- A flat string `CASE` can bind a selected label to its lookup and the same fallback on the fact. A local choice needs no lookup rows. The ordinary fields still serve filters and other charts. Inspect a real plan to see which tables were read.
+- A matched pair of date formulas can share period boundaries in a template. Check a partial week, leap day, year boundary, each allowed step and a null date. A missing end formula, conflicting calendar, different offset or unknown type leaves those formulas in place.
+- Compare `query_preparation` on the Dataset and each chart. Check the matched chart count, changed fields, date boundaries and omitted parameter updates. Verify hidden formulas, filters, roles, totals and field IDs on readback. A parameter used only in SQL still matters.
+- Revalidate all returned references together. Keep source and consumers paired when binding the new Dataset. Never apply a partial group of references to a shared Dataset. Compare each choice and reset against the original chart, including simultaneous selections and empty results. Follow the [plan and read checks](conditional-join.md).
+
 ## Verify the result and its cost
 
 1. Pass the returned `draft_reference` in `drafts` to `dl_editor_validate` without `destination` or `output_dir`. Use the verified workbook destination for `dl_object_create` and follow the usual [save and readback steps](dataset-wizard-contracts.md). Compare all source bindings, optional flags, key pairs, formulas, parameters and field GUIDs after readback. Keep hidden helpers out of chart roles and controls.
