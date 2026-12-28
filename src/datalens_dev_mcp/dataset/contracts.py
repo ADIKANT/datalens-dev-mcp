@@ -24,9 +24,14 @@ def formula_references(formula: str) -> list[str]:
 
 
 def changes_group_scope(formula: str) -> bool:
-    """Identify explicit changes of aggregation scope, ignoring field names and literals."""
+    """Detect cross-group calculations, ignoring field names and literals."""
     code = _formula_code(formula)
-    return bool(_LOD_RE.search(code) or re.search(r"\b(?:TOTAL|WITHIN|BEFORE\s+FILTER\s+BY)\b", code, re.IGNORECASE))
+    return bool(
+        _LOD_RE.search(code)
+        or re.search(r"\b(?:TOTAL|WITHIN|BEFORE\s+FILTER\s+BY)\b", code, re.IGNORECASE)
+        # A hidden rank can be evaluated after fetching the entire grouped result.
+        or re.search(r"\bRANK(?:_DENSE|_PERCENTILE|_UNIQUE)?\s*\(", code, re.IGNORECASE)
+    )
 
 
 _WINDOW_CONDITION = re.compile(

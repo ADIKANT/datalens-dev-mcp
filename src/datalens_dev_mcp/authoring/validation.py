@@ -828,10 +828,10 @@ def _prepare_lookups(draft, item, directory, schema, installation, registry, cha
         if stats["dynamic_fields"] and grouped_scope(original, replacements):
             child["warnings"].append(_error(
                 "wizard_grouping_result_size", f"drafts/{child['index']}/wizard/roles",
-                "Даже для одной страницы DataLens может запросить все группы, если мера зависит от итогов "
-                "или других разрезов. Оцените число групп с учетом периода сравнения. На самом подробном "
-                "разрезе начните с одного объекта. Проверьте объем ответа, память каждого запроса, итог и сброс "
-                "фильтра. Сохраните исходные условия отбора.",
+                "Для расчета ранга, доли от итога или меры в другом разрезе DataLens может запросить все группы, "
+                "даже если на экране видны только первые строки. Оцените число групп с учетом периода сравнения. "
+                "На самом подробном разрезе начните с одного объекта. Проверьте объем ответа, память каждого запроса, "
+                "итог и сброс фильтра. Сохраните исходные условия отбора.",
             ))
         files = write_recipe_bundle(directory, "wizard", result, None)
         child["draft_reference"] = artifact_reference(files["draft.json"])

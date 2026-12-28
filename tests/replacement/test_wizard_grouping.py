@@ -260,13 +260,32 @@ def test_grouped_scope_can_fetch_more_than_the_page(enterprise_26_10, tmp_path, 
     assert not any(w["code"] == "wizard_grouping_result_size" for w in fixed["warnings"])
 
 
+def test_hidden_rank_filter_may_fetch_all_groups_before_the_top_ten(enterprise_26_10, tmp_path):
+    dataset, chart = bundle(enterprise_26_10)
+    spec = chart["wizard"]
+    spec.pop("expected_sources")
+    spec.update(visualization="bar", roles={"x": ["units"], "y": ["label"], "labels": ["units"]})
+    rank = {"guid": "rank", "title": "Position", "type": "MEASURE", "data_type": "integer",
+            "formula": 'RANK_UNIQUE([Units], "desc")'}
+    spec["local_fields"].append(rank)
+    _, unused = project(enterprise_26_10, tmp_path / "unused", (dataset, chart))
+    assert not any(w["code"] == "wizard_grouping_result_size" for w in unused["warnings"])
+
+    spec["filters"] = [{"field_guid": "rank", "operation": "LT", "values": ["11"]}]
+    _, item = project(enterprise_26_10, tmp_path / "filtered", (dataset, chart))
+    assert sum(w["code"] == "wizard_grouping_result_size" for w in item["warnings"]) == 1
+    result = resolve_artifact(item["draft_reference"])["wizard"]
+    assert result["filters"] == spec["filters"] and result["local_fields"][-1] == rank
+    assert result["roles"] == spec["roles"]
+
+
 def test_scope_words_in_data_are_not_aggregation_modifiers(enterprise_26_10, tmp_path):
     dataset, chart = bundle(enterprise_26_10)
     spec = chart["wizard"]
     spec.pop("expected_sources")
     spec["local_fields"].append(
         {"guid": "n", "title": "Count", "type": "MEASURE", "data_type": "integer",
-         "formula": "SUM(IF([Area] = 'TOTAL', 1, 0)) /* EXCLUDE [Owner] */"}
+         "formula": "SUM(IF([Area] = 'TOTAL RANK_UNIQUE(', 1, 0)) /* EXCLUDE [Owner] */"}
     )
     spec["roles"]["y"] = ["n"]
     _, item = project(enterprise_26_10, tmp_path, (dataset, chart))
