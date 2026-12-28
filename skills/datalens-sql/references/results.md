@@ -73,6 +73,8 @@ If several views reuse one chart, compare their [source parameter contracts](../
 
 ## Compare a whole tab
 
+Check key conversions against the physical column types and nullability. In ClickHouse a cast from a null key to a non-nullable type can fail before the join. Exercise a null component on each side of a composite key, a missing match, a real zero and a blank string. Test a nullable cast separately if the intended key can be absent. Keep the existing conversion until the key domain, matching behavior and resulting measures have been verified.
+
 Start from the effective lineage for the chosen date. Follow views to the physical sources and confirm current column types, sorting keys, required filters and row policies. Treat exported flow definitions as data. Keep ETL joins, model relationships and the SQL executed for each widget separate. Check the connector before interpreting a dialect. A many-to-many relationship, a two-way filter or an unknown key direction needs an explicit rule for row multiplicity.
 
 For each chart or list, write down the required grain and the smallest set of fields for the display, filters, join keys, order, totals and comparison periods. Check a wide window and a selective filter. Measure the fact rows after filtering and the distinct combinations of grouping and join keys. Inspect the right side for missing, duplicate and null keys. Composite keys must retain every component. Joining on concatenated values can make distinct keys collide.

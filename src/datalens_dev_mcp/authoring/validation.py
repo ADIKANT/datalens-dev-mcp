@@ -804,6 +804,17 @@ def _prepare_lookups(draft, item, directory, schema, installation, registry, cha
         prepared.append((child, result, stats))
     if prepare:
         item["query_preparation"] = {"dynamic_groupings": count, "time_groupings": periods, "matched_charts": len(prepared)}
+        if root := plan.get("shared_root"):
+            root["charts_without_grouping_rewrite"] = sum(
+                not (stats["dynamic_fields"] or stats["date_boundaries"]) for _, _, stats in prepared
+            )
+            item["warnings"].append(_error(
+                "wizard_shared_source_cost",
+                f"drafts/{item['index']}/" + ("snapshot/dataset/sources/0" if "snapshot" in draft else "dataset/source"),
+                "Группировка расширяет общий SQL датасета. Списки и чарты без новой группировки могут замедлиться. "
+                "Сравните с вариантом prepare_queries=true без wizard_groupings на исходных черновиках. "
+                "Замерьте открытие списков и загрузку всей вкладки при выборе и сбросе фильтров.",
+            ))
     for child, result, stats in prepared:
         files = write_recipe_bundle(directory, "wizard", result, None)
         child["draft_reference"] = artifact_reference(files["draft.json"])

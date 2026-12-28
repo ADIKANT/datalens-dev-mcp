@@ -61,6 +61,14 @@ Review the Dataset and chart references together before use.
 - Compare `query_preparation` on the Dataset and each chart. Check the matched chart count, changed fields, date boundaries and omitted parameter updates. Verify hidden formulas, filters, roles, totals and field IDs on readback. A parameter used only in SQL still matters.
 - Revalidate all returned references together. Keep source and consumers paired when binding the new Dataset. Never apply a partial group of references to a shared Dataset. Compare each choice and reset against the original chart, including simultaneous selections and empty results. Follow the [plan and read checks](conditional-join.md).
 
+## Measure the cost for other widgets
+
+When `wizard_shared_source_cost` appears, inspect `selector_projection.shared_root`. It compares the UTF-8 size of the root SQL after lookup projection alone (`lookup_only_bytes`) with the size after grouping preparation (`prepared_bytes`). Both sizes refer to the template before binding parameters. `charts_without_grouping_rewrite` counts matched charts whose local grouping and period formulas stayed intact. These charts and native lists can still send the longer source to ClickHouse. SQL size alone cannot predict request time.
+
+Prepare a comparison from the same original Dataset and Wizard drafts, with the same column catalog. Keep `prepare_queries=true` and omit `wizard_groupings` to retain lookup projection and unused parameter cleanup. For lookup projection alone use `project_selectors=true` without either preparation option. Keep each candidate with its matching fields, charts and controls. Use separate private output directories.
+
+Compare three groups separately on the same data and access scope. Open direct and joined lists, then measure charts with rewritten formulas and charts without them. Compare page readiness and the wait after filtering and resetting. Favor the configuration that preserves the results and works best for the actual mix of interactions. If the added cost outweighs the gain, keep the leaner candidate for the whole tab. Do not create a second Dataset or move selectors to another source on the strength of a SQL estimate.
+
 ## Verify the result and its cost
 
 1. Pass the returned `draft_reference` in `drafts` to `dl_editor_validate` without `destination` or `output_dir`. Use the verified workbook destination for `dl_object_create` and follow the usual [save and readback steps](dataset-wizard-contracts.md). Compare all source bindings, optional flags, key pairs, formulas, parameters and field GUIDs after readback. Keep hidden helpers out of chart roles and controls.

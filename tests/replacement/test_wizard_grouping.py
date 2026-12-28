@@ -80,6 +80,8 @@ def test_no_dynamic_join_without_a_total_unambiguous_binding(tmp_path, issue):
         ds["fields"][-1]["guid"] = "dl_choice_1"
     item, result = prepare(tmp_path, doc, values)
     assert item["query_preparation"]["dynamic_groupings"] == 0
+    assert "shared_root" not in item["selector_projection"]
+    assert not any(w["code"] == "wizard_shared_source_cost" for w in item["warnings"])
     assert result["parameters"] == ds["parameters"]
     assert result["fields"][4] == ds["fields"][4]
     assert len(result["relations"]) == 2
@@ -195,6 +197,35 @@ def test_time_pair_is_scoped_to_one_chart_and_rechecked_on_the_wire(enterprise_2
     assert [f["guid"] for f in result["wizard"]["local_fields"]] == ["begin", "end", "label"]
     assert all(f["formula"].startswith("[dl_input_") for f in updates if f["guid"] in {"begin", "end"})
     assert result["wizard"]["roles"] == docs[1]["wizard"]["roles"]
+
+
+def test_grouping_reports_cost_for_consumers_that_do_not_use_it(enterprise_26_10, tmp_path):
+    site = enterprise_26_10
+    dataset, chart = bundle(site)
+    ordinary = deepcopy(chart)
+    ordinary["client_ref"] += "_other"
+    spec = ordinary["wizard"]
+    spec.pop("expected_sources")
+    spec["local_fields"] = []
+    spec["roles"] = {"x": ["dates"], "y": ["units"]}
+    base = site.invoke("editor_validate", drafts=[dataset], output_dir=str(tmp_path / "base"), project_selectors=True)
+    (lean,) = base["items"]
+    candidate, changed, other = project(site, tmp_path, (dataset, chart, ordinary))
+
+    def size(item):
+        ds = resolve_artifact(item["draft_reference"])["snapshot"]["dataset"]
+        return len(ds["sources"][0]["parameters"]["subsql"].encode("utf-8"))
+
+    assert size(lean) < size(candidate)
+    assert candidate["selector_projection"]["shared_root"] == {
+        "lookup_only_bytes": size(lean),
+        "prepared_bytes": size(candidate),
+        "charts_without_grouping_rewrite": 1,
+    }
+    assert changed["query_preparation"]["date_boundaries"] == 2
+    assert other["query_preparation"]["dynamic_fields"] == 0
+    for item, n in ((candidate, 1), (lean, 0), (changed, 0), (other, 0)):
+        assert sum(w["code"] == "wizard_shared_source_cost" for w in item["warnings"]) == n
 
 
 def test_unmatched_interval_and_dependencies_in_hidden_local_fields(enterprise_26_10, tmp_path):

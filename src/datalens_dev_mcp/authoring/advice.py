@@ -89,6 +89,45 @@ def _window_date_advice(draft, wizard, add):
                 "Проверьте исполнение чарта для обеих веток и тип параметра на этом этапе.")
 
 
+def _flat_table_filters(wizard, fields, totals, issue, effective_table, add):
+    filters = _array(wizard.get("filters"))
+    table = _mapping(wizard.get("table"))
+    check_pages = (not issue and totals and table.get("totals") is True
+                   and effective_table.get("pagination", True) is True)
+    rows = [f for f in (*_array(fields), *_array(wizard.get("local_fields")))
+            if isinstance(f, Mapping) and isinstance(f.get("guid"), str)]
+    lookup = {f["guid"]: f for f in rows}
+    if len(lookup) != len(rows):
+        return  # Ambiguous field identities belong to the typed validator.
+    for index, item in enumerate(filters):
+        condition = _mapping(item)
+        guid = condition.get("field_guid")
+        field = lookup.get(guid) if isinstance(guid, str) else None
+        if not field:
+            continue
+        path = f"wizard/filters/{index}/field_guid"
+        if totals and field.get("type") == "MEASURE":
+            check_pages = False
+            add("flat_table_totals_measure_filter", path,
+                "В Enterprise 26.10 фильтр по мере может скрыть итог даже при включенном totals. "
+                "Проверьте итог в полном ответе dl_chart_data и в таблице. При пагинации учтите границу страницы. "
+                "Сверьте каждую меру на ее уровне детализации до и после фильтра. "
+                "Не заменяйте фильтр без проверки равенства результатов.")
+        elif (condition.get("operation") == "ISNOTNULL" and field.get("type") == "DIMENSION"
+              and (field.get("formula") or field.get("guid_formula") or field.get("calc_mode") == "formula")):
+            add("flat_table_calculated_null_filter", path,
+                "ISNOTNULL по вычисляемому измерению может оставить пустую группу. "
+                "Проверьте строки без разбивки и суммы из каждого источника. "
+                "Подпись для NULL сохраняет строки, а исключение группы может изменить итог.")
+    size = effective_table.get("page_size", 100)
+    if check_pages and type(size) is int and size > 0:
+        counts = ", ".join(str(n) for n in sorted({size - 1, size, size + 1, size * 2}))
+        add("flat_table_totals_pagination", "wizard/table/totals",
+            "В Enterprise 26.10 итог может исчезнуть, если последняя страница заполнена целиком. "
+            f"На копии проверьте выборки разного размера ({counts} строк). Следующая страница может быть пустой. "
+            "Сверьте итог по всей выборке. Если он обязателен, предложите отдельную сводку с теми же фильтрами.")
+
+
 def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", registry: Any = None) -> list[dict]:
     from datalens_dev_mcp.editor.formatting import source_tabs
 
@@ -192,13 +231,16 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
         _window_date_advice(draft, wizard, add)
     if (wizard.get("visualization") == "flat_table" and roles.get("columns")
             and registry is not None and registry.enterprise_wizard_26_10):
-        from datalens_dev_mcp.wizard.authoring import flat_table_totals
+        from datalens_dev_mcp.wizard.authoring import flat_table_totals, resolve_wizard_presentation
 
         fields = draft.get("dataset_fields") or _mapping(draft.get("bindings")).get("dataset_fields") or []
         try:
-            _, issue = flat_table_totals(wizard, fields)
+            resolved, profile = resolve_wizard_presentation(wizard, registry=registry, dataset_fields=fields)
+            totals, issue = flat_table_totals(wizard, fields, profile)
         except (TypeError, ValueError, KeyError, AttributeError):
             issue = None  # The typed Wizard validator reports invalid drafts.
+        else:
+            _flat_table_filters(wizard, fields, totals, issue, _mapping(resolved.get("table")), add)
         if issue:
             reason = ("Итог включен явно. В таблице только меры, итог может повторить строку и вызвать еще один запрос."
                       if issue == "flat_table_totals_redundant" else

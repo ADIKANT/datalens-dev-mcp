@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.23.1
+
+- Report how much grouping preparation expands the shared ClickHouse source. Compare list requests and charts that keep their original formulas before choosing a configuration for the tab.
+- Flag interactions between requested Wizard totals, pagination and measure filters on Enterprise 26.10. Check unassigned groups and totals from different source grains without changing filters or page sizes.
+
 ## 1.23.0
 
 - Prepare a ClickHouse Dataset and its Wizard charts together. Bind a closed grouping control to the selected lookup, share matched period boundaries and omit unused parameter updates when all dependencies resolve.
