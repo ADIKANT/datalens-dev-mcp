@@ -9,7 +9,7 @@ For a Cloud `datalens_skill` entry follow [skill publication](references/cloud-s
 
 Keep each operation receipt in the [profile that issued it](../datalens-inspect/references/installation-and-sdk.md#choose-the-active-contract). If a prior save is unresolved, [read the operation and its items](../datalens-inspect/references/direct-reads.md#reconcile-without-replay) before any new change. Check the destination contract separately for a transfer.
 
-For a transfer to another installation or agent, use [a scoped, runnable handoff](references/portable-handoff.md). Distinguish a first deployment from continuation on saved objects. Include the verified sources, ready commands, expected revisions and a minimal check for each changed behavior.
+For a transfer to another installation or agent, use [a scoped, runnable handoff](references/portable-handoff.md). Verify identity, parent, rights and required capabilities. Record incidental label changes without renaming or blocking a verified target. Respect an explicit naming requirement. Distinguish a first deployment from continuation on saved objects. Include the verified sources, ready commands, expected revisions and a minimal check for each changed behavior.
 
 Read [maintenance boundaries](references/boundaries.md) for backup completeness, dependency previews and supported administration. For standalone HTML reports load [HTML Pages](references/html-pages.md); a reference describes a contract, not proof that this installation exposes it.
 

@@ -1277,8 +1277,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                        "pass drafts, project_selectors=true and output_dir without destination. Review each "
                        "selector_projection and test the returned draft_reference. For untyped lookup keys supply "
                        "clickhouse_columns from the same connection. For new builds prepare_queries=true also "
-                       "checks chart SQL. With one Dataset and its Wizard drafts supply wizard_groupings only for "
-                       "reviewed closed choices. Test the resulting candidates together. For a trial_reference only, "
+                       "checks chart SQL. With several Dataset imports bind each Wizard draft by $object_ref. "
+                       "Use wizard_groupings with one Dataset and reviewed closed choices. Test candidates together. "
+                       "For any trial_reference, "
                        "measure grain, peak memory, latency and result equality before use. No source changes by default. "
                        "An Editor draft uses the observed variant "
                        "and filename-keyed tabs (meta.json, params.js, etc.). Raw provider keys are invalid here. "
@@ -1344,7 +1345,16 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "dl_object_create",
-        "description": "Create typed DataLens drafts or local JSON artifact references ({artifact_path: absolute path}) in dependency order, save, and read back. A single-source Dataset uses top-level object_type/name/client_ref and nested dataset.connection_id/source/fields. For joined CH_SUBSELECT sources use dataset.sources and dataset.relations with one LEFT join per lookup from the common root. Set source_alias on each direct field. For source parameters enable template_enabled on dataset and each opted-in dataset.parameters entry. Use a native date with a YYYY-MM-DD default and no constraint, or a string with an anchored ASCII code list in value_constraint and a listed default. Preserve native snapshots for existing localized lists. References may override client_ref/depends_on only.",
+        "description": "Create typed DataLens drafts or local JSON artifact references ({artifact_path: absolute path}) "
+                       "in dependency order, save, and read back. For a workbook supply name or title and "
+                       "destination.collection_id. A single-source Dataset uses top-level object_type/name/client_ref "
+                       "and nested dataset.connection_id/source/fields. For joined CH_SUBSELECT sources use "
+                       "dataset.sources and dataset.relations with one LEFT join per lookup from the common root. "
+                       "Set source_alias on each direct field. For source parameters enable template_enabled on dataset "
+                       "and each opted-in dataset.parameters entry. Use a native date with a YYYY-MM-DD default and "
+                       "no constraint, or a string with an anchored ASCII code list in value_constraint and a listed "
+                       "default. Preserve native snapshots for existing localized lists. References may override "
+                       "client_ref/depends_on only.",
         "inputSchema": {
             "type": "object",
             "properties": {

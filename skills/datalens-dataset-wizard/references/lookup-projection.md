@@ -50,9 +50,9 @@ Review the original warnings and candidate. The projection handles a restricted 
 
 ## Grouping controls
 
-For a new build, use `prepare_queries=true` in place of `project_selectors=true`. It includes lookup preparation. Give the call one Dataset creation snapshot and its Wizard drafts. Keep their complete original `dataset_fields`, matching Dataset binding, distinct `client_ref` values and any `expected_sources`. Check that the drafts all belong to the same source. Matching titles alone cannot establish this.
+For a new build, use `prepare_queries=true` in place of `project_selectors=true`. It includes lookup preparation. Supply Dataset creation snapshots and their Wizard drafts with complete original `dataset_fields`, distinct `client_ref` values and any `expected_sources`. With several imports, set each `wizard.dataset_id` to an explicit reference such as `{"$object_ref":"sales"}` to the intended Dataset draft. Equal titles or identical schemas cannot identify the target. Compare `matched_charts` per Dataset to the expected consumers. Split ambiguous batches by verified source. Save and check each new Dataset and its actual field IDs before binding the charts to that saved ID.
 
-Read the actual control, default and allowed values first. Pass `wizard_groupings` only for a required single choice with a closed list. For example, the mapping `{"view": ["region", "brand", "total"], "step": ["day", "week", "month"]}` uses parameter GUIDs as keys. Include every allowed value, including the reset value. Check links, saved states, dependent controls and direct chart consumers. Leave out free text, optional blanks, multiple selections and unknown domains. Enabling a source template adds a constraint. A value outside the list may be rejected even if the original formula had a fallback. Keep the original contract if a consumer needs that fallback.
+Read the actual control, default and allowed values first. Pass `wizard_groupings` in a single-Dataset batch only for a required single choice with a closed list. For example, the mapping `{"view": ["region", "brand", "total"], "step": ["day", "week", "month"]}` uses parameter GUIDs as keys. Include every allowed value, including the reset value. Check links, saved states, dependent controls and direct chart consumers. Leave out free text, optional blanks, multiple selections and unknown domains. Enabling a source template adds a constraint. A value outside the list may be rejected even if the original formula had a fallback. Keep the original contract if a consumer needs that fallback.
 
 Review the Dataset and chart references together before use.
 
@@ -60,6 +60,14 @@ Review the Dataset and chart references together before use.
 - A matched pair of date formulas can share period boundaries in a template. Check a partial week, leap day, year boundary, each allowed step and a null date. A missing end formula, conflicting calendar, different offset or unknown type leaves those formulas in place.
 - Compare `query_preparation` on the Dataset and each chart. Check the matched chart count, changed fields, date boundaries and omitted parameter updates. Verify hidden formulas, filters, roles, totals and field IDs on readback. A parameter used only in SQL still matters.
 - Revalidate all returned references together. Keep source and consumers paired when binding the new Dataset. Never apply a partial group of references to a shared Dataset. Compare each choice and reset against the original chart, including simultaneous selections and empty results. Follow the [plan and read checks](conditional-join.md).
+
+## Check the common SQL
+
+After moving a lookup, the candidate can omit its unused `WITH` definition from the root. A reference in another definition or a different union branch keeps it. A shorter query can still read the same bytes. Compare physical reads for the lists, charts and totals at rest, with a filter on the right side of the join and after reset.
+
+`selector_projection.shared_query` counts repeated qualified table names in grouped SQL with joins, supplied chart consumers and tables with totals. It can also appear when the source stays unchanged. Inspect actual statement counts, read bytes, peak memory and overlapping requests on the busiest tab. A table reference alone cannot establish a scan. Check whether moving a join prevents early filtering.
+
+With verified string types, a Dataset `trial_reference` can test a single-label check using `min` and `max`. The ordinary `draft_reference` retains the distinct aggregate. Compare null-only groups, blanks, duplicate and conflicting labels, the full result, totals and filters. Keep the ordinary version unless the trial improves the measured workload within its memory budget.
 
 ## Check which charts need a parameter
 

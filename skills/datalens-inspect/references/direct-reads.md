@@ -17,6 +17,10 @@ Dataset query success is data evidence, not proof of a saved or published chart.
 
 For a partial deployment separate write receipts, validation and chart data failures. For HTTP 427 compare failed and successful charts at the same revision and parameters. Look for a shared dependency, including denominator queries. Keep the request ID and safe source issue. A generic fetch error cannot establish missing rights. Reproduce locally with a controlled source and verify production separately with its owner.
 
+Group failures by endpoint, dependency and `failed_after_ms`. Investigate immediate failures separately from a cluster of long waits. Confirm the cause with the matching provider or source error. Preserve missing timings as unknown. A retry that succeeds is a separate observation.
+
+For a browser comparison, pair the same tab, viewport, data, filters and cache state. Alternate the order of the two versions. Measure visible charts, all charts after scrolling, external control readiness, native unlock and time from a click to usable options separately. Record navigation and grid appearance so a slow page start stays visible. Compare per-tab differences and show inconsistent pairs. Keep browser time separate from API duration, server data fetching and summed SQL time across overlapping requests.
+
 On a provider failure retain the compact `stage`, `method`, HTTP status, safe provider code and available `request_id`/`trace_id`. Missing IDs stay null; a local credential diagnostic ID is not a provider trace. Do not print error bodies, SQL, login HTML, authorization or complete SDK exceptions. HTTP500 after a dispatched mutation may have an unknown effect. A rendering failure does not undo a verified save or publication. The current public API has no universal chart execution/log endpoint: inspect the affected published view through read-only Browser and retain its visible error identifiers.
 
 ## Retain full state without dumping it

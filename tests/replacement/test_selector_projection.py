@@ -155,6 +155,67 @@ def _prepare(folder, *drafts):
     return response["items"]
 
 
+def test_keep_rows_consumed_outside_declared_tags(tmp_path):
+    extra = _draft("fallback", 1)
+    implicit = _draft("custom", 1)
+    mutable = _draft("mutable", 1)
+    ordinary = _draft("ordinary", 1)
+    tagged = "f.tags.some(t => t.index === r.idx)"
+    extra["tabs"]["controls.js"] = extra["tabs"]["controls.js"].replace(tagged, tagged + " || r.idx === 10")
+    implicit["tabs"]["controls.js"] = (implicit["tabs"]["controls.js"]
+        .replace("Editor.getLoadedData().rows", "(Editor.getLoadedData() || {}).rows || []")
+        .replace(tagged, "r.label !== ''"))
+    ordinary["tabs"]["controls.js"] = (ordinary["tabs"]["controls.js"]
+        .replace(tagged, "f.tags.some((tag) => r.idx === tag.index)") + "\n// A previous version used r.idx === 10")
+    mutable["tabs"]["controls.js"] = mutable["tabs"]["controls.js"].replace(
+        "f => (", "f => (f.tags.push({index: 10}), "
+    )
+    projected, *others = _prepare(tmp_path, ordinary, extra, implicit, mutable)
+    # A row tagged 10 can supply a valid option to any of the last three controls.
+    assert all("draft_reference" not in item for item in others)
+    assert projected["selector_projection"]["queries"]["sql"]["retained"] == [1]
+    assert "FROM orders" not in resolve_artifact(projected["draft_reference"])["tabs"]["sources.js"]
+
+
+def test_event_lookup_only_uses_the_declared_tag_index(tmp_path):
+    program = """
+const feed = Editor.getLoadedData().rows;
+const choices = new Map();
+for (const row of feed) {
+    if (row.event !== 'row') continue;
+    const id = String(row.data[0]);
+    const value = row.data[1];
+    if (!choices.has(id)) choices.set(id, new Set());
+    choices.get(id).add(value);
+}
+module.exports = {controls: spec.fields.map(field => {
+    const enabled = field.tags || [];
+    const options = [];
+    for (const tag of enabled) {
+        const labels = choices.get(String(tag.index));
+        if (labels) options.push(...labels);
+    }
+    return {type: 'select', param: field.key, content: options};
+})};"""
+
+    def event(ref, code):
+        draft = _draft(ref, 1)
+        draft["tabs"]["controls.js"] = draft["tabs"]["controls.js"].splitlines()[0] + code
+        return draft
+
+    # Tag 1 can address row 10 by arithmetic. Unknown readers may use any row.
+    original, *others = _prepare(
+        tmp_path, event("ordinary", program), event("offset", program.replace("tag.index", "tag.index + 9")),
+        event("opaque", program.replace("module.exports", "consume(feed); module.exports")),
+        event("other", program + "\nconsume(choices);"),
+        event("early", program.replace("const enabled", "consume(field); const enabled")),
+        event("alias", program.replace("const options", "consume(enabled); const options")),
+        event("key", program.replace("row.data[0]", "row.data[0] + 9")),
+    )
+    assert original["selector_projection"]["queries"]["sql"]["retained"] == [1]
+    assert all("draft_reference" not in item for item in others)
+
+
 def test_directory_and_search_skip_only_provably_empty_inner_arm(tmp_path):
     # The second arm has brands only. The outer predicate must reject empty strings.
     source = _query()
