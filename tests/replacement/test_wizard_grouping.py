@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 import pytest
+from sqlglot import exp, parse_one
 from test_wizard_projection import draft
 
 from datalens_dev_mcp.authoring.artifacts import resolve_artifact
@@ -59,6 +60,26 @@ def test_one_lookup_for_the_chosen_label(tmp_path):
     assert "'All'" in root
 
 
+@pytest.mark.parametrize("name", ["NULL", "true"])
+def test_reserved_identifier_keeps_its_column_in_both_branches(tmp_path, name):
+    doc = example()
+    ds = doc["dataset"]
+    ds["fields"][1]["source"] = name
+    params = ds["source"]["parameters"]
+    params["subsql"] = params["subsql"].replace("AS area,", f"AS `{name}`,")
+    item, prepared = prepare(tmp_path, doc)
+    assert item["query_preparation"]["dynamic_groupings"] == 1
+    root, _, _, lookup = [s["parameters"]["subsql"].replace("{{mode}}", "area") for s in prepared["sources"]]
+    # A literal here would silently change the result on matched or missing keys.
+    master = parse_one(root, read="clickhouse")
+    choices = parse_one(lookup, read="clickhouse")
+    (arm,) = [cte.this for cte in choices.ctes if cte.alias.endswith("_src_area")]
+    (label,) = [col.this for col in arm.selects if col.alias == "dl_choice_1"]
+    (fallback,) = [cte.this for cte in master.ctes if cte.alias.endswith("_area") and cte.this.name == name]
+    for node in (label, fallback):
+        assert isinstance(node, exp.Column) and node.name == name and node.this.quoted
+
+
 @pytest.mark.parametrize("issue", ["domain", "duplicate", "nested", "shadow", "unlisted", "template", "collision"])
 def test_no_dynamic_join_without_a_total_unambiguous_binding(tmp_path, issue):
     doc = example()
@@ -80,6 +101,8 @@ def test_no_dynamic_join_without_a_total_unambiguous_binding(tmp_path, issue):
         ds["fields"][-1]["guid"] = "dl_choice_1"
     item, result = prepare(tmp_path, doc, values)
     assert item["query_preparation"]["dynamic_groupings"] == 0
+    assert "shared_root" not in item["selector_projection"]
+    assert not any(w["code"] == "wizard_shared_source_cost" for w in item["warnings"])
     assert result["parameters"] == ds["parameters"]
     assert result["fields"][4] == ds["fields"][4]
     assert len(result["relations"]) == 2
@@ -162,14 +185,14 @@ def bundle(site):
     return dataset, chart
 
 
-def project(site, folder, docs):
+def project(site, folder, docs, **domains):
     original = deepcopy(docs)
     result = site.invoke(
         "editor_validate",
         drafts=list(docs),
         output_dir=str(folder),
         prepare_queries=True,
-        wizard_groupings={"mode": ["area", "owner"], "step": ["day", "week", "month"]},
+        wizard_groupings={"mode": ["area", "owner"], "step": ["day", "week", "month"], **domains},
     )
     assert result["ok"], [item["errors"] for item in result["items"]]
     assert not site.calls and docs == original
@@ -195,6 +218,233 @@ def test_time_pair_is_scoped_to_one_chart_and_rechecked_on_the_wire(enterprise_2
     assert [f["guid"] for f in result["wizard"]["local_fields"]] == ["begin", "end", "label"]
     assert all(f["formula"].startswith("[dl_input_") for f in updates if f["guid"] in {"begin", "end"})
     assert result["wizard"]["roles"] == docs[1]["wizard"]["roles"]
+
+
+def test_an_inactive_grouping_stays_constant_before_aggregation(enterprise_26_10, tmp_path):
+    from test_wizard_roundtrip import _data
+
+    site = enterprise_26_10
+    dataset, chart = bundle(site)
+    table = chart["wizard"]
+    label = table["local_fields"][-1]
+    label["formula"] = "CASE [mode] WHEN 'area' THEN [Area] WHEN 'owner' THEN STR([Owner]) ELSE 'All' END"
+    table.pop("expected_sources")
+    table["expected_sources"] = _data(site, chart)["sources"]
+    root, item = project(site, tmp_path / "inactive", (dataset, chart), mode=["none", "owner", "area"])
+    prepared = resolve_artifact(item["draft_reference"])
+    result = prepared["wizard"]["local_fields"][-1]
+    assert result["formula"].startswith("CASE [mode] WHEN 'none' THEN 'All' ELSE IFNULL([dl_input_")
+    assert result["formula"].endswith(") END")
+    assert _data(site, prepared)["sources"] == prepared["wizard"]["expected_sources"]
+    assert root["query_preparation"]["dynamic_groupings"] == 1
+
+    # A literal fallback outside the closed domain is unreachable.
+    _, reachable = project(site, tmp_path / "all_active", (dataset, chart))
+    selected = resolve_artifact(reachable["draft_reference"])["wizard"]["local_fields"][-1]
+    assert selected["formula"].startswith("IFNULL(")
+    assert "All" not in selected["formula"]
+
+
+def test_multiple_disabled_choices_keep_their_own_labels(enterprise_26_10, tmp_path):
+    from test_wizard_roundtrip import _data
+
+    site = enterprise_26_10
+    dataset, chart = bundle(site)
+    table = chart["wizard"]
+    table["local_fields"][-1]["formula"] = (
+        "CASE [mode] WHEN 'skip' THEN 'Summary' WHEN 'owner' THEN STR([Owner]) ELSE 'All' END"
+    )
+    table.pop("expected_sources")
+    table["expected_sources"] = _data(site, chart)["sources"]
+    _, item = project(site, tmp_path, (dataset, chart), mode=["skip", "owner", "area", "off"])
+    prepared = resolve_artifact(item["draft_reference"])
+    formula = prepared["wizard"]["local_fields"][-1]["formula"]
+    assert formula.startswith(
+        "CASE [mode] WHEN 'skip' THEN 'Summary' WHEN 'area' THEN 'All' WHEN 'off' THEN 'All' ELSE IFNULL("
+    )
+    assert _data(site, prepared)["sources"] == prepared["wizard"]["expected_sources"]
+
+
+def test_remaining_key_filter_is_reported_and_never_narrowed(tmp_path):
+    from test_wizard_projection import SQL
+
+    condition = "WHERE code IN (SELECT area_id FROM demo.sales WHERE day >= toDate('{{start_day}}'))"
+    spec = draft(SQL.replace("demo.areas GROUP", f"demo.areas {condition} GROUP"))
+    entries = []
+    static_source = draft(SQL.replace("demo.areas GROUP", "demo.areas WHERE code IN ('a', 'b') GROUP"))
+    for label, source in (("keyset", spec), ("plain", draft()), ("static", static_source)):
+        result = validate_drafts(
+            [source], installation="enterprise", prepare_queries=True, output_dir=str(tmp_path / label)
+        )
+        assert result["ok"] and not result["provider_writes"]
+        (item,) = result["items"]
+        entries.append(item)
+        assert sum(w["code"] == "wizard_lookup_key_filter" for w in item["warnings"]) == int(label == "keyset")
+    flagged, plain, static = entries
+    assert flagged["selector_projection"]["retained_key_joins"] == 1
+    assert all("retained_key_joins" not in row["selector_projection"] for row in (plain, static))
+    candidate = resolve_artifact(flagged["draft_reference"])["dataset"]
+    assert len(candidate["relations"]) == 1
+    root = candidate["sources"][0]["parameters"]["subsql"]
+    assert condition in root and "demo.owners" not in root
+
+
+def test_grouping_reports_cost_for_consumers_that_do_not_use_it(enterprise_26_10, tmp_path):
+    site = enterprise_26_10
+    dataset, chart = bundle(site)
+    ordinary = deepcopy(chart)
+    ordinary["client_ref"] += "_other"
+    spec = ordinary["wizard"]
+    spec.pop("expected_sources")
+    spec["local_fields"] = []
+    spec["roles"] = {"x": ["dates"], "y": ["units"]}
+    base = site.invoke("editor_validate", drafts=[dataset], output_dir=str(tmp_path / "base"), project_selectors=True)
+    (lean,) = base["items"]
+    candidate, changed, other = project(site, tmp_path, (dataset, chart, ordinary))
+
+    def size(item):
+        ds = resolve_artifact(item["draft_reference"])["snapshot"]["dataset"]
+        return len(ds["sources"][0]["parameters"]["subsql"].encode("utf-8"))
+
+    assert size(lean) < size(candidate)
+    assert candidate["selector_projection"]["shared_root"] == {
+        "lookup_only_bytes": size(lean),
+        "prepared_bytes": size(candidate),
+        "charts_without_grouping_rewrite": 1,
+    }
+    assert changed["query_preparation"]["date_boundaries"] == 2
+    assert other["query_preparation"]["dynamic_fields"] == 0
+    assert candidate["selector_projection"]["grouping_consumers"] == {"mode": ["chart"], "step": ["chart"]}
+    for item, n in ((candidate, 1), (lean, 0), (changed, 0), (other, 0)):
+        assert sum(w["code"] == "wizard_shared_source_cost" for w in item["warnings"]) == n
+
+
+def test_consumers_include_private_calculations_and_exclude_source_parameters(enterprise_26_10, tmp_path):
+    site = enterprise_26_10
+    dataset, chart = bundle(site)
+    detail = deepcopy(chart)
+    detail["client_ref"] = "detail"
+    spec = detail["wizard"]
+    spec.pop("expected_sources")
+    spec["local_fields"] = [
+        {"guid": "helper", "title": "Helper", "type": "DIMENSION", "data_type": "string",
+         "formula": """IF([mode] = 'owner', [Owner], "[step]")"""},
+    ]
+    spec["roles"] = {"x": ["dates"], "y": ["units"]}
+    plain = deepcopy(detail)
+    plain["client_ref"] = "plain"
+    plain["wizard"]["local_fields"] = []
+    root, *_ = project(site, tmp_path, (dataset, chart, detail, plain), in_sql=["2024-01-01", "2024-01-02"])
+    assert root["selector_projection"]["grouping_consumers"] == {"mode": ["chart", "detail"], "step": ["chart"]}
+
+
+def test_two_scoped_breakdowns_can_be_compared_on_the_same_dataset(enterprise_26_10, tmp_path):
+    from test_wizard_roundtrip import _data
+
+    site = enterprise_26_10
+    dataset, chart = bundle(site)
+    fields = chart["dataset_fields"]
+    mode = next(f for f in fields if f["guid"] == "mode")
+    fields.append(dict(mode, guid="split", title="split", default_value="owner"))
+    table = chart["wizard"]
+    table.pop("expected_sources")
+    table.update(visualization="flat_table", table={"page_size": 10, "pagination": True, "totals": True})
+    label = table["local_fields"][-1]
+    split = dict(label, guid="second", title="Second", formula=label["formula"].replace("[mode]", "[split]"))
+    table["local_fields"].extend([
+        split,
+        {"guid": "base", "title": "Base", "type": "MEASURE", "data_type": "integer",
+         "formula": "SUM([Units] EXCLUDE [Label])"},
+    ])
+    table["roles"] = {"columns": ["end", "label", "second", "base"]}
+    table["expected_sources"] = _data(site, chart)["sources"]
+    fields = dataset["snapshot"]["dataset"]["result_schema"]
+    assert fields == chart["dataset_fields"]
+    root, item = project(site, tmp_path / "active", (dataset, chart), split=["owner", "area"])
+    main = resolve_artifact(item["draft_reference"])
+    trial = resolve_artifact(item["trial_reference"])
+    assert main["dataset_fields"] == trial["dataset_fields"] == resolve_artifact(root["draft_reference"])["snapshot"]["dataset"]["result_schema"]
+    assert main["wizard"]["local_fields"][2:4] != [label, split]
+    assert trial["wizard"]["local_fields"] == main["wizard"]["local_fields"][:2] + table["local_fields"][2:]
+    assert trial["wizard"]["local_fields"][:2] != table["local_fields"][:2]
+    assert trial["wizard"]["roles"] == table["roles"] and trial["wizard"]["table"] == table["table"]
+    for doc in (main, trial):
+        assert _data(site, doc)["sources"] == doc["wizard"]["expected_sources"]
+    table.pop("expected_sources")
+    table["roles"]["columns"].remove("second")
+    _, single = project(site, tmp_path / "hidden", (dataset, chart), split=["owner", "area"])
+    assert "trial_reference" not in single
+    table["roles"]["columns"].append("second")
+    split["formula"] = label["formula"]
+    _, duplicate = project(site, tmp_path / "repeated", (dataset, chart), split=["owner", "area"])
+    assert "trial_reference" not in duplicate
+
+
+@pytest.mark.parametrize("scope", [
+    "SUM([Units] TOTAL)", "SUM([Units] EXCLUDE [Label])", "lag ([Units], 1)", "RSUM([Units])", "MSUM([Units], 2)",
+])
+def test_grouped_scope_can_fetch_more_than_the_page(enterprise_26_10, tmp_path, scope):
+    site = enterprise_26_10
+    dataset, chart = bundle(site)
+    table = chart["wizard"]
+    table.pop("expected_sources")
+    table.update(visualization="flat_table", table={"page_size": 10, "pagination": True, "totals": False})
+    table["local_fields"].extend([
+        {"guid": "base", "title": "Base", "type": "MEASURE", "data_type": "integer", "formula": scope},
+        {"guid": "ratio", "title": "Ratio", "type": "MEASURE", "data_type": "float",
+         "formula": "FDIV_SAFE([Units], [Base])"},
+    ])
+    table["roles"] = {"columns": ["label", "ratio"]}
+    _, flagged = project(site, tmp_path / "active", (dataset, chart))
+    (issue,) = [w for w in flagged["warnings"] if w["code"] == "wizard_grouping_result_size"]
+    assert issue["path"] == "drafts/1/wizard/roles"
+    result = resolve_artifact(flagged["draft_reference"])["wizard"]
+    assert result["table"] == table["table"] and result["roles"] == table["roles"]
+    assert result["local_fields"][-2:] == table["local_fields"][-2:] and "filters" not in result
+
+    # A hidden unused calculation must not warn. A measure used only for sorting still participates.
+    table["roles"] = {"columns": ["label", "units"]}
+    _, unused = project(site, tmp_path / "unused", (dataset, chart))
+    assert not any(w["code"] == "wizard_grouping_result_size" for w in unused["warnings"])
+    table["sort"] = [{"field_guid": "ratio", "direction": "desc"}]
+    _, ordered = project(site, tmp_path / "ordered", (dataset, chart))
+    assert any(w["code"] == "wizard_grouping_result_size" for w in ordered["warnings"])
+    table["roles"] = {"columns": ["dates", "ratio"]}
+    _, fixed = project(site, tmp_path / "fixed", (dataset, chart))
+    assert not any(w["code"] == "wizard_grouping_result_size" for w in fixed["warnings"])
+
+
+def test_hidden_rank_filter_may_fetch_all_groups_before_the_top_ten(enterprise_26_10, tmp_path):
+    dataset, chart = bundle(enterprise_26_10)
+    spec = chart["wizard"]
+    spec.pop("expected_sources")
+    spec.update(visualization="bar", roles={"x": ["units"], "y": ["label"], "labels": ["units"]})
+    rank = {"guid": "rank", "title": "Position", "type": "MEASURE", "data_type": "integer",
+            "formula": 'RANK_UNIQUE([Units], "desc")'}
+    spec["local_fields"].append(rank)
+    _, unused = project(enterprise_26_10, tmp_path / "unused", (dataset, chart))
+    assert not any(w["code"] == "wizard_grouping_result_size" for w in unused["warnings"])
+
+    spec["filters"] = [{"field_guid": "rank", "operation": "LT", "values": ["11"]}]
+    _, item = project(enterprise_26_10, tmp_path / "filtered", (dataset, chart))
+    assert sum(w["code"] == "wizard_grouping_result_size" for w in item["warnings"]) == 1
+    result = resolve_artifact(item["draft_reference"])["wizard"]
+    assert result["filters"] == spec["filters"] and result["local_fields"][-1] == rank
+    assert result["roles"] == spec["roles"]
+
+
+def test_scope_words_in_data_are_not_aggregation_modifiers(enterprise_26_10, tmp_path):
+    dataset, chart = bundle(enterprise_26_10)
+    spec = chart["wizard"]
+    spec.pop("expected_sources")
+    spec["local_fields"].append(
+        {"guid": "n", "title": "Count", "type": "MEASURE", "data_type": "integer",
+         "formula": "SUM(IF([Area] = 'TOTAL RANK_UNIQUE( RSUM( LAG(', 1, 0)) /* EXCLUDE [Owner] */"}
+    )
+    spec["roles"]["y"] = ["n"]
+    _, item = project(enterprise_26_10, tmp_path, (dataset, chart))
+    assert item["query_preparation"]["dynamic_fields"] == 1
+    assert not any(w["code"] == "wizard_grouping_result_size" for w in item["warnings"])
 
 
 def test_unmatched_interval_and_dependencies_in_hidden_local_fields(enterprise_26_10, tmp_path):

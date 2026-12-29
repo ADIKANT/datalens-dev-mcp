@@ -95,3 +95,5 @@ git diff --check
 ```
 
 Use an isolated wheel environment and `scripts/installed_smoke.py` outside the source import path. Compare the plugin stamp and actual selected skill files. Do not infer deployment rights from a public schema, synthetic provider checks or a read-only Cloud probe. Qualify Enterprise with documented and synthetic contracts when a target installation is unavailable. Always mark missing native or live evidence.
+
+Install the same Linux-built wheel on Windows and run the smoke check against a fresh checkout with `core.autocrlf=true`. The tracked attributes keep the measured source and skill files in LF. Build, archive and runtime checks sort relative path components case-sensitively, encode the slash-separated path in UTF-8, then hash the separator byte and the original file bytes. A one-byte edit or a conversion to CRLF must fail the comparison. If `skills_match_build` is false, check the selected plugin root and reinstall matching files from a clean checkout. Preserve local edits separately. Never accept a second digest or normalize files during verification.

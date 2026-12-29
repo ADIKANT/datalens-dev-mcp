@@ -260,6 +260,14 @@ For deleting only explicitly named `settings.globalParams` keys, use `dl_object_
 - [Manual refresh](https://yandex.cloud/ru/docs/datalens/operations/dashboard/update-dashboard-charts) can target one chart or the current tab. Check that filters and parameter values persist and compare the affected results. The Wizard refresh button may be disabled while work completes. Use readiness signals. Refresh alone cannot establish a cache miss, committed selector state or a saved revision.
 - For a Cloud [image widget](https://yandex.cloud/ru/docs/datalens/operations/dashboard/add-image), use `kind="image"` with a stable authorized HTTPS `src`, meaningful `alt` and `preserve_aspect_ratio` (true by default). For Yandex Object Storage check bucket CORS for origin `https://datalens.ru` and methods GET and HEAD. Confirm the actual client origin in other deployments. A dashboard request alone does not authorize changing storage access. Check loading and fallback text as the intended viewer at the actual grid size.
 
+## Limit a grouping parameter
+
+For a new Wizard tab, review the [grouping consumers](../../datalens-dataset-wizard/references/lookup-projection.md#check-which-charts-need-a-parameter) before narrowing the audience of a manual parameter. This is a list of possible dependencies inside one validation batch. It does not change a dashboard.
+
+Suppose the member `view` controls a breakdown. A table uses it, a total ignores it, and both need a date filter in the same group. After checking all views, add `{"from":"total","to":"view"}` to the tab's `connections`. Use the widget ID and the individual member ID. Targeting the group wrapper would also disconnect the date. A chart group ID expands to all its views. Keep the group connected if any view needs the parameter. Leave aliases, other links, defaults, selector dependencies and reset behavior intact.
+
+Compare a selection, a second parameter change and a reset with an unrestricted copy. Wait for every consumer. Check widget texts, data, dependent lists and totals at each step. A stable number can still conceal a repeated query. Count requests and bytes read over the same interval, including selectors and charts outside the first screen. Retain the original links if reducing the audience changes results or brings no useful saving.
+
 ## Apply and reset in a selector group
 
 Use this fragment in `dashboard.tabs[].items` when the reader should confirm the selection. The example uses a manual parameter. Preserve the existing group mode on edits.

@@ -123,6 +123,72 @@ def test_selected_field_roles_determine_grouping_without_inferring_numeric_measu
     assert not _advice(site, obj)
 
 
+@pytest.mark.parametrize("local,pagination", [(False, True), (True, False)])
+def test_total_with_a_measure_filter_requires_a_separate_result_check(enterprise_26_10, local, pagination):
+    site = enterprise_26_10
+    guid = "seen" if local else "orders-guid"
+    obj = draft("flat_table", roles={"columns": ["date-guid", "revenue-guid"]},
+                table={"pagination": pagination},
+                filters=[{"field_guid": "date-guid", "operation": "ISNOTNULL"},
+                         {"field_guid": guid, "operation": "GT", "values": ["0"]}])
+    spec = obj["wizard"]
+    if local:
+        spec["local_fields"] = [{"guid": guid, "title": "Observed", "formula": "COUNT([Day])",
+                                 "type": "MEASURE", "data_type": "integer"}]
+        spec["table"]["totals"] = True
+    original = deepcopy(obj)
+    warning = _advice(site, obj)["flat_table_totals_measure_filter"]
+    assert warning["path"] == "drafts/0/wizard/filters/1/field_guid"
+    assert "dl_chart_data" in warning["message"]
+    data = json.loads(prepare_wizard_wire(obj, {"workbook_id": "book"}, installation="enterprise",
+                                          registry=site.registry))["data"]
+    assert data["visualization"]["chartSettings"]["totals"] == "on"
+    assert [f["guid"] for f in data["sources"]["filters"]] == ["date-guid", guid]
+    assert data["sources"]["filters"][1]["filter"] == {"operation": {"code": "GT"}, "value": ["0"]}
+    assert obj == original and not site.calls
+    spec["table"]["totals"] = False
+    assert not _advice(site, obj)
+
+
+@pytest.mark.parametrize("size,groups", [(10, (9, 10, 11, 20)), (50, (49, 50, 51, 100))])
+def test_requested_total_needs_a_page_boundary_check_without_a_measure_filter(enterprise_26_10, size, groups):
+    site = enterprise_26_10
+    obj = draft("flat_table", roles={"columns": ["date-guid", "revenue-guid"]},
+                table={"totals": True, "page_size": size})
+    original = deepcopy(obj)
+    warning = _advice(site, obj)["flat_table_totals_pagination"]
+    assert warning["path"] == "drafts/0/wizard/table/totals"
+    assert ", ".join(map(str, groups)) in warning["message"]
+    settings = _visual(site, obj)["chartSettings"]
+    assert (settings["totals"], settings["pagination"], settings["limit"]) == ("on", "on", size)
+    assert obj == original and not site.calls
+    obj["wizard"]["row_count"] = 1
+    assert _visual(site, obj)["chartSettings"]["pagination"] == "off"
+    assert not _advice(site, obj)
+    obj["wizard"]["table"]["pagination"] = True
+    assert "flat_table_totals_pagination" in _advice(site, obj)
+    obj["wizard"]["table"]["pagination"] = False
+    assert not _advice(site, obj)
+    obj["wizard"]["table"].update(totals=False, pagination=True)
+    assert not _advice(site, obj)
+
+
+def test_null_filter_on_a_calculated_breakdown_keeps_unassigned_rows_a_business_decision(enterprise_26_10):
+    site = enterprise_26_10
+    obj = draft("flat_table", roles={"columns": ["bucket", "revenue-guid", "orders-guid"]},
+                local_fields=[{"guid": "bucket", "title": "Group", "type": "DIMENSION", "data_type": "string",
+                               "formula": "STR([Day])"}],
+                filters=[{"field_guid": "bucket", "operation": "ISNOTNULL"}])
+    original = deepcopy(obj)
+    warning = _advice(site, obj)["flat_table_calculated_null_filter"]
+    assert warning["path"] == "drafts/0/wizard/filters/0/field_guid"
+    assert obj == original and not site.calls
+    obj["wizard"]["filters"][0]["field_guid"] = "date-guid"
+    assert not _advice(site, obj)
+    obj["wizard"]["filters"] = [{"field_guid": "bucket", "operation": "EQ", "values": ["A"]}]
+    assert not _advice(site, obj)
+
+
 def test_native_table_recipe_defers_family_default_until_binding(enterprise_26_10, tmp_path):
     site = enterprise_26_10
     bindings = {"dataset_id": "dataset", "object_name": "Orders", "columns": [{"field_guid": "field"}]}

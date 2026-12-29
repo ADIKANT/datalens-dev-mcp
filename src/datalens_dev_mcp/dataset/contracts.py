@@ -23,6 +23,21 @@ def formula_references(formula: str) -> list[str]:
     return re.findall(r"\[([^\]]+)\]", _formula_code(formula, retain_fields=True))
 
 
+def changes_group_scope(formula: str) -> bool:
+    """Detect cross-group calculations, ignoring field names and literals."""
+    code = _formula_code(formula)
+    return bool(
+        _LOD_RE.search(code)
+        or re.search(r"\b(?:TOTAL|WITHIN|BEFORE\s+FILTER\s+BY)\b", code, re.IGNORECASE)
+        # These window functions can consume other groups without an explicit scope.
+        or re.search(
+            r"\b(?:RANK(?:_DENSE|_PERCENTILE|_UNIQUE)?|LAG|FIRST|LAST|[MR](?:AVG|COUNT|MIN|MAX|SUM))\s*\(",
+            code,
+            re.IGNORECASE,
+        )
+    )
+
+
 _WINDOW_CONDITION = re.compile(
     r"\[[^\]]*\]|\bDATETRUNC(?=\s*\(\s*\[([^\]]+)\]\s*,)|\bIF\s*\("
     r"|\b(?:IF|ELSEIF|CASE|WHEN|THEN|ELSE|END)\b|[(),]", re.IGNORECASE,

@@ -1,11 +1,21 @@
 """Grouped CTEs inside a field-renaming SELECT, including composite native keys."""
 
+from collections import Counter
+
 from sqlglot import TokenType as T
 from sqlglot import exp
 
 from datalens_dev_mcp.authoring.selector_sql import Unsupported, require, token_levels
 from datalens_dev_mcp.dataset.lookup_keys import sql, string_cast, table_columns
-from datalens_dev_mcp.dataset.lookup_sql import Lookup, Projection, _apply, _branches, _only, _string
+from datalens_dev_mcp.dataset.lookup_sql import (
+    Lookup,
+    Projection,
+    _apply,
+    _branches,
+    _only,
+    _string,
+    retained_key_joins,
+)
 
 
 def _stable(value):
@@ -258,9 +268,9 @@ def nested_lookups(source, tree, schema):
     first = branches[0]
     rename = {v.this.name: v.alias for v in tree.selects if isinstance(v, exp.Alias) and isinstance(v.this, exp.Column)}
     # An outer calculation or WHERE that reuses a raw label would see only the fallback.
-    used = [v.name for v in tree.selects for v in v.find_all(exp.Column)]
+    used = Counter(col.name for item in tree.selects for col in item.find_all(exp.Column))
     unqualified = {v.name for e in tree.selects for v in e.find_all(exp.Column) if not v.table}
-    rename = {k: v for k, v in rename.items() if used.count(k) == 1 and (v == k or v not in unqualified)}
+    rename = {k: v for k, v in rename.items() if used[k] == 1 and (v == k or v not in unqualified)}
     seen = {v.name.casefold() for v in tree.find_all(exp.Identifier)}
     lookups = []
     for alias, join in first.joins.items():
@@ -280,13 +290,15 @@ def nested_lookups(source, tree, schema):
     require(lookups)
     # Use qualified columns to avoid alias self-reference in the outer SELECT.
     outer = ",\n".join(f"{sql(nested.args['alias'].this)}.{k} AS {k}" for lookup in lookups for k in lookup.keys)
-    projected = _apply(inner, branches)
+    projected, child = _apply(inner, branches)
     text = source[: origin.start] + ",\n" + outer + "\n" + source[origin.start : start] + projected + source[end:]
     expected = tree.copy()
-    child = _only(projected)
     child.set("with_", nested.this.args["with_"].copy())
     expected.args["from_"].this.set("this", child)
     for item in _only("SELECT " + outer).selects:
         expected.append("expressions", item.copy())
-    require(_only(text) == expected)
-    return Projection(text, lookups, len(first.drop), {name: name for lookup in lookups for name in lookup.labels})
+    parsed = _only(text)
+    require(parsed == expected)
+    columns = tuple(v.alias_or_name for v in parsed.selects)
+    defaults = {name: name for lookup in lookups for name in lookup.labels}
+    return Projection(text, lookups, len(first.drop), defaults, retained_key_joins([expected]), columns)

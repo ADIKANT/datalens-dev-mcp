@@ -43,6 +43,7 @@ def _rule(block, definitions, labels, link, tables):
         "alias": alias,
         "lookup": name,
         "key": rel[6],
+        "valueColumn": match[7],
         "left": rel[3],
         "definition": definition,
         "expression": expression,

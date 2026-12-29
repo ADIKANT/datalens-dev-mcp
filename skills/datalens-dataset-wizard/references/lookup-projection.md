@@ -61,6 +61,44 @@ Review the Dataset and chart references together before use.
 - Compare `query_preparation` on the Dataset and each chart. Check the matched chart count, changed fields, date boundaries and omitted parameter updates. Verify hidden formulas, filters, roles, totals and field IDs on readback. A parameter used only in SQL still matters.
 - Revalidate all returned references together. Keep source and consumers paired when binding the new Dataset. Never apply a partial group of references to a shared Dataset. Compare each choice and reset against the original chart, including simultaneous selections and empty results. Follow the [plan and read checks](conditional-join.md).
 
+## Check which charts need a parameter
+
+`selector_projection.grouping_consumers` maps a parameter GUID to the supplied chart `client_ref` values that may use it. It is computed from the original drafts before choices move into the SQL template. It includes nested formulas, hidden calculations and filters. Only partial lists are shown. If an entry is absent, keep the existing links. A matching chart count does not prove that all consumers of a shared Dataset were supplied.
+
+Check each dashboard separately. Find the exact required single-choice control and its default, then inspect every widget view, parameter override, alias, action, connected selector and cross-tab setting. A chart outside the batch or a view with unknown dependencies keeps receiving the parameter. Preserve existing links on an exact copy. For a new layout with a verified audience, [limit affected widgets](../../datalens-dashboard/references/composition.md#limit-a-grouping-parameter) and measure a selection and reset. Keep the whole tab connected if any required value or option changes.
+
+## Test the largest grouping
+
+For ranks sorted by a measure, compare the displayed order separately from values by key. If rows move, check the full set, the score at each position and membership of each tie. Repeat both queries. When the order must be stable, verify a secondary sort by a unique group key in the saved chart and in the actual output. A tie at a page or top-N boundary can change which groups appear. Keep the original sort for an exact copy and disclose the difference.
+
+For `wizard_grouping_result_size`, a prepared dimension participates in a chart with a cross-group calculation. Check explicit scopes and [window functions](https://datalens.ru/on-premises/docs/ru/function-ref/window-functions.html) with an implicit scope, including ranks, offsets, moving and running totals. For `LAG`, include a gap and the first row of the comparison period. A table can show 50 rows while the source sends several complete grouped results to DataLens. A hidden `RANK_UNIQUE` filter can reduce thousands of groups to ten after the SQL has returned. Compare the rows returned by each SQL statement with the chart response. Check measures used only for sorting too. The number of options in a switch tells you little about the number of groups in each option.
+
+1. Estimate distinct keys for each allowed grouping and split, including their joint grain and the comparison interval. Use permitted statistics or bounded read-only queries. A truncated list establishes only a lower bound. An identifier can produce nearly one group per row.
+2. On the heaviest branch, start with one parent and a short period. Check the returned rows per SQL statement, server peak memory, result size, chart response and rendered values. Increase the interval separately from the number of parents. Verify a total at its own grain and restore the original parameters on a safe branch.
+3. Stop widening a failing branch. Distinguish a database memory limit from a provider result cap and a client timeout. Raising one limit may leave the others unchanged. Keep bounded successes separate from full-range checks. If the complete choice is impractical, propose a detail view after a parent selection. Preserve the requested filters and verify the denominator and totals against the intended population.
+
+## Check disabled breakdowns and filtered lookups
+
+A closed string `CASE` in a native Wizard dimension can return a constant when the user switches off a breakdown. The prepared chart keeps reachable string literals from `WHEN` and `ELSE` in that dimension. For example, if the only options are `brand` and `off`, `CASE [mode] WHEN 'brand' THEN [Brand] ELSE 'All' END` can return `'All'` immediately for `off`. Other options use the prepared lookup and its existing fallback. Compare each literal choice, a real label, a missing key, a filter on that label and the reset. A formula that returns a constant can still cause the provider to include the lookup in SQL.
+
+A `wizard_lookup_key_filter` warning counts remaining joins whose right side includes an `IN` subquery. See `selector_projection.retained_key_joins`. The original predicate stays in the candidate. Check how many times the query reads the fact and builds the right side, especially for measures that ignore a filter or aggregate at a different grain.
+
+Only test a smaller set of keys on a separate source after identifying the rows each consumer can use. Include comparison periods, shifted dates, all union branches, selector search, totals and filters applied after aggregation. Keep the original restrictions and all dictionary rows for each eligible key. A date filter on dictionary rows can change the selected label or hide a conflict between duplicates. Compare missing, reused and null keys with an independent result. If a single chart has a narrower window, keep its restriction out of the shared Dataset. Check a short period and the widest supported period with the same memory budget.
+
+## Compare two formulas on one Dataset
+
+Several dynamic dimensions with a rank or a measure at a different grain can increase the cost of intermediate grouping. A `wizard_grouping_trial` warning points to a separate chart `trial_reference` for comparison. It keeps the original dimension formulas, prepared period boundaries, parameter cleanup and the same prepared Dataset as `draft_reference`. Never include both variants with the same `client_ref` in a creation batch. Use the trial only in an authorized comparison.
+
+Compare the default, different and equal choices, a missing lookup, a filter on the right, and the reset. Check row order, null groups, totals, peak memory and the number of rows before and after each join. Alternate the order of the two variants on the same source. Include slow branches even when the default improves. Retain the verified original if the new variant changes the result or exceeds the budget.
+
+## Measure the cost for other widgets
+
+When `wizard_shared_source_cost` appears, inspect `selector_projection.shared_root`. It compares the UTF-8 size of the root SQL after lookup projection alone (`lookup_only_bytes`) with the size after grouping preparation (`prepared_bytes`). Both sizes refer to the template before binding parameters. `charts_without_grouping_rewrite` counts matched charts whose local grouping and period formulas stayed intact. These charts and native lists can still send the longer source to ClickHouse. SQL size alone cannot predict request time.
+
+Prepare a comparison from the same original Dataset and Wizard drafts, with the same column catalog. Keep `prepare_queries=true` and omit `wizard_groupings` to retain lookup projection and unused parameter cleanup. For lookup projection alone use `project_selectors=true` without either preparation option. Keep each candidate with its matching fields, charts and controls. Use separate private output directories.
+
+Compare three groups separately on the same data and access scope. Open direct and joined lists, then measure charts with rewritten formulas and charts without them. Compare page readiness and the wait after filtering and resetting. Favor the configuration that preserves the results and works best for the actual mix of interactions. If the added cost outweighs the gain, keep the leaner candidate for the whole tab. Do not create a second Dataset or move selectors to another source on the strength of a SQL estimate.
+
 ## Verify the result and its cost
 
 1. Pass the returned `draft_reference` in `drafts` to `dl_editor_validate` without `destination` or `output_dir`. Use the verified workbook destination for `dl_object_create` and follow the usual [save and readback steps](dataset-wizard-contracts.md). Compare all source bindings, optional flags, key pairs, formulas, parameters and field GUIDs after readback. Keep hidden helpers out of chart roles and controls.

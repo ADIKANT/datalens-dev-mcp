@@ -64,7 +64,8 @@ EVIDENCE_TOOLS = [
           "permission_check": BOOL, "include_features": BOOL, "refresh": BOOL,
           "page_size": {"type": "integer", "minimum": 1, "maximum": 200}, "offset": {"type": "integer", "minimum": 0}}),
     tool("dl_chart_data", "Execute a saved Wizard, QL or Editor chart on its source. Keep per-table order and rawData. "
-         "Use timing_only=true for elapsed_ms on success or failed_after_ms on a timed failure, without values or files. "
+         "Successful reads include elapsed_ms for the client request. Use timing_only=true to omit values and files "
+         "and get failed_after_ms on a timed failure. "
          "On HTTP 427 with ERR.CHARTS.DATA_FETCHING_ERROR check the chart's error details before assigning a cause. "
          "Check dl_capabilities(method='getChartData') for revision_selectors before choosing branch or revision_id. "
          "Measure each widget's effective params separately from the default without params. One request can run several SQL queries. "

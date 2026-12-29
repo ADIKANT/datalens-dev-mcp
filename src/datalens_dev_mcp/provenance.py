@@ -12,13 +12,15 @@ PACKAGE_EXCLUDES = ("assets/templates", "assets/config/datalens_mcp.local.json")
 
 def content_digest(root: Path, *, exclude: tuple[str, ...] = ()) -> str:
     digest = hashlib.sha256()
-    for path in sorted(root.rglob("*")):
+    # Match POSIX path order even when the host folds case. Comparing joined
+    # strings instead would reorder a directory and e.g. a sibling with a dash.
+    for path in sorted(root.rglob("*"), key=lambda p: p.relative_to(root).parts):
         relative = path.relative_to(root).as_posix()
         if any(relative == item or relative.startswith(item + "/") for item in exclude):
             continue
         if (path.is_file() and path.suffix in {".py", ".json", ".js", ".md"}
                 and path.name != "_build_provenance.json" and "__pycache__" not in path.parts):
-            digest.update(path.relative_to(root).as_posix().encode())
+            digest.update(relative.encode())
             digest.update(b"\0")
             digest.update(path.read_bytes())
     return digest.hexdigest()

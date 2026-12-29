@@ -153,11 +153,12 @@ class SyntheticInstallation:
 def installation(tmp_path, monkeypatch, request):
     instances = []
 
-    def install(edition="yacloud", **config):
+    def install(edition="yacloud", *, v2_export=None, **config):
         config.setdefault("api_version", getattr(request, "param", "3"))
         site = SyntheticInstallation(edition, **config)
         if config["api_version"] == "2":
-            site.verify_export(site.registry.catalog()["operations"])
+            # A targeted export replaces the default schema in this installation.
+            site.verify_export(**(v2_export or {"routes": site.registry.catalog()["operations"]}))
         instances.append(site)
         monkeypatch.setattr("datalens_dev_mcp.api.runtime.get_runtime", lambda *args: site.runtime)
         monkeypatch.setattr("datalens_dev_mcp.server.get_runtime", lambda *args: site.runtime)

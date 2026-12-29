@@ -80,20 +80,39 @@ def test_git_tag_inventory_and_existing_release_checkout(tmp_path):
     assert run(root, '--check-git', '--tag', 'v1.1.1').returncode == 1
 
 
-def test_archive_audit_rejects_version_content_mismatch(tmp_path):
+def test_archive_audit_checks_version_and_matches_component_order(tmp_path):
     import importlib.util
     import zipfile
+
+    from datalens_dev_mcp.provenance import content_digest
+
     spec = importlib.util.spec_from_file_location('release_audit', SCRIPT.with_name('check_public_release.py'))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    package = tmp_path / "datalens_dev_mcp"
+    for name in (*module.REQUIRED_RUNTIME, "api-note.md", "api/Readme.md"):
+        path = package / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"{}")
+    (package / "__init__.py").write_bytes(b'__version__ = "1.1.0"\n')
+    stamp = {"format": 1, "package_version": "1.1.0", "package_content_sha256": content_digest(package)}
+    (package / "_build_provenance.json").write_text(json.dumps(stamp))
     wheel = tmp_path / 'synthetic.whl'
-    with zipfile.ZipFile(wheel, 'w') as archive:
-        for required in module.REQUIRED_RUNTIME:
-            archive.writestr("datalens_dev_mcp/" + required, "{}")
-        archive.writestr('datalens_dev_mcp/__init__.py', '__version__ = "1.1.0"\n')
-        archive.writestr('datalens_dev_mcp-1.1.1.dist-info/METADATA', 'Name: datalens-dev-mcp\nVersion: 1.1.1\n')
-    with pytest.raises(ValueError, match='version'):
+
+    def check(version):
+        with zipfile.ZipFile(wheel, 'w') as archive:
+            for path in package.rglob("*"):
+                if path.is_file():
+                    archive.write(path, path.relative_to(tmp_path))
+            archive.writestr(f'datalens_dev_mcp-{version}.dist-info/METADATA', f'Name: datalens-dev-mcp\nVersion: {version}\n')
         module.audit(wheel)
+
+    with pytest.raises(ValueError, match='version'):
+        check('1.1.1')
+    check('1.1.0')
+    (package / "api/Readme.md").write_bytes(b"{x")
+    with pytest.raises(ValueError, match="provenance"):
+        check('1.1.0')
 
 
 def test_ci_rejects_legacy_downgrade_without_tags(tmp_path):

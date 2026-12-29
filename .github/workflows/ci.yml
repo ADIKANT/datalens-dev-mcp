@@ -82,6 +82,8 @@ jobs:
           tests/replacement/test_embedding_security.py
           tests/replacement/test_l08_maintenance.py
           tests/replacement/test_l09_public_package.py
+          tests/replacement/test_installed_skills.py
+          tests/replacement/test_release_version.py::test_archive_audit_checks_version_and_matches_component_order
           tests/replacement/test_platform_clusters.py
           tests/replacement/test_platform_storage.py
           tests/replacement/test_public_instructions.py
@@ -144,3 +146,36 @@ jobs:
           path: dist/*
           retention-days: 7
           if-no-files-found: error
+
+  windows-wheel:
+    name: Verify the Linux-built wheel on Windows
+    needs: distribution
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v8
+        with:
+          name: datalens-dev-mcp-dist
+          path: dist
+      - name: Install the same wheel and check a fresh autocrlf checkout
+        shell: pwsh
+        run: |
+          $wheel = @(Get-ChildItem dist -Filter *.whl)
+          if ($wheel.Count -ne 1) { throw 'Expected one wheel' }
+          $venv = Join-Path $env:RUNNER_TEMP "wheel-check"
+          python -m venv $venv
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $python = Join-Path $venv "Scripts/python.exe"
+          & $python -m pip install ($wheel[0].FullName)
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $checkout = Join-Path $env:RUNNER_TEMP "autocrlf"
+          git -c core.autocrlf=true checkout-index --all --prefix="$checkout/"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Location $checkout
+          & $python scripts/installed_smoke.py

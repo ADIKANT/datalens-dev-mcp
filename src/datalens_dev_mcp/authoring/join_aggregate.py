@@ -123,8 +123,10 @@ def partial_aggregate(sql, schema):
                 require(item.alias.casefold() not in aliases)
                 aliases.add(item.alias.casefold())
             continue
-        require(isinstance(item, exp.Alias) and item.alias and item.alias.casefold() not in occupied | aliases)
-        aliases.add(item.alias.casefold())
+        require(isinstance(item, exp.Alias) and item.alias)
+        alias = item.alias.casefold()
+        require(alias not in occupied and alias not in aliases)
+        aliases.add(alias)
         if isinstance(expr, exp.Sum):
             require(_fixed(_column(expr.this, tables)) and expr.this.table == fact.alias)
         else:
@@ -138,18 +140,18 @@ def partial_aggregate(sql, schema):
         name = f"dl_partial_{len(partials) + 1}"
         require(name not in occupied and name not in aliases)
         occupied.add(name)
-        partials.append(exp.alias_(expr.copy(), name))
+        partials.append(exp.alias_(expr, name))
         item.set("this", exp.Sum(this=exp.column(name, table=fact.alias)))
     require(partials and keys)
     if query.args.get("order"):
         require(all(o.this in group.expressions for o in query.args["order"].expressions))
     # Move only verified fact predicates. A filtered dimension must not become
     # a fact filter or lose the unmatched bucket on a LEFT JOIN.
-    inner = exp.select(*(v.copy() for v in keys.values()), *partials).from_(fact.copy())
+    inner = exp.select(*(v.copy() for v in keys.values()), *partials).from_(fact.copy(), copy=False)
     if query.args.get("where"):
         inner.set("where", query.args["where"].copy())
         query.set("where", None)
-    inner = inner.group_by(*(v.copy() for v in keys.values()))
+    inner = inner.group_by(*(v.copy() for v in keys.values()), copy=False)
     derived = exp.Subquery(this=inner, alias=fact.args["alias"].copy())
     query.args["from_"].set("this", derived)
     output = query.sql(dialect="clickhouse")

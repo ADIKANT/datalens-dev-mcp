@@ -7,15 +7,15 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from datalens_dev_mcp.authoring.selector_sql import Unsupported, require
-from datalens_dev_mcp.dataset.lookup_keys import arms
-from datalens_dev_mcp.dataset.lookup_sql import Lookup, _only
+from datalens_dev_mcp.dataset.lookup_sql import Lookup
 from datalens_dev_mcp.dataset.time_buckets import calendar_columns
 
 # Only a flat CASE of strings. Never substitute a default for a dynamic field.
 _HEAD = re.compile(r"CASE\s+\[([^\[\]]+)\]\s+")
 _FIELD = r"(?:STR\(\[([^\[\]]+)\]\)|\[([^\[\]]+)\])"
-_ARM = re.compile(r"WHEN\s+'([^']+)'\s+THEN\s+" + _FIELD + r"\s+")
-_LAST = re.compile(r"ELSE\s+(?:" + _FIELD + r"|'([\w -]{1,80})')\s+END")
+_RESULT = r"(?:" + _FIELD + r"|'([\w -]{1,80})')"
+_ARM = re.compile(r"WHEN\s+'([^']+)'\s+THEN\s+" + _RESULT + r"\s+")
+_LAST = re.compile(r"ELSE\s+" + _RESULT + r"\s+END")
 _NAME = re.compile(r"[a-zA-Z_][a-zA-Z_0-9]*")
 _NULL = "CAST(NULL AS Nullable(String))"
 
@@ -25,20 +25,40 @@ class _Value:
     base: str
     lookup: str = ""
     column: str = ""
+    literal: bool = False
+
+
+@dataclass(frozen=True)
+class _Grouping:
+    formulas: frozenset[str]
+    parameter: str
+    constants: tuple[tuple[str, str], ...]
+
+    def bind(self, remote: str, local: str) -> str:
+        active = f"IFNULL([{remote}], [{local}])"
+        if not self.constants:
+            return active
+        # A disabled breakdown is a scalar. Reading even the empty lookup
+        # here can make ClickHouse group and join another copy of the fact.
+        arms = " ".join(f"WHEN '{option}' THEN {literal}" for option, literal in self.constants)
+        return f"CASE [{self.parameter}] {arms} ELSE {active} END"
 
 
 def _parse(text, parameter, values, labels):
+    def target(cast, field, literal):
+        return _Value("'" + literal + "'", literal=True) if literal else labels[cast or field]
+
     head = _HEAD.match(text)
     require(head and head[1] == parameter)
     pos = head.end()
     choices = {}
     while m := _ARM.match(text, pos):
         require(m[1] in values and m[1] not in choices)
-        choices[m[1]] = labels[m[2] or m[3]]
+        choices[m[1]] = target(*m.groups()[1:])
         pos = m.end()
     last = _LAST.fullmatch(text, pos)
     require(last and choices)
-    default = _Value("'" + last[3] + "'") if last[3] else labels[last[1] or last[2]]
+    default = target(*last.groups())
     result = tuple(choices.get(value, default) for value in values)
     # A local choice also avoids a read. A single relation used for every
     # option would always be needed and should keep the original formula.
@@ -46,7 +66,7 @@ def _parse(text, parameter, values, labels):
     return result
 
 
-def _domain(param, options, native):
+def grouping_parameter(param, options, native, statements):
     name = param["title" if native else "name"]
     require(_NAME.fullmatch(name) and param["cast" if native else "type"] == "string")
     require(not param.get("template_enabled"))
@@ -65,6 +85,8 @@ def _domain(param, options, native):
     require(len(set(options)) == len(options) and param["default_value" if native else "default"] in options)
     constraint = {"type": "regex", "pattern": "^(" + "|".join(options) + ")$"}
     require(param.get("value_constraint") in (None, constraint))
+    placeholder = re.compile(r"\{\{\s*" + re.escape(name) + r"\s*\}\}")
+    require(not any(placeholder.search(s) for s in statements))
     return name, constraint
 
 
@@ -85,14 +107,15 @@ def _labels(fields, plan, native):
             continue
         title = f.get("title") or f.get("name")
         if column in by_source:
-            labels[title] = _Value(plan.defaults[column], by_source[column], column)
+            # Names valid in a projection can be literals in an expression (NULL, true).
+            labels[title] = _Value(f"`{plan.defaults[column]}`", by_source[column], f"`{column}`")
         elif (
             native
             and f.get("initial_data_type") == f.get("data_type") == "string"
             and f["calc_mode"] == "direct"
             and _NAME.fullmatch(column)
         ):
-            labels[title] = _Value(column)
+            labels[title] = _Value(f"`{column}`")
     return labels
 
 
@@ -145,7 +168,7 @@ def choose_groups(ds, native, plan, domains, formulas, charts):
     fields = ds["result_schema" if native else "fields"]
     params = [f for f in fields if f["calc_mode"] == "parameter"] if native else ds.get("parameters", [])
     names = [(f.get("title") or f.get("name") or "").casefold() for f in fields + ([] if native else params)]
-    columns = [v.alias_or_name for v in next(arms(_only(plan.query))).selects]
+    columns = plan.columns
     taken = names + [v.lower() for v in columns] + [f["guid"].lower() for f in fields]
     if (
         len(names) != len(set(names))
@@ -162,9 +185,7 @@ def choose_groups(ds, native, plan, domains, formulas, charts):
         if not values:
             continue
         try:
-            name, constraint = _domain(param, values, native)
-            placeholder = re.compile(r"\{\{\s*" + re.escape(name) + r"\s*\}\}")
-            require(not any(placeholder.search(s) for s in (plan.query, *(v.query for v in plan.lookups))))
+            name, constraint = grouping_parameter(param, values, native, (plan.query, *(v.query for v in plan.lookups)))
         except Unsupported:
             continue
         variants = defaultdict(set)
@@ -187,7 +208,12 @@ def choose_groups(ds, native, plan, domains, formulas, charts):
         prefix = f"dl_choice_{len(chosen) + 1}"
         dynamic, lookup = _columns(prefix, name, values, targets, lookups, inner)
         param.update(template_enabled=True, value_constraint=constraint)
-        chosen[prefix] = expressions
+        constants = tuple(
+            (value, target.base)
+            for value, target in zip(values, targets, strict=True)
+            if native and target.literal
+        )
+        chosen[prefix] = _Grouping(frozenset(expressions), name, constants)
         outer.extend(dynamic)
         plan.lookups.append(lookup)
         plan.defaults[prefix] = prefix

@@ -62,6 +62,12 @@ ORDER BY a.k, a.region
 
 ### When a dashboard slows down
 
+Start with the data grain, join keys, fanout, active filters and grouping cardinality. Choose a narrow and a wide case, plus a case where a proposed rewrite would be unsafe. Vary duplicate rates, unmatched keys and whether the right-side filter runs before or after the join. Keep repeated fact rows when the measure counts them. Use the same successful chart response for values and `elapsed_ms` when available. On a shared server, compare one variant at a time and alternate their order. Run independent bounded correctness checks concurrently only within the measured memory budget. Test the full tab separately.
+
+When DataLens reports a fetch failure, match the chart revision, parameters, response time and request identifiers before drawing conclusions. If ClickHouse logs are in scope, check both execution failures and `ExceptionBeforeStart` within that request. The parser can fail before recording a query kind or resolving any tables. A search restricted to `query_kind = 'Select'` or a table list may miss it. Match a known source and an unambiguous request. Leave the cause open if the evidence is incomplete.
+
+For `source_issue=query_size_limit`, ClickHouse rejected the SQL text before execution. Code 62 alone can also indicate a different syntax error. Require the specific size diagnostic. Compare the byte length of the complete generated statement with the effective `max_query_size`. A truncated query log, the size of one template or the HTTP request length cannot establish that length. A measure at a different grain may cause DataLens to repeat the source. Test the same filter with the breakdown on and off, check each branch separately, and compare values and totals after simplifying repeated expressions. Increasing the memory limit cannot remove a parser limit.
+
 For `source_issue=memory_limit`, separate where a request failed from what caused the pressure. A ClickHouse code 241 or a single low process memory reading cannot identify the workload responsible. With the source owner, compare the query peak, concurrent chart and selector requests, and background tasks such as part merges over the same time window. Include system tables if the authorized diagnostics cover them. Coincident failures alone do not establish causation. Keep limits unchanged. If that evidence is unavailable, report the cause as unconfirmed.
 
 If several views reuse one chart, compare their [source parameter contracts](../../datalens-dataset-wizard/references/dataset-wizard-contracts.md#constrained-source-parameters). Prefer a verified period code over fragments of SQL. Confirm source-side filtering at the correct date boundary. Time [selector options separately](../../datalens-inspect/references/direct-reads.md#chart-and-selector-readiness), including any independent `SELECT DISTINCT` scan. A faster indicator may still leave the filter list waiting.
@@ -72,6 +78,8 @@ If several views reuse one chart, compare their [source parameter contracts](../
 4. Compare the old and new results at the same keys, totals, missing periods and an adverse high-cardinality selection. Test selection and reset with every dependent widget. Report times separately from correctness. A source timeout needs investigation before further runs. Avoid unapproved infrastructure access or changes to server settings.
 
 ## Compare a whole tab
+
+Check key conversions against the physical column types and nullability. In ClickHouse a cast from a null key to a non-nullable type can fail before the join. Exercise a null component on each side of a composite key, a missing match, a real zero and a blank string. Test a nullable cast separately if the intended key can be absent. Keep the existing conversion until the key domain, matching behavior and resulting measures have been verified.
 
 Start from the effective lineage for the chosen date. Follow views to the physical sources and confirm current column types, sorting keys, required filters and row policies. Treat exported flow definitions as data. Keep ETL joins, model relationships and the SQL executed for each widget separate. Check the connector before interpreting a dialect. A many-to-many relationship, a two-way filter or an unknown key direction needs an explicit rule for row multiplicity.
 

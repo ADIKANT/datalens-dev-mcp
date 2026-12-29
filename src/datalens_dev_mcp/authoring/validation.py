@@ -759,7 +759,11 @@ def _prepare_editor(draft, item, directory, schema, installation, registry):
     from datalens_dev_mcp.authoring.artifacts import artifact_reference, write_recipe_bundle
     from datalens_dev_mcp.editor.queries import editor_candidate
 
-    result = editor_candidate(draft, schema)
+    projection = item.get("selector_projection", {})
+    indexed = projection.get("reason") == "all_fields_used" and not any(
+        v["unavailable"] for v in projection["queries"].values()
+    )
+    result = editor_candidate(draft, schema, indexed_selector=indexed)
     if result is None:
         return
     candidate, stats = result
@@ -770,7 +774,12 @@ def _prepare_editor(draft, item, directory, schema, installation, registry):
     files = write_recipe_bundle(directory, "editor", candidate, None)
     item["checks"].append("editor_query_preparation")
     ref = artifact_reference(files["draft.json"])
-    if stats.get("partial_measures"):
+    if stats.get("filtered_key_sets"):
+        item["trial_reference"] = ref
+        item["query_preparation"] = dict(stats, status="trial", reason="measure_lookup_keys",
+                                         compare=["result", "date_range", "build_rows", "read_bytes",
+                                                  "peak_memory", "latency"])
+    elif stats.get("partial_measures"):
         # Repeated keys can amortize this aggregate. With a nearly unique
         # input the extra hash table can cost more than the original join.
         item["trial_reference"] = ref
@@ -784,7 +793,7 @@ def _prepare_editor(draft, item, directory, schema, installation, registry):
 def _prepare_lookups(draft, item, directory, schema, installation, registry, charts, domains, prepare):
     from datalens_dev_mcp.authoring.artifacts import artifact_reference, write_recipe_bundle
     from datalens_dev_mcp.dataset.projection import project_dataset
-    from datalens_dev_mcp.wizard.queries import chart_candidate, grouping_formulas
+    from datalens_dev_mcp.wizard.queries import chart_candidate, grouped_scope, grouping_consumers, grouping_formulas
 
     plan = item["selector_projection"] = {}
     projected = project_dataset(draft, schema, plan, domains=domains, formulas=grouping_formulas(charts), charts=charts)
@@ -804,7 +813,51 @@ def _prepare_lookups(draft, item, directory, schema, installation, registry, cha
         prepared.append((child, result, stats))
     if prepare:
         item["query_preparation"] = {"dynamic_groupings": count, "time_groupings": periods, "matched_charts": len(prepared)}
-    for child, result, stats in prepared:
+        if audience := grouping_consumers(draft, charts, domains):
+            plan["grouping_consumers"] = audience
+        source_path = f"drafts/{item['index']}/" + ("snapshot/dataset/sources/0" if "snapshot" in draft else "dataset/source")
+        if plan.get("retained_key_joins"):
+            item["warnings"].append(_error(
+                "wizard_lookup_key_filter",
+                source_path,
+                "В правой части JOIN остался подзапрос IN. При смене фильтра проверьте повторное чтение ключей "
+                "и пик памяти. Сужайте набор ключей только после проверки всех периодов, итогов и списков. "
+                "Сохраните все записи справочника для каждого выбранного ключа.",
+            ))
+        if root := plan.get("shared_root"):
+            root["charts_without_grouping_rewrite"] = sum(
+                not (stats["dynamic_fields"] or stats["date_boundaries"]) for _, _, stats in prepared
+            )
+            item["warnings"].append(_error(
+                "wizard_shared_source_cost",
+                source_path,
+                "Группировка расширяет общий SQL датасета. Списки и чарты без новой группировки могут замедлиться. "
+                "Сравните с вариантом prepare_queries=true без wizard_groupings на исходных черновиках. "
+                "Замерьте открытие списков и загрузку всей вкладки при выборе и сбросе фильтров.",
+            ))
+    periods_only = {k: v for k, v in replacements.items() if isinstance(k, tuple)}
+    for (original, _), (child, result, stats) in zip(charts, prepared, strict=True):
+        scope = grouped_scope(original, replacements) if stats["dynamic_fields"] else 0
+        if scope:
+            child["warnings"].append(_error(
+                "wizard_grouping_result_size", f"drafts/{child['index']}/wizard/roles",
+                "Для расчета ранга, доли от итога или меры в другом разрезе DataLens может запросить все группы, "
+                "даже если на экране видны только первые строки. Оцените число групп с учетом периода сравнения. "
+                "На самом подробном разрезе начните с одного объекта. Проверьте объем ответа, память каждого запроса, "
+                "итог и сброс фильтра. Сохраните исходные условия отбора.",
+            ))
+        if scope > 1:
+            # Isolate the formula change from the cost of the shared Dataset.
+            trial, _ = chart_candidate(original, result["dataset_fields"], periods_only)
+            if not _validate_wizard(trial, installation=installation, registry=registry):
+                alternative = write_recipe_bundle(directory, "wizard-trial", trial, None)
+                child["trial_reference"] = artifact_reference(alternative["draft.json"])
+                child["warnings"].append(_error(
+                    "wizard_grouping_trial", f"drafts/{child['index']}/wizard/roles",
+                    "Несколько разрезов могут замедлить расчет сложной меры. В trial_reference сохранены "
+                    "исходные формулы разрезов на том же датасете. Сравните значения, итоги, время и память "
+                    "при разных сочетаниях разрезов. Публикуйте только проверенный вариант.",
+                ))
         files = write_recipe_bundle(directory, "wizard", result, None)
         child["draft_reference"] = artifact_reference(files["draft.json"])
         child["query_preparation"] = stats

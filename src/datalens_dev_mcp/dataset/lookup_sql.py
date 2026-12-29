@@ -41,6 +41,17 @@ class Projection:
     lookups: list[Lookup]
     removed: int
     defaults: dict[str, str]
+    retained_key_joins: int
+    columns: tuple[str, ...]
+
+
+def retained_key_joins(nodes):
+    """Count surviving joins with IN subqueries on the right. Do not infer a safe date range."""
+    return sum(
+        any(test.args.get("query") is not None for test in join.this.find_all(exp.In))
+        for node in nodes
+        for join in node.find_all(exp.Join)
+    )
 
 
 @dataclass
@@ -375,8 +386,9 @@ def _apply(source, branches):
     # At the end of a SELECT a final replacement and an insertion can touch.
     for start, end, replacement in sorted(edits, reverse=True):
         source = source[:start] + replacement + source[end:]
-    require(list(arms(_only(source))) == [b.expected for b in branches])
-    return source
+    parsed = _only(source)
+    require(list(arms(parsed)) == [b.expected for b in branches])
+    return source, parsed
 
 
 def split_lookups(source, schema):
@@ -402,14 +414,16 @@ def split_lookups(source, schema):
         seen.update(fields)
         lookups.append(_append_lookup(branches, selected, key))
     require(lookups)
-    source = _apply(source, branches)
-    actual = list(arms(_only(source)))
+    source, parsed = _apply(source, branches)
+    actual = list(arms(parsed))
     # Share hidden fallback fields only when their complete, ordered
     # expressions agree across all UNION arms.
+    positions = {name: i for i, name in enumerate(branches[0].fields)}
     same = {}
     defaults = {}
     for lookup in lookups:
         for name in lookup.labels:
-            signature = tuple(part.selects[list(branches[0].fields).index(name)].this for part in actual)
+            signature = tuple(part.selects[positions[name]].this for part in actual)
             defaults[name] = same.setdefault(signature, name)
-    return Projection(source, lookups, sum(len(b.drop) for b in branches), defaults)
+    columns = tuple(v.alias_or_name for v in actual[0].selects)
+    return Projection(source, lookups, sum(len(b.drop) for b in branches), defaults, retained_key_joins(actual), columns)
