@@ -42,9 +42,9 @@ dependencies = [
   "pywin32>=308; sys_platform == 'win32'",
   "tzdata>=2024.1; sys_platform == 'win32'",
   "PyJWT[crypto]>=2.9,<3",
-  "sqlglot==30.40.0",
+  "sqlglot==30.41.0",
   "jsbeautifier==2.0.3",
-  "tree-sitter==0.26.0",
+  "tree-sitter==0.27.0",
   "tree-sitter-javascript==0.25.0",
   "jsonschema>=4.21,<5",
 ]
