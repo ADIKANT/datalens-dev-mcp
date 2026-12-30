@@ -72,8 +72,23 @@ WIZARD_SETTINGS = NATIVE_SETTINGS | frozenset(
         "family", "project_root", "presentation", "grid_reason", "measure_colors", "local_fields",
     }
 )
-SUPPORTED_OBJECT_TYPES = frozenset({"dataset", "wizard_chart", "dashboard", "report", *EDITOR_OBJECT_TYPES})
-KNOWN_NOT_CHECKED_TYPES = frozenset({"connection", "workbook", "ql_chart", "html_page"})
+SUPPORTED_OBJECT_TYPES = frozenset({"workbook", "dataset", "wizard_chart", "dashboard", "report", *EDITOR_OBJECT_TYPES})
+KNOWN_NOT_CHECKED_TYPES = frozenset({"connection", "ql_chart", "html_page"})
+
+
+def workbook_title(draft: Mapping[str, Any]) -> str:
+    """Resolve a workbook label without applying the Cloud entry key alphabet."""
+    if "name" in draft and "title" in draft and draft["name"] != draft["title"]:
+        raise InputContractError("Workbook name and title disagree. Supply one title.")
+    if "name" in draft or "title" in draft:
+        value = draft.get("name", draft.get("title"))
+    else:
+        contract = draft.get("visual_contract") or draft.get("config")
+        label = contract.get("object_name") if isinstance(contract, Mapping) else None
+        value = label.get("value") if isinstance(label, Mapping) else None
+    if not isinstance(value, str) or not value.strip():
+        raise InputContractError("Workbook requires a nonempty name or title")
+    return value
 
 
 def validate_drafts(
@@ -512,6 +527,14 @@ def _cycle_refs(graph: dict[str, set[str]]) -> set[str]:
 def _validate_supported_draft(draft: Mapping[str, Any], object_type: str, *, installation: str = "yacloud",
                               registry: Any = None) -> tuple[list[dict[str, str]], list[str]]:
     errors: list[dict[str, str]] = []
+    if object_type == "workbook":
+        try:
+            workbook_title(draft)
+        except InputContractError as exc:
+            errors.append(_error("workbook_title_invalid", "name" if "name" in draft else "title", str(exc)))
+        if "description" in draft and not isinstance(draft["description"], str):
+            errors.append(_error("workbook_description_invalid", "description", "Workbook description must be text"))
+        return errors, ["workbook_metadata"]
     if not isinstance(draft.get("name"), str) or not str(draft.get("name")).strip():
         errors.append(_error("object_name_missing", "name", "draft requires a nonempty object name"))
     if object_type in EDITOR_OBJECT_TYPES:
@@ -793,11 +816,28 @@ def _prepare_editor(draft, item, directory, schema, installation, registry):
 def _prepare_lookups(draft, item, directory, schema, installation, registry, charts, domains, prepare):
     from datalens_dev_mcp.authoring.artifacts import artifact_reference, write_recipe_bundle
     from datalens_dev_mcp.dataset.projection import project_dataset
+    from datalens_dev_mcp.dataset.query_review import review_queries
     from datalens_dev_mcp.wizard.queries import chart_candidate, grouped_scope, grouping_consumers, grouping_formulas
 
     plan = item["selector_projection"] = {}
     projected = project_dataset(draft, schema, plan, domains=domains, formulas=grouping_formulas(charts), charts=charts)
+    source_path = f"drafts/{item['index']}/" + ("snapshot/dataset/sources/0" if "snapshot" in draft else "dataset/source")
+
+    def review(source, columns):
+        trial = review_queries(source, columns, charts, plan)
+        if plan.get("shared_query"):
+            item["warnings"].append(_error(
+                "wizard_repeated_table", source_path,
+                "В общем SQL таблица упоминается несколько раз. В журнале ClickHouse сравните строки и байты, "
+                "которые читают чарты, списки и запросы итогов. Замерьте всю вкладку при выборе и сбросе фильтра "
+                "по правой таблице. Число упоминаний может отличаться от числа чтений.",
+            ))
+        return trial
+
     if projected is None:
+        # A checked, single-source import may still be expensive when none of its joins can move.
+        if prepare and len(charts) > 1 and plan["reason"] == "no_proven_lookup":
+            review(draft, {})
         return
     candidate, replacements, count, periods = projected
     errors, _ = _validate_supported_draft(candidate, "dataset", installation=installation, registry=registry)
@@ -815,7 +855,21 @@ def _prepare_lookups(draft, item, directory, schema, installation, registry, cha
         item["query_preparation"] = {"dynamic_groupings": count, "time_groupings": periods, "matched_charts": len(prepared)}
         if audience := grouping_consumers(draft, charts, domains):
             plan["grouping_consumers"] = audience
-        source_path = f"drafts/{item['index']}/" + ("snapshot/dataset/sources/0" if "snapshot" in draft else "dataset/source")
+        trial = review(candidate, schema)
+        if trial is not None:
+            issues, _ = _validate_supported_draft(trial, "dataset", installation=installation, registry=registry)
+            if not issues:
+                files = write_recipe_bundle(directory, "wizard-trial", trial, None)
+                item["trial_reference"] = artifact_reference(files["draft.json"])
+                item["warnings"].append(_error(
+                    "wizard_label_trial", source_path,
+                    "В trial_reference есть вариант проверки единственного названия через min и max. "
+                    "На ключах с множеством названий он может сократить расход памяти. Сравните с draft_reference "
+                    "на реальных группах, включая пустые строки, NULL и разные названия. Проверьте итоги, время "
+                    "и пиковую память на всей вкладке до замены.",
+                ))
+            else:
+                plan.pop("single_label_checks")
         if plan.get("retained_key_joins"):
             item["warnings"].append(_error(
                 "wizard_lookup_key_filter",

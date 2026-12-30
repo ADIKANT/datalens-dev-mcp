@@ -4,7 +4,18 @@ Use this when a report must be deployed elsewhere or another agent must finish e
 
 ## Choose the starting point
 
-Check the actual server process started by the installer. Pass the selected protected profile through `DATALENS_ENV_FILE` to each worker that needs it. Check `dl_server_info`, `dl_capabilities` and `dl_auth_check` from that process before building. Stop if the edition, version, API contract or scope differs. Never copy secrets into the package or logs. Reinstalling a server cannot correct a runner that selected the wrong profile.
+Check the server process started by the installer. Pass the selected protected profile through `DATALENS_ENV_FILE` to each worker that needs it. Check `dl_server_info`, `dl_capabilities` and `dl_auth_check` from that process before building. Verify the requested installation, edition, account scope, contract and package integrity. Never copy secrets into the package or logs.
+
+### Decide what must match
+
+| Observation | Action |
+| --- | --- |
+| A known collection has a different caption | Read its ID, type, parent and relevant flags in the authorized scope. Check required rights and any revision or content preconditions. When these match and the caption was descriptive, record the new label and continue by ID. Leave the label as found. |
+| Only a name is known, the parent changed, or an exact name is required | Resolve the intended target in the authorized location. Stop the affected writes if it remains ambiguous, conflicts with scope or violates an explicit requirement. Never substitute a similar name or silently pick a new folder. |
+| A profile filename, client version or total tool count changed | Verify the active profile, build and required operations against the current input and result contracts. Continue if compatible. Enforce an explicit version pin, artifact digests and the build's skill identity. An unrelated added tool alone needs no migration. |
+| A conflicting revision, missing right, damaged artifact or stale dependency preview | Preserve the current state. Resolve the failed precondition before writing. Keep exact deletion targets and all preserve checks. |
+
+For a new workbook, `dl_editor_validate(drafts=[{"object_type":"workbook","client_ref":"book","title":"Quarterly review"}])` checks local metadata. The equivalent `name` spelling is accepted. Conflicting values are invalid. Keep the requested display name and check the saved parent. A release that reports `object_type_not_checked` supplies no validation for this type. Use the applicable separate check on that release. Accept a successful metadata check on newer servers without requiring the older warning. Unknown statuses require inspection. Neither response proves permission to create or confirms the write.
 
 When several workbooks use the same connection, finish one binding at a time. Read the source and target permissions, check whether delegation is intended, get a fresh `dl_shared_preview`, apply the reviewed binding through `dl_shared_apply` and read it back. A consumer created in a different workbook can change the common dependency graph. If the preview becomes stale, check dispatch and effect, inspect the new dependencies and regenerate the review. Never weaken the drift check. Start independent chart batches only after bindings and datasets are verified.
 

@@ -8,25 +8,39 @@ from datalens_dev_mcp.dataset.contracts import changes_group_scope, field_depend
 
 
 def matching_charts(source, drafts, items):
-    """A single import with its full original schema. Never link by title or field overlap."""
-    if "snapshot" not in source or sum(i["object_type"] == "dataset" for i in items) != 1:
+    """Pair complete import schemas. Multiple imports require explicit Dataset references."""
+    snapshot = source.get("snapshot")
+    dataset = snapshot.get("dataset") if isinstance(snapshot, dict) else None
+    fields = dataset.get("result_schema") if isinstance(dataset, dict) else None
+    if not isinstance(fields, list) or not fields:
         return []
-    fields = source["snapshot"]["dataset"]["result_schema"]
-    charts = [(d, i) for d, i in zip(drafts, items, strict=True) if i["object_type"] == "wizard_chart"]
-    ids = []
-    for d, item in charts:
-        if item["status"] != "valid" or d.get("dataset_fields") != fields:
+    datasets = {i["client_ref"] for i in items if i["object_type"] == "dataset"}
+    charts = []
+    binding = None
+    for d, item in zip(drafts, items, strict=True):
+        if item["object_type"] != "wizard_chart":
+            continue
+        if item["status"] != "valid":
+            return []
+        target = d["wizard"]["dataset_id"]
+        if isinstance(target, dict):
+            if (set(target) != {"$object_ref"} or not isinstance(target["$object_ref"], str)
+                    or target["$object_ref"] not in datasets):
+                return []
+            if target["$object_ref"] != source["client_ref"]:
+                continue
+        elif len(datasets) != 1:
+            # A saved ID does not identify its intended copy in a mixed batch.
+            return []
+        if (binding is not None and target != binding) or d.get("dataset_fields") != fields:
             return []
         local = d["wizard"].get("local_fields", [])
         titles = [(f.get("title") or "").casefold() for f in fields + local]
         if len(titles) != len(set(titles)) or any(t.startswith("dl_input_") for t in titles):
             return []
-        target = d["wizard"]["dataset_id"]
-        if isinstance(target, dict) and target != {"$object_ref": source["client_ref"]}:
-            return []
-        if target not in ids:
-            ids.append(target)
-    return charts if len(ids) == 1 else []
+        binding = target
+        charts.append((d, item))
+    return charts
 
 
 def grouping_formulas(charts):

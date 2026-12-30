@@ -46,8 +46,8 @@ def _workbook_patch(patch: dict[str, Any]) -> dict[str, str]:
     """Keep the public name alias while comparing the provider's title field."""
     if not isinstance(patch, dict) or set(patch) - {"title", "name", "description"}:
         raise InputContractError("Workbook edits support only title (or name) and description")
-    if "title" in patch and "name" in patch:
-        raise InputContractError("Use either title or name for a workbook")
+    if "title" in patch and "name" in patch and patch["title"] != patch["name"]:
+        raise InputContractError("Workbook name and title disagree. Supply one title.")
     normalized = {"title" if key == "name" else key: value for key, value in patch.items()}
     if any(not isinstance(value, str) for value in normalized.values()) or not normalized.get("title", "x").strip():
         raise InputContractError("Workbook title must be nonempty and description must be a string")
@@ -337,6 +337,14 @@ class ObjectMutationService:
             drafts = dependency_order([resolve_artifact(draft) for draft in drafts])
         except (ValueError, TypeError) as exc:
             raise InputContractError(safe_error_text(exc)) from exc
+        # A retry with the other alias must claim the same operation and target.
+        # Leave conflicting labels intact for the per-item preflight below.
+        for index, draft in enumerate(drafts):
+            if (draft.get("object_type") == "workbook" and "title" in draft
+                    and draft.get("name", draft["title"]) == draft["title"]):
+                canonical = draft.copy()
+                canonical["name"] = canonical.pop("title")
+                drafts[index] = canonical
         admitted, record = self._record("create", {"drafts": drafts, "destination": destination}, operation_id)
         if not admitted:
             return record
@@ -356,7 +364,15 @@ class ObjectMutationService:
                 items[index]["warnings"] = advice(draft, prefix=f"drafts/{index}/", registry=registry)
                 dataset = draft.get("dataset")
                 joined = isinstance(dataset, dict) and ("sources" in dataset or "relations" in dataset)
-                if joined or draft.get("object_type") == "report" or any(
+                if draft.get("object_type") == "workbook" and (
+                    set(destination) != {"collection_id"} or not isinstance(destination["collection_id"], str)
+                    or not destination["collection_id"].strip()
+                ):
+                    raise InputContractError(
+                        "A workbook needs destination.collection_id. For a root workbook use "
+                        "dl_container_preview with action=create_workbook and collection_id=null."
+                    )
+                if joined or draft.get("object_type") in ("report", "workbook") or any(
                         key in draft for key in ("wizard", "dashboard", "recipe_id", "connection", "ql")):
                     errors, _ = _validate_supported_draft(
                         draft, str(draft.get("object_type")),

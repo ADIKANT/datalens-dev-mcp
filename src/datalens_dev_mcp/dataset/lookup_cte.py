@@ -148,6 +148,7 @@ def _value(expr, alias, base):
 
 
 def _definitions(node, tokens, source):
+    require(not node.args["with_"].args.get("recursive"))
     defs = {}
     constants = []
     for cte in node.args["with_"].expressions:
@@ -172,6 +173,30 @@ def _definitions(node, tokens, source):
             require(isinstance(cte.this, exp.Select) and _only(statement) == cte.this)
             defs[cte.alias] = cte.this, statement
     return defs, "WITH " + ", ".join(constants) + "\n" if constants else ""
+
+
+def _root_with(child, clause, detached, source, tokens, start):
+    # Any other reference, even in another CTE or UNION arm, keeps the definition.
+    names = Counter(
+        v.name.casefold() for tree in (child, clause) for v in tree.find_all(exp.Identifier, exp.Var)
+        if not (isinstance(v.parent, exp.Table) and v.parent.db and v.parent.this is v)
+    )
+    marker = tokens[0]
+    require(marker.token_type == T.WITH)
+    edges = [marker.end + 1, *(t.end + 1 for t in tokens if t.token_type == T.COMMA), start + 1]
+    require(len(edges) == len(clause.expressions) + 1)
+    keep, fragments = [], []
+    for idx, item in enumerate(clause.expressions):
+        if item.alias in detached and names[item.alias.casefold()] == 1:
+            continue
+        # Keep the original literal syntax, quoting and whitespace of other entries.
+        fragments.append(source[edges[idx] : edges[idx + 1] - 1])
+        keep.append(item)
+    if not keep:
+        return ""
+    clause.set("expressions", keep)
+    child.set("with_", clause)
+    return source[marker.start : marker.end + 1] + " " + ",".join(fragments).strip() + "\n"
 
 
 def _lookup(branch, join, definitions, constants, schema, rename, key):
@@ -291,9 +316,12 @@ def nested_lookups(source, tree, schema):
     # Use qualified columns to avoid alias self-reference in the outer SELECT.
     outer = ",\n".join(f"{sql(nested.args['alias'].this)}.{k} AS {k}" for lookup in lookups for k in lookup.keys)
     projected, child = _apply(inner, branches)
-    text = source[: origin.start] + ",\n" + outer + "\n" + source[origin.start : start] + projected + source[end:]
+    detached = {first.joins[name].this.name for name in first.drop}
+    prefix = [t for t in levels[1] if origin.start < t.start < start]
+    clause = _root_with(child, nested.this.args["with_"].copy(), detached, source, prefix, start)
+    begin = prefix[0].start
+    text = source[: origin.start] + ",\n" + outer + "\n" + source[origin.start : begin] + clause + projected + source[end:]
     expected = tree.copy()
-    child.set("with_", nested.this.args["with_"].copy())
     expected.args["from_"].this.set("this", child)
     for item in _only("SELECT " + outer).selects:
         expected.append("expressions", item.copy())

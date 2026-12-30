@@ -204,6 +204,7 @@ def test_workbook_rename_does_not_write_untouched_description(installation, edit
     _assert_success(site, result, "updateWorkbook")
     assert row["title"] == "Amended" and row["description"] is None
     assert [body for m, body in site.calls if m == "updateWorkbook"] == [{"title": "Amended", "workbookId": "workbook"}]
+    patch["patch"].update(title="Amended", name="Amended")
     again = site.invoke("object_update", changes=[patch], operation_id="no-change")
     assert again["ok"]
     assert sum(m == "updateWorkbook" for m, _ in site.calls) == 1
@@ -219,6 +220,48 @@ def test_workbook_ambiguous_or_unrelated_settings_block_before_write(installatio
     result = site.invoke("object_update", changes=[change], operation_id="unsafe")
     assert not result["ok"]
     assert all(m != "updateWorkbook" for m, _ in site.calls)
+
+
+@pytest.mark.parametrize("edition", BOTH)
+def test_workbook_validation_matches_create_without_entry_name_rules(installation, monkeypatch, edition):
+    site = installation(edition)
+    _stub(site, "Workbook", True, monkeypatch)
+    title = "Проект [%] / 2027"
+    draft = {**_draft("Workbook"), "name": title}
+    for alias in ("name", "title"):
+        named = {alias: title, "client_ref": alias, "object_type": "workbook"}
+        review = site.invoke("editor_validate", drafts=[named])
+        assert review["ok"] and review["provider_writes"] == 0
+        assert review["items"][0]["status"] == "valid"
+        assert not site.calls
+    draft["title"] = draft.pop("name")
+    result = site.invoke("object_create", drafts=[draft], destination={"collection_id": "collection"},
+                         operation_id="workbook-title")
+    _assert_success(site, result, "createWorkbook")
+    for alias in ({"name": title}, {"name": title, "title": title}):
+        replay = site.invoke("object_create", drafts=[{**_draft("Workbook"), **alias}],
+                             destination={"collection_id": "collection"}, operation_id="workbook-title")
+        assert replay["ok"]
+    assert draft.get("title") == title and "name" not in draft
+    sent, = [body for method, body in site.calls if method == "createWorkbook"]
+    assert sent["title"] == title and sent["collectionId"] == "collection"
+
+
+def test_invalid_workbook_stops_batch_before_first_write(installation, monkeypatch):
+    site = installation("enterprise")
+    _stub(site, "Workbook", True, monkeypatch)
+    good = _draft("Workbook")
+    for n, problem in enumerate(({"name": " "}, {"description": 9}, {"title": "Conflicting name"})):
+        drafts = [good, {**good, "client_ref": "next", **problem}]
+        review = site.invoke("editor_validate", drafts=drafts)
+        assert [q["status"] for q in review["items"]] == ["valid", "invalid"]
+        result = site.invoke("object_create", drafts=drafts, destination={"collection_id": "collection"},
+                             operation_id=f"invalid-workbook-{n}")
+        assert not result["ok"] and result["results"][1]["status"] != "uncertain"
+    for n, destination in enumerate(({"workbook_id": "nested"}, {"path": "Elsewhere/"}, {"collection_id": "  "})):
+        result = site.invoke("object_create", drafts=[good], destination=destination, operation_id=f"bad-parent-{n}")
+        assert not result["ok"] and result["results"][0]["status"] != "uncertain"
+    assert not any(m == "createWorkbook" for m, _ in site.calls)
 
 
 def test_workbook_creation_checks_background_readiness_and_placement(installation, monkeypatch):

@@ -10,12 +10,208 @@ from pathlib import Path
 from tree_sitter import Query, QueryCursor
 
 from datalens_dev_mcp.authoring.artifacts import artifact_reference, write_recipe_bundle
-from datalens_dev_mcp.editor.analysis import LANGUAGE, tree
+from datalens_dev_mcp.editor.analysis import LANGUAGE, _children, _editor_call, tree
 from datalens_dev_mcp.editor.formatting import format_editor_source
 from datalens_dev_mcp.editor.selector_sql import project_options, require
 from datalens_dev_mcp.editor.validation import validate_editor_contract
 
-_NAMES = Query(LANGUAGE, "[(identifier) (shorthand_property_identifier)] @name")
+_NAMES = Query(LANGUAGE, "[(identifier) (shorthand_property_identifier) (shorthand_property_identifier_pattern)] @name")
+
+
+def _receiver(member, name):
+    require(member.type == "member_expression" and member.child_by_field_name("property").text == name)
+    return member.child_by_field_name("object")
+
+
+def _arrow(call, method):
+    require(call and call.type == "call_expression")
+    receiver = _receiver(call.child_by_field_name("function"), method)
+    (callback,) = _children(call.child_by_field_name("arguments"))
+    require(callback.type == "arrow_function" and callback.children[0].type != "async")
+    param = callback.child_by_field_name("parameter")
+    if param is None:
+        (param,) = _children(callback.child_by_field_name("parameters"))
+    require(param.type == "identifier")
+    return receiver, param.text.decode(), callback.child_by_field_name("body")
+
+
+def _with_default(node, kind):
+    parent = node.parent
+    if parent.type == "binary_expression" and parent.child_by_field_name("operator").text in (b"||", b"??"):
+        default = parent.child_by_field_name("right")
+        require(default.type == kind and not _children(default))
+        node = parent
+    return node.parent if node.parent.type == "parenthesized_expression" else node
+
+
+def _same(node, *expressions):
+    """Compare full expression trees. Only bound JS identifiers vary in these probes."""
+    def shape(part):
+        if part.type == "string":
+            return "string", part.text[1:-1]
+        if part.type == "parenthesized_expression":
+            (value,) = _children(part)
+            return shape(value)
+        return (part.type, tuple(shape(c) for c in part.children if c.type != "comment") if part.children else part.text)
+
+    require(node)
+    actual = shape(node)
+    return any(actual == shape(tree(expr).named_children[0].named_children[0]) for expr in expressions)
+
+
+def _const(node):
+    require(node.type == "variable_declarator" and node.parent.children[0].type == "const")
+    name = node.child_by_field_name("name")
+    require(name.type == "identifier")
+    return name
+
+
+def _for_of(loop):
+    require(loop.type == "for_in_statement" and loop.child_by_field_name("kind")
+            and loop.child_by_field_name("kind").text == b"const" and loop.child_by_field_name("operator").text == b"of")
+    name = loop.child_by_field_name("left")
+    require(name.type == "identifier")
+    return name.text.decode()
+
+
+def _reads(names, variable, scope):
+    key = variable.encode()
+    return [n for n in names if n.text == key and scope.start_byte <= n.start_byte < scope.end_byte]
+
+
+def _attributes(names, variable, scope):
+    members = []
+    for node in _reads(names, variable, scope):
+        member = node.parent
+        require(member.type == "member_expression" and member.child_by_field_name("object") == node)
+        parent = member.parent
+        require(parent.type not in ("assignment_expression", "augmented_assignment_expression", "update_expression")
+                and not (parent.type == "unary_expression" and parent.children[0].type == "delete"))
+        members.append(member)
+    return members
+
+
+def _record_test(node, record, label):
+    # Skipping a record may only depend on that record, never on an index
+    # accumulated from earlier records or the result of a custom function.
+    if node.type in ("parenthesized_expression", "unary_expression", "binary_expression"):
+        require(node.children[0].type != "delete")
+        for child in _children(node):
+            _record_test(child, record, label)
+    elif node.type not in ("string", "number"):
+        require(_same(node, f"{record}.event", label, f"{label}.length"))
+
+
+def _event_index(names, loop):
+    # Only an isolated Map from the first column to sets of second-column values.
+    record = _for_of(loop)
+    declarations, writes, tests = [], [], []
+    for statement in _children(loop.child_by_field_name("body")):
+        if statement.type == "lexical_declaration":
+            require(not writes)
+            declarations.extend(_children(statement))
+        elif statement.type == "if_statement":
+            require(not statement.child_by_field_name("alternative"))
+            condition = statement.child_by_field_name("condition")
+            action = statement.child_by_field_name("consequence")
+            if action.type == "continue_statement":
+                require(not writes and not _children(action))
+                tests.append(condition)
+            else:
+                require(action.type == "expression_statement")
+                writes.extend((condition, _children(action)[0]))
+        else:
+            require(statement.type == "expression_statement")
+            writes.append(_children(statement)[0])
+    identifier, value = declarations
+    key, label = (_const(d).text.decode() for d in declarations)
+    require(_same(identifier.child_by_field_name("value"), f"String({record}.data[0])"))
+    require(_same(value.child_by_field_name("value"), f"{record}.data[1]"))
+    for condition in tests:
+        _record_test(condition, record, label)
+    missing, create, insert = writes
+    require(create.type == "call_expression")
+    variable = _receiver(create.child_by_field_name("function"), b"set")
+    require(variable.type == "identifier")
+    table = variable.text.decode()
+    require(len({record, key, label, table}) == 4)
+    require(_same(missing, f"!{table}.has({key})") and _same(create, f"{table}.set({key}, new Set())"))
+    require(_same(insert, f"{table}.get({key}).add({label})"))
+    other = [n for n in names if n.text == variable.text and not loop.start_byte < n.start_byte < loop.end_byte]
+    (binding,) = [n for n in other if n.parent.type == "variable_declarator"]
+    require(_const(binding.parent) == binding and _same(binding.parent.child_by_field_name("value"), "new Map()"))
+    return table, [n for n in other if n != binding]
+
+
+def _event_rows(names, uses, loop, tags, scope):
+    # Other consumers may inspect metadata and errors, but may not read data rows.
+    for use in uses:
+        if use == loop.child_by_field_name("right"):
+            continue
+        require(use.parent.type == "member_expression")
+        method = use.parent.child_by_field_name("property").text
+        source, v, predicate = _arrow(use.parent.parent, method)
+        require(source == use)
+        if method == b"filter":
+            require(_same(predicate, f"{v}.event === 'metadata'", f"{v} && {v}.event === 'metadata'"))
+        else:
+            require(method == b"some" and _same(predicate, f"!{v} || {v}.event === 'error' || {v}.error"))
+
+    table, lookups = _event_index(names, loop)
+    alias = _const(_with_default(tags, "array").parent)
+    refs = _reads(names, alias.text.decode(), scope)
+    (iteration,) = [n.parent for n in refs if n.parent.type == "for_in_statement"]
+    ref = _for_of(iteration)
+    source = iteration.child_by_field_name("right")
+    require(source in refs)
+    for n in refs:
+        if n not in (alias, source):
+            require(n.start_byte >= iteration.end_byte)
+            collection, candidate, condition = _arrow(n.parent.parent, b"find")
+            require(collection == n and _attributes(names, candidate, condition))
+    body = iteration.child_by_field_name("body")
+    properties = _attributes(names, ref, body)
+    require(lookups and sum(m.child_by_field_name("property").text == b"index" for m in properties) == len(lookups))
+    for node in lookups:
+        require(body.start_byte <= node.start_byte < body.end_byte
+                and _same(node.parent.parent, f"{table}.get(String({ref}.index))"))
+
+
+def _check_rows(names, maps):
+    # Escaped names and shadowed built-ins can redirect a read or collapse keys.
+    contexts = {b"String": {"call_expression", "arguments"}, b"Map": {"new_expression"}, b"Set": {"new_expression"}}
+    require(all(b"\\" not in n.text and (n.text not in contexts or n.parent.type in contexts[n.text]) for n in names))
+    calls = []
+    for access in (n.parent for n in names if n.text == b"Editor"):
+        require(access.type == "member_expression" or
+                (access.type == "subscript_expression" and access.child_by_field_name("index").type == "string"))
+        require(access.parent.type == "call_expression" and access.parent.child_by_field_name("function") == access)
+        if _editor_call(access.parent, b"getLoadedData"):
+            calls.append(access.parent)
+    (call,) = calls
+    data = _with_default(call, "object")
+    require(_receiver(data.parent, b"rows") == data)
+    declaration = _with_default(data.parent, "array").parent
+    binding = _const(declaration)
+    uses = [n for n in names if n != binding and n.text == binding.text]
+    require(uses)
+    (mapping,) = maps
+    _, current, body = _arrow(mapping, b"map")
+    members = _attributes(names, current, body)
+    (tags,) = [m for m in members if m.child_by_field_name("property").text == b"tags"]
+    loops = [n.parent for n in uses if n.parent.type == "for_in_statement"]
+    if loops:
+        (loop,) = loops
+        return _event_rows(names, uses, loop, tags, body)
+    # Object rows must only flow through a filter on the current field's tags.
+    # A second predicate or an escape can consume indices absent from the spec.
+    for use in uses:
+        source, row, predicate = _arrow(use.parent.parent, b"filter")
+        require(source == use)
+        collection, tag, test = _arrow(predicate, b"some")
+        require(collection == tags and len({row, tag, current}) == 3)
+        left, right = f"{tag}.index", f"{row}.idx"
+        require(_same(test, f"{left} === {right}", f"{right} === {left}"))
 
 
 def _object(source, name):
@@ -31,8 +227,9 @@ def _object(source, name):
     value = candidates[0].child_by_field_name("value")
     require(value and value.type == "object")
     # const alone does not forbid mutations, aliases or computed properties.
-    reads = set()
-    for node in QueryCursor(_NAMES).captures(root).get("name", ()):
+    reads, maps = set(), set()
+    names = QueryCursor(_NAMES).captures(root).get("name", ())
+    for node in names:
         if node.text != name or node.parent == candidates[0]:
             continue
         member = node.parent
@@ -45,12 +242,15 @@ def _object(source, name):
             if prop == b"fields":
                 require(parent.type == "member_expression" and parent.child_by_field_name("property").text == b"map"
                         and parent.parent.type == "call_expression")
+                maps.add(parent.parent)
         elif prop in (b"sql", b"directory"):
             require(parent.type == "ternary_expression" or (parent.type == "member_expression"
                     and parent.child_by_field_name("property").text in (b"replace", b"replaceAll", b"includes")))
         require(parent.type not in ("assignment_expression", "augmented_assignment_expression",
                                     "update_expression", "unary_expression"))
     require((b"fields" if name == b"spec" else b"sql") in reads)
+    if maps:
+        _check_rows(names, maps)
     return value
 
 

@@ -199,6 +199,101 @@ def project(site, folder, docs, **domains):
     return result["items"]
 
 
+def two_imports():
+    from test_wizard_projection import native
+
+    left = native()
+    right = native()
+    right["client_ref"] = "other"
+    # The same original schema and titles lead to different lookup bindings.
+    sql = right["snapshot"]["dataset"]["sources"][0]["parameters"]
+    sql["subsql"] = sql["subsql"].replace(" AS area,", " AS owner,").replace(" AS owner\n", " AS area\n")
+
+    def table(ref, source):
+        return {
+            "object_type": "wizard_chart",
+            "client_ref": ref,
+            "name": "Summary",
+            "dataset_fields": deepcopy(source["snapshot"]["dataset"]["result_schema"]),
+            "wizard": {
+                "dataset_id": {"$object_ref": source["client_ref"]},
+                "visualization": "flat_table",
+                "roles": {"columns": ["a", "units"]},
+            },
+        }
+
+    return [left, table("second", right), table("first", left), right, table("another", left)]
+
+
+def test_project_each_import_with_only_its_referenced_charts(enterprise_26_10, tmp_path):
+    from test_wizard_roundtrip import _data
+
+    from datalens_dev_mcp.dashboard.composition import bind_object_references
+
+    site = enterprise_26_10
+    docs = two_imports()
+    before = deepcopy(docs)
+    result = site.invoke("editor_validate", drafts=docs, output_dir=str(tmp_path), prepare_queries=True)
+    assert result["ok"] and docs == before and not result["provider_writes"]
+    items = {item["client_ref"]: item for item in result["items"]}
+    assert items["copy"]["query_preparation"]["matched_charts"] == 2
+    assert items["other"]["query_preparation"]["matched_charts"] == 1
+    refs = [item["draft_reference"] for item in result["items"]]
+    assert site.invoke("editor_validate", drafts=refs)["ok"]
+    prepared = {ref: resolve_artifact(item["draft_reference"]) for ref, item in items.items()}
+    ids = {"copy": "verified-a", "other": "verified-b"}
+    fields = {ref: prepared[ref]["snapshot"]["dataset"]["result_schema"] for ref in ids}
+    assert fields["copy"] != fields["other"]
+    for chart, source in (("first", "copy"), ("another", "copy"), ("second", "other")):
+        assert prepared[chart]["dataset_fields"] == fields[source]
+        bound = bind_object_references(prepared[chart], ids)
+        assert _data(site, bound)["sources"]["datasetsIds"] == [ids[source]]
+    assert not site.calls
+
+
+def test_shared_sql_review_can_keep_the_original_query(enterprise_26_10, tmp_path):
+    dataset, _, first, _, second = two_imports()
+    first["wizard"]["table"] = {"totals": True, "pagination": True, "page_size": 50}
+    params = dataset["snapshot"]["dataset"]["sources"][0]["parameters"]
+    # Full joins cannot be made optional. Two charts still share this source.
+    params["subsql"] = params["subsql"].replace("demo.owners", "demo.sales").replace("LEFT JOIN", "FULL JOIN")
+    site = enterprise_26_10
+
+    def inspect(*docs):
+        result = site.invoke("editor_validate", drafts=list(docs), output_dir=str(tmp_path), prepare_queries=True)
+        assert result["ok"] and not result["provider_writes"] and not site.calls
+        assert all("draft_reference" not in item and "trial_reference" not in item for item in result["items"])
+        return result["items"][0]
+
+    single = inspect(dataset, first)
+    assert "shared_query" not in single["selector_projection"]
+    shared = inspect(dataset, first, second)
+    assert shared["selector_projection"]["shared_query"] == {
+        "repeated_tables": 1, "charts": 2, "tables_with_totals": 1
+    }
+    assert "wizard_repeated_table" in {warning["code"] for warning in shared["warnings"]}
+    params["subsql"] = params["subsql"].replace("FROM demo.sales GROUP", "FROM other.sales GROUP")
+    assert "shared_query" not in inspect(dataset, first, second)["selector_projection"]
+
+
+@pytest.mark.parametrize("issue", ["external_id", "not_a_dataset", "incomplete_schema"])
+def test_never_prepare_a_partial_group_of_consumers(enterprise_26_10, tmp_path, issue):
+    docs = two_imports()
+    if issue == "external_id":
+        docs[-1]["wizard"]["dataset_id"] = docs[0]["snapshot"]["id"]
+    elif issue == "not_a_dataset":
+        docs[-1]["wizard"]["dataset_id"] = {"$object_ref": "first"}
+    else:
+        docs[-1]["dataset_fields"].pop()
+    result = enterprise_26_10.invoke("editor_validate", drafts=docs, output_dir=str(tmp_path), prepare_queries=True)
+    assert result["ok"] and not enterprise_26_10.calls
+    items = {item["client_ref"]: item for item in result["items"]}
+    assert items["copy"]["query_preparation"]["matched_charts"] == 0
+    assert all("draft_reference" not in items[ref] for ref in ("first", "another"))
+    # Only an explicit Dataset reference isolates a mismatch to one import.
+    assert ("draft_reference" in items["second"]) == (issue == "incomplete_schema")
+
+
 def test_time_pair_is_scoped_to_one_chart_and_rechecked_on_the_wire(enterprise_26_10, tmp_path):
     from test_wizard_roundtrip import _data
 

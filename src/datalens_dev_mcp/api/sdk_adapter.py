@@ -37,7 +37,7 @@ from datalens_dev_mcp.api.legacy_documents import (
     remove_legacy,
     save_legacy,
 )
-from datalens_dev_mcp.authoring.validation import validate_entry_name
+from datalens_dev_mcp.authoring.validation import validate_entry_name, workbook_title
 from datalens_dev_mcp.config import DataLensConfig
 from datalens_dev_mcp.dashboard.references import dashboard_import
 from datalens_dev_mcp.wizard.native import WIZARD_VISUALIZATIONS
@@ -667,8 +667,7 @@ class SdkAdapter:
         try:
             client = self._sdk_client()
             if requested_type == "workbook":
-                collection = (datalens_sdk.EntryLocation.collection(str(destination["collection_id"]))
-                              if destination.get("collection_id") else None)
+                collection = datalens_sdk.EntryLocation.collection(destination["collection_id"])
                 builder = client.create.workbook(name=name, collection=collection)
                 expected_readback = {"title": name, "collectionId": destination.get("collection_id")}
                 if "description" in draft:
@@ -1508,6 +1507,8 @@ def _entry_location(destination: dict[str, Any]) -> Any:
 
 
 def _draft_name(draft: dict[str, Any]) -> str:
+    if draft.get("object_type") == "workbook":
+        return workbook_title(draft)
     name = str(draft.get("name") or "")
     if not name:
         contract = draft.get("visual_contract") or draft.get("config") or {}

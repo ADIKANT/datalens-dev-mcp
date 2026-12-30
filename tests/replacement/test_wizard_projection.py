@@ -328,7 +328,7 @@ def test_chained_mapping_keeps_measure_gate_and_disambiguates_missing_codes(tmp_
     assert "draft_reference" not in prepare(tmp_path, source, clickhouse_columns=schema)
 
 
-def test_composite_cte_is_optional_without_concatenating_nullable_identifiers(tmp_path):
+def composite_cte():
     text = """SELECT f.units AS units, f.short_name AS area, f.owner AS owner FROM (
       WITH toUInt32(1) AS zone, areas AS (
         SELECT toString(country) AS k1, toString(code) AS k2,
@@ -344,16 +344,63 @@ def test_composite_cte_is_optional_without_concatenating_nullable_identifiers(tm
     schema = {
         "connection": {"demo.areas": {"country": "Int32", "code": "String", "name": "String", "enabled": "UInt32"}}
     }
+    return text, schema
+
+
+def test_composite_cte_is_optional_without_concatenating_nullable_identifiers(tmp_path):
+    text, schema = composite_cte()
     ds = projected(tmp_path, draft(text), clickhouse_columns=schema)["dataset"]
     (relation,) = ds["relations"]
     assert len(relation["conditions"]) == 2
     left, right = [s["parameters"]["subsql"] for s in ds["sources"]]
     assert "LEFT JOIN areas" not in left and "s.code" in left and "h.code AS short_name" in left
     assert "WHERE enabled=zone" in right and "toUInt32(1)" in right and "a.label" in right
+    assert "demo.areas" not in left and "toUInt32(1) AS zone" in left
+    assert "uniqExact(trim(toString(name)))" in right and "'n/a'" in right
     partial = text.replace(" AND toString(s.code)=a.k2", "")
     assert "draft_reference" not in prepare(tmp_path, draft(partial), clickhouse_columns=schema)
     captured = text.replace("f.owner AS owner", "concat(area, f.owner) AS owner")
     assert "draft_reference" not in prepare(tmp_path, draft(captured), clickhouse_columns=schema)
+
+
+def test_move_only_the_last_reference_and_retain_unproven_distincts(tmp_path):
+    text, schema = composite_cte()
+    shared = text.replace("h.code AS short_name", "b.label AS short_name").replace(
+        "demo.history AS h", "demo.history AS h LEFT JOIN areas AS b ON toString(h.country)=b.k1 AND toString(h.code)=b.k2"
+    )
+    ds = projected(tmp_path / "shared", draft(shared), clickhouse_columns=schema)["dataset"]
+    left, right = [s["parameters"]["subsql"] for s in ds["sources"]]
+    assert "LEFT JOIN areas AS b" in left and "LEFT JOIN areas AS a" not in left
+    assert all("demo.areas" in q and "uniqExact(trim(toString(name)))" in q for q in (left, right))
+
+    # SQL without a verified physical label type can still move the lookup.
+    schema["connection"]["demo.areas"].pop("name")
+    alone = text.replace("toUInt32(1) AS zone, ", "").replace("enabled=zone", "enabled=1")
+    ds = projected(tmp_path / "alone", draft(alone), clickhouse_columns=schema)["dataset"]
+    left, right = [s["parameters"]["subsql"] for s in ds["sources"]]
+    assert "WITH" not in left and "demo.areas" not in left
+    assert "uniqExact(trim(toString(name)))=1" in right and "WHERE enabled=1" in right
+
+
+def test_exact_label_check_has_a_separate_candidate_only_with_string_evidence(tmp_path):
+    text, schema = composite_cte()
+    original = draft(text)
+    item = prepare(tmp_path, original, prepare_queries=True, clickhouse_columns=schema)
+    baseline = resolve_artifact(item["draft_reference"])
+    alternative = resolve_artifact(item["trial_reference"])
+    regular, trial = [obj["dataset"]["sources"][1]["parameters"] for obj in (baseline, alternative)]
+    label = "trim(toString(name))"
+    assert f"uniqExact({label})=1" in regular["subsql"]
+    assert trial["subsql"] == regular["subsql"].replace(f"uniqExact({label})=1", f"min({label})=max({label})")
+    assert item["selector_projection"]["single_label_checks"] == 1
+    assert "wizard_label_trial" in {warning["code"] for warning in item["warnings"]}
+    assert validate_drafts([alternative], installation="enterprise")["ok"]
+    trial["subsql"] = regular["subsql"]
+    assert baseline == alternative
+    assert "trial_reference" not in prepare(tmp_path, original, clickhouse_columns=schema)
+    schema["connection"]["demo.areas"]["name"] = "Float64"
+    unknown = prepare(tmp_path, original, prepare_queries=True, clickhouse_columns=schema)
+    assert "draft_reference" in unknown and "trial_reference" not in unknown
 
 
 def test_alias_shadowing_and_physical_columns_keep_nonunique_groups_in_place(tmp_path):
