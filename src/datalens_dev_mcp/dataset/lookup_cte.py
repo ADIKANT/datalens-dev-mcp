@@ -18,7 +18,7 @@ from datalens_dev_mcp.dataset.lookup_sql import (
 )
 
 
-def _stable(value):
+def _stable(value, physical):
     if isinstance(value, exp.ArgMin):
         # Equal winning tuples must also imply equal labels.
         return (
@@ -39,26 +39,31 @@ def _stable(value):
         and _string(value.args["false"])
         and isinstance(result, exp.Min)
         and check.expressions == [result.this]
-        and isinstance(result.this, exp.Trim)
+        and (isinstance(result.this, exp.Trim) or _string_column(result.this, physical))
     )
+
+
+def _string_column(node, physical):
+    return isinstance(node, exp.Column) and physical.get(node.name) in {"String", "Nullable(String)"}
 
 
 def _string_key(node, physical):
     if isinstance(node, exp.Upper):
-        require(isinstance(node.this, exp.Trim))
-        node = node.this.this
+        node = node.this
+        if isinstance(node, exp.Trim):
+            node = node.this
     if string_cast(node):
         require(isinstance(node.expressions[0], exp.Column))
     else:
-        require(isinstance(node, exp.Column) and physical.get(node.name) in {"String", "Nullable(String)"})
+        require(_string_column(node, physical))
 
 
-def _keys(cte, join, schema):
+def _keys(cte, join, schema, fact):
     physical = table_columns(cte, schema)
-    group = cte.args["group"]
+    group = cte.args.get("group")
     require(
         physical
-        and group.expressions
+        and group and group.expressions
         and all(isinstance(v, exp.Column) for v in group.expressions)
         and not any(v for k, v in group.args.items() if k != "expressions")
     )
@@ -68,7 +73,7 @@ def _keys(cte, join, schema):
         if value.alias in keys:
             _string_key(value.this, physical)
         else:
-            require(_stable(value.this))
+            require(_stable(value.this, physical))
     condition = join.args["on"]
     pairs = list(condition.flatten()) if isinstance(condition, exp.And) else [condition]
     require(len(keys) == len(pairs))
@@ -80,15 +85,17 @@ def _keys(cte, join, schema):
             and pair.expression.name in keys
         )
         keys.remove(pair.expression.name)
-        _string_key(pair.this, {})
+        _string_key(pair.this, fact)
     return pairs
 
 
-def _clean(node):
-    return f"ifNull(trim(toString({sql(node)})), '')"
+def _remote(column, qualifier):
+    """The detached source has its own scope, even if each arm chose a different alias."""
+    require(not column.db and not column.catalog)
+    return sql(exp.Column(this=column.this.copy(), table=qualifier.copy()))
 
 
-def _value(expr, alias, base):
+def _value(expr, alias, base, qualifier):
     require(
         isinstance(expr, exp.Coalesce)
         and expr.expressions == [exp.Literal.string("")]
@@ -121,7 +128,7 @@ def _value(expr, alias, base):
     guard = None
     if isinstance(arg, exp.Column):
         require(arg.table == alias)
-        return "''", _clean(arg), guard
+        return "''", f"ifNull(trim(toString({_remote(arg, qualifier)})), '')", guard
     if isinstance(arg, exp.Anonymous) and arg.name == "multiIf":
         *steps, arg = arg.expressions
         require(
@@ -138,12 +145,14 @@ def _value(expr, alias, base):
         and isinstance(arg.this.this, exp.Column)
         and arg.this.this.table == alias
     )
-    (default,) = arg.expressions
-    require(_string(default) or (isinstance(default, exp.Column) and default.table == base))
+    require(len(arg.expressions) == 1)
+    default = arg.expressions[0]
+    column = default.expressions[0] if string_cast(default) else default
+    require(_string(default) or (isinstance(column, exp.Column) and column.table == base))
     local = expr.transform(lambda n: default.copy() if n == arg else n)
     # Preserve the distinction between an empty label and one that becomes
     # empty only after trimming (the latter does not use the fallback).
-    remote = f"trim(toString({sql(arg.this)}))"
+    remote = f"trim(toString(nullIf({_remote(arg.this.this, qualifier)}, '')))"
     return sql(local), remote, guard
 
 
@@ -199,18 +208,18 @@ def _root_with(child, clause, detached, source, tokens, start):
     return source[marker.start : marker.end + 1] + " " + ",".join(fragments).strip() + "\n"
 
 
-def _lookup(branch, join, definitions, constants, schema, rename, key):
+def _lookup(branch, join, definitions, constants, schema, rename, key, assigned):
     alias, base = join.this.alias, branch.node.args["from_"].this.alias
     require(base and alias and isinstance(join.this, exp.Table) and not join.this.db and not join.kind)
     require(join.this.name in definitions and not join.this.args["alias"].args.get("columns"))
     require(not any(v for k, v in join.args.items() if k not in {"this", "on", "side"}))
     cte, statement = definitions[join.this.name]
-    require(cte.args["from_"].this.db and all(isinstance(v, exp.Alias) for v in cte.selects))
+    require(cte.args.get("from_") and isinstance(cte.args["from_"].this, exp.Table)
+            and cte.args["from_"].this.db and all(isinstance(v, exp.Alias) for v in cte.selects))
     require(len({v.alias for v in cte.selects}) == len(cte.selects))
     require(not any(v for k, v in cte.args.items() if k not in {"expressions", "group", "from_", "where"}))
     require(
-        isinstance(cte.args["from_"].this, exp.Table)
-        and all(
+        all(
             isinstance(
                 v,
                 (
@@ -238,7 +247,8 @@ def _lookup(branch, join, definitions, constants, schema, rename, key):
             for v in cte.walk()
         )
     )
-    pairs = _keys(cte, join, schema)
+    fact = table_columns(branch.node, schema) if isinstance(branch.node.args["from_"].this, exp.Table) else {}
+    pairs = _keys(cte, join, schema, fact)
     require(all(v.table == base for pair in pairs for v in pair.this.find_all(exp.Column)))
     rest = branch.node.copy()
     rest.set("expressions", [])
@@ -247,12 +257,16 @@ def _lookup(branch, join, definitions, constants, schema, rename, key):
     fields = {v.alias for v in cte.selects}
     require(all(c.table or c.name not in fields | set(branch.fields) for c in branch.node.find_all(exp.Column)))
     labels, local, remote, guards = [], {}, [], set()
+    qualifier = join.this.args["alias"].this
     for name, expr in branch.fields.items():
         names = {c.name for c in expr.find_all(exp.Column) if c.table == alias}
         if not names:
             continue
         require(name in rename and names <= fields and names.isdisjoint(p.expression.name for p in pairs))
-        value, label, guard = _value(expr.this, alias, base)
+        if not labels and rename[name] in assigned:
+            previous, qualifier = assigned[rename[name]]
+            key = previous.key
+        value, label, guard = _value(expr.this, alias, base, qualifier)
         local[name] = value
         guards.add(guard)
         labels.append(rename[name])
@@ -266,14 +280,17 @@ def _lookup(branch, join, definitions, constants, schema, rename, key):
         if guard:
             left = f"if({guard}, {left}, NULL)"
         inputs.append(f"CAST({left} AS Nullable(String)) AS {name}")
-        remote.append(f"CAST({sql(pair.expression)} AS Nullable(String)) AS {name}")
-    text = "SELECT " + ",\n".join(remote) + f"\nFROM ({constants}{statement}) AS {sql(join.this.args['alias'].this)}"
+        remote.append(f"CAST({_remote(pair.expression, qualifier)} AS Nullable(String)) AS {name}")
+    text = "SELECT " + ",\n".join(remote) + f"\nFROM ({constants}{statement}) AS {sql(qualifier)}"
     require([v.alias for v in _only(text).selects] == labels + keys)
-    return Lookup(key, text, labels, [], tuple(keys[1:])), local, inputs
+    lookup = Lookup(key, text, labels, [], tuple(keys[1:]))
+    # The same public label cannot refer to two different dictionaries.
+    require(all(name not in assigned or assigned[name][0] == lookup for name in labels))
+    return lookup, qualifier, local, inputs
 
 
 def nested_lookups(source, tree, schema):
-    """Factor lookups of the leading SELECT. All other UNION arms keep their original values."""
+    """Factor independently proven lookups in each aligned UNION ALL arm."""
     require(not any(v for k, v in tree.args.items() if k not in {"expressions", "from_"}))
     nested = tree.args["from_"].this
     require(isinstance(nested, exp.Subquery) and nested.this.args.get("with_"))
@@ -290,33 +307,44 @@ def nested_lookups(source, tree, schema):
     body.set("with_", None)
     require(_only(inner) == body)
     branches = _branches(inner, body)
-    first = branches[0]
     rename = {v.this.name: v.alias for v in tree.selects if isinstance(v, exp.Alias) and isinstance(v.this, exp.Column)}
     # An outer calculation or WHERE that reuses a raw label would see only the fallback.
     used = Counter(col.name for item in tree.selects for col in item.find_all(exp.Column))
     unqualified = {v.name for e in tree.selects for v in e.find_all(exp.Column) if not v.table}
     rename = {k: v for k, v in rename.items() if used[k] == 1 and (v == k or v not in unqualified)}
     seen = {v.name.casefold() for v in tree.find_all(exp.Identifier)}
-    lookups = []
-    for alias, join in first.joins.items():
-        try:
-            lookup, local, keys = _lookup(
-                first, join, definitions, constants, schema, rename, f"dl_lookup_{len(lookups) + 1}"
-            )
-        except Unsupported:
-            continue
-        require(seen.isdisjoint(lookup.keys) and not first.changes.keys() & local.keys())
-        first.changes.update(local)
-        first.drop.add(alias)
-        first.keys.extend(keys)
-        for branch in branches[1:]:
-            branch.keys.extend(f"CAST(NULL AS Nullable(String)) AS {k}" for k in lookup.keys)
-        lookups.append(lookup)
+    assigned, unique, inputs = {}, {}, {}
+    detached = set()
+    for i, branch in enumerate(branches):
+        if branch.node.args.get("with_"):
+            continue  # A local CTE or scalar may shadow an outer definition.
+        for alias, join in branch.joins.items():
+            try:
+                lookup, qualifier, local, keys = _lookup(
+                    branch, join, definitions, constants, schema, rename, f"dl_lookup_{len(unique) + 1}", assigned
+                )
+            except Unsupported:
+                continue
+            require(seen.isdisjoint(lookup.keys) and not branch.changes.keys() & local.keys())
+            require((i, lookup.key) not in inputs)
+            branch.changes.update(local)
+            branch.drop.add(alias)
+            detached.add(join.this.name)
+            unique[lookup.key] = lookup
+            assigned.update(dict.fromkeys(lookup.labels, (lookup, qualifier)))
+            inputs[i, lookup.key] = keys
+    lookups = list(unique.values())
     require(lookups)
+    # Different arms may have different fallbacks. A NULL key retains the original
+    # value on every arm whose join could not move, including a filtered arm.
+    for i, branch in enumerate(branches):
+        for lookup in lookups:
+            branch.keys.extend(inputs.get((i, lookup.key)) or [
+                f"CAST(NULL AS Nullable(String)) AS {k}" for k in lookup.keys
+            ])
     # Use qualified columns to avoid alias self-reference in the outer SELECT.
     outer = ",\n".join(f"{sql(nested.args['alias'].this)}.{k} AS {k}" for lookup in lookups for k in lookup.keys)
     projected, child = _apply(inner, branches)
-    detached = {first.joins[name].this.name for name in first.drop}
     prefix = [t for t in levels[1] if origin.start < t.start < start]
     clause = _root_with(child, nested.this.args["with_"].copy(), detached, source, prefix, start)
     begin = prefix[0].start
@@ -329,4 +357,4 @@ def nested_lookups(source, tree, schema):
     require(parsed == expected)
     columns = tuple(v.alias_or_name for v in parsed.selects)
     defaults = {name: name for lookup in lookups for name in lookup.labels}
-    return Projection(text, lookups, len(first.drop), defaults, retained_key_joins([expected]), columns)
+    return Projection(text, lookups, len(inputs), defaults, retained_key_joins([expected]), columns)

@@ -276,6 +276,72 @@ def test_shared_sql_review_can_keep_the_original_query(enterprise_26_10, tmp_pat
     assert "shared_query" not in inspect(dataset, first, second)["selector_projection"]
 
 
+def test_dashboard_review_is_scoped_to_the_default_views_and_visible_lists(enterprise_26_10, tmp_path):
+    site = enterprise_26_10
+    docs = two_imports()
+    docs[2]["wizard"]["table"] = {"totals": True}
+    docs[1]["wizard"]["table"] = {"totals": True}
+    group = {"kind": "selector_group", "item_id": "selectors", "at": [0, 0, 36], "show_on_tabs": "all",
+             "members": [
+                 {"item_id": "area", "title": "Area", "dataset_id": {"$object_ref": "copy"},
+                  "field": {"guid": "a", "title": "Area", "type": "DIMENSION", "data_type": "string"}},
+                 {"item_id": "pick", "title": "Choice", "param_name": "mode", "options": ["A", "B"]},
+             ]}
+    views = [{"title": "Other", "chart_id": {"$object_ref": "second"}, "order": 1},
+             {"title": "Main", "chart_id": {"$object_ref": "first"}, "main": True}]
+    dashboard = {"object_type": "dashboard", "client_ref": "page", "name": "Sales", "dashboard": {
+        "tabs": [
+            {"title": "Summary", "tab_id": "summary", "items": [
+                group,
+                {"kind": "chart_group", "charts": views, "at": [0, 4, 12, 6]},
+                {"kind": "chart", "title": "Side", "chart_id": {"$object_ref": "another"}, "at": [12, 4, 12, 6]},
+                # A saved ID equal to a client_ref must not join the batch by accident.
+                {"kind": "chart", "title": "Saved", "chart_id": "first", "at": [24, 4, 12, 6]},
+            ]},
+            {"title": "Detail", "tab_id": "detail", "items": [
+                {"kind": "chart_group", "charts": [dict(views[0], order=2), dict(views[1], main=False, order=1)],
+                 "at": [0, 4, 36, 6]},
+            ]},
+        ],
+    }}
+    docs.append(dashboard)
+    before = deepcopy(docs)
+    assert "query_preparation" not in site.invoke("editor_validate", drafts=docs)["items"][-1]
+
+    def inspect():
+        report = site.invoke("editor_validate", drafts=docs, output_dir=str(tmp_path), prepare_queries=True)
+        assert report["ok"] and not report["provider_writes"] and not site.calls, report["items"][-1]["errors"]
+        page = report["items"][-1]
+        assert "draft_reference" not in page
+        assert [w["code"] for w in page["warnings"]].count("wizard_shared_tab") == 1
+        return page["query_preparation"]["tab_workload"]
+
+    summary, detail = inspect()
+    assert docs == before
+    assert (summary["default_views"], summary["alternate_views"], summary["unresolved_views"]) == (3, 1, 1)
+    assert summary["shared_datasets"] == [
+        {"dataset_index": 0, "wizard_views": 2, "tables_with_totals": 1, "dataset_lists": 1}
+    ]
+    assert detail["shared_datasets"] == [
+        {"dataset_index": 0, "wizard_views": 1, "tables_with_totals": 1, "dataset_lists": 1}
+    ]
+    group["show_on_tabs"] = "current"
+    summary, detail = inspect()
+    assert summary["dataset_lists"] == 1 and detail["dataset_lists"] == 0 and not detail["shared_datasets"]
+    # A saved Dataset can be counted by exact identity without matching it to a draft.
+    for chart in (docs[2], docs[4]):
+        chart["wizard"]["dataset_id"] = "private-source"
+    group["members"][0]["dataset_id"] = "private-source"
+    group["show_on_tabs"] = ["detail"]
+    summary, detail = inspect()
+    assert summary["dataset_lists"] == 0 and summary["wizard_views"] == 2
+    assert detail["dataset_lists"] == 1 and detail["wizard_views"] == 1
+    assert detail["shared_datasets"] == [
+        {"dataset_index": None, "first_chart_index": 2, "wizard_views": 1, "tables_with_totals": 1, "dataset_lists": 1}
+    ]
+    assert "private-source" not in str((summary, detail))
+
+
 @pytest.mark.parametrize("issue", ["external_id", "not_a_dataset", "incomplete_schema"])
 def test_never_prepare_a_partial_group_of_consumers(enterprise_26_10, tmp_path, issue):
     docs = two_imports()

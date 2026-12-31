@@ -88,3 +88,36 @@ For each chart or list, write down the required grain and the smallest set of fi
 For compatible literal Editor queries, `dl_editor_validate` with `prepare_queries=true` can return a `trial_reference` for early aggregation. Test the original and the trial on the same authorized snapshot. Preserve filters before grouping, keep every fact key needed by later joins, and preserve every matching row on the right. Compare grouped rows, types, null buckets, counts and totals independently. Check missing matches, an all-null measure and duplicate keys. A selective filter or nearly unique keys can make the trial use more time and memory. Keep the original when the evidence is missing or the tradeoff is unfavorable. Never sum distinct counts or averages across overlapping groups.
 
 Compare requests from one interaction at a time. Record defaults, dependent lists, search, Apply, changes, reset and lazy charts. Match each to the executed statements where possible. Count repeated queries only within the same scope, parameters and active tab. Separate list opening, time to usable controls, first rendered charts and completion after scrolling. Compare typical and slow cases, failures, retries, rows and bytes read, CPU and peak memory. Concurrent SQL times cannot be added to estimate elapsed browser time. Keep cold and warm runs separate.
+
+### Measure a single interaction
+
+Use the [BI workload guide](https://yandex.cloud/ru/docs/datalens/cookbook/ch-datamart/bi-load-monitoring) and an authorized read-only connection. Collect the initial query IDs for one action on one tab, including separate statements for totals and lists. Use unique IDs for retries. Bind the following ClickHouse parameters in a client that supports them. Use the coordinator's time zone and a narrow interval. Keep raw SQL, credentials and user data out of the report.
+
+```sql
+SELECT
+    normalized_query_hash,
+    count() AS attempts,
+    countIf(type = 'QueryFinish') AS completed,
+    countIf(type != 'QueryFinish') AS failed,
+    sum(query_duration_ms) AS summed_duration_ms,
+    max(query_duration_ms) AS longest_ms,
+    sum(read_rows) AS rows_read,
+    sum(read_bytes) AS bytes_read,
+    max(memory_usage) AS largest_query_bytes,
+    if(countIf(mapContains(ProfileEvents, 'UserTimeMicroseconds')
+               OR mapContains(ProfileEvents, 'SystemTimeMicroseconds')) = count(),
+       sum(ProfileEvents['UserTimeMicroseconds'] + ProfileEvents['SystemTimeMicroseconds']),
+       NULL) AS cpu_us
+FROM system.query_log
+WHERE query_start_time >= {since:DateTime}
+  AND query_start_time < {until:DateTime}
+  AND has({ids:Array(String)}, query_id)
+  AND is_initial_query = 1
+  AND type IN ('QueryFinish', 'ExceptionBeforeStart', 'ExceptionWhileProcessing')
+GROUP BY normalized_query_hash
+ORDER BY summed_duration_ms DESC, normalized_query_hash
+```
+
+Check that every expected attempt has a terminal record. A local log can miss other coordinators, recent entries and sampled queries. A missing record is an evidence gap. Keep retries and failures visible. The hash groups similar SQL with different parameter values. It cannot establish equality of results or permission to share a cache.
+
+For example, three 400 ms calls have 1,200 ms of summed duration and outweigh a single 900 ms call by that measure. The three calls can overlap. Read CPU from profile counters when available and time readiness in the browser. The largest recorded query allocation cannot establish the peak across simultaneous queries. Compare a filter and its reset in separate windows with the same role, snapshot, data range and cache conditions.
