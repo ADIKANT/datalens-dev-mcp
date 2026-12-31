@@ -78,6 +78,37 @@ def test_raw_button_reset_matches_addressed_preview_and_saves_once(installation,
     assert [method for method, _ in site.calls if method != "getDashboard"] == ["updateDashboard"]
 
 
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_addressed_alignment_uses_the_active_contract_and_preserves_neighbors(installation, request, monkeypatch, edition):
+    site = installation() if edition == "yacloud" else request.getfixturevalue("enterprise_26_10")
+    state = _stub(site, "Dashboard", False, monkeypatch)
+    draft = example({"element": "input"})
+    tab = draft["dashboard"]["tabs"][0]
+    tab["tab_id"] = "page"
+    tab["items"].append({"kind": "title", "item_id": "title", "title": "Sales", "at": [0, 4, 36, 2],
+                         "size": "l", "show_in_toc": True, "hint": "Units per day."})
+    body = prepare_dashboard_wire(draft, {"workbook_id": "book"}, installation=edition, registry=site.registry)
+    state["entry"]["data"] = json.loads(body)["entry"]["data"]
+    before = deepcopy(state)
+    change = {**TARGET, "dashboard_patch": {"tabs": [{"id": "page", "items": {
+        "update": [{"id": "title", "patch": {"data": {"horizontalAlignment": "center"}}}],
+    }}]}}
+    preview = site.invoke("object_diff", **change, include_proposed=True)
+    assert state == before
+    saved = site.invoke("object_update", changes=[{**change, "expected_revision": "saved"}], operation_id="alignment")
+    if edition == "enterprise":
+        assert not preview["ok"] and "native_feature_unavailable" in str(preview)
+        assert saved["results"][0]["dispatch_state"] == "not_dispatched" and state == before
+        assert all(method == "getDashboard" for method, _ in site.calls)
+        return
+    expected = before["entry"]["data"]
+    expected["tabs"][0]["items"][1]["data"]["horizontalAlignment"] = "center"
+    assert preview["proposed"]["entry"]["data"] == expected
+    _assert_success(site, saved, "updateDashboard")
+    assert state["entry"]["data"] == expected and saved["results"][0]["write_verified"]
+    assert state["entry"]["publishedId"] == before["entry"]["publishedId"]
+
+
 def test_root_snapshot_rejects_an_extra_entry_and_keeps_root_edits(tmp_path, monkeypatch):
     initial = {"entryId": "dashboard", "name": "Old", "annotation": {"description": "First"},
                "data": {"tabs": [{"id": "one", "title": "Old"}], "settings": {"untouched": True}}}

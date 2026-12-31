@@ -2,6 +2,8 @@
 
 ## Environments and catalogs
 
+For a Cloud quota increase, verify the [quota request role](https://yandex.cloud/ru/docs/datalens/datalens-platform/concepts/limits) on the affected cloud or organization. The documented minimum is `quota-manager.requestOperator`. Check the effective scope separately from access to a workbook. A quota request changes neither a connection's concurrency setting nor the cost of each query.
+
 For a Trino or Spark cluster and its REST catalog, verify the same Yandex Cloud cloud ID and environment ID. Airflow can start a Spark task through the API across environments. Verify permissions, network reachability and destination separately. Check [resource limits](https://yandex.cloud/ru/docs/datalens/datalens-platform/concepts/limits), region, [pricing](https://yandex.cloud/ru/docs/datalens/pricing) and quotas before committing to costs. Keep storage, compute, network and BI seats separate.
 
 Check IAM, subnet, security groups, billing account, resource quotas and storage. A zero storage limit removes the cap. Look for visible Trino, Spark, Airflow, data transfer, REST catalog and bucket dependencies before disruption. A permission-filtered inventory may hide dependencies. Confirm active queries and schedules separately. Do not use a destructive action to infer whether resources exist.

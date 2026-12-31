@@ -61,8 +61,9 @@ Repeat the preparation commands with `--evidence "$DATALENS_CONTRACT_EVIDENCE_DI
 | December 12 | 179 | 677 | Asynchronous SQL, revisions, Wizard, license types, Trino deletion |
 | December 14 | 179 | 677 | Screenshot and entry state IDs require 13 lowercase letters or digits. Wizard line settings support point markers. |
 | December 24 | 220 | 722 | Data Catalog lineage and markup, Cloud file imports, skill publication, segmented controls, HTML dataset links and filtered Wizard categories. Lakehouse Jobs remain disabled for MCP. |
+| December 31 | 220 | 722 | One new release page and 19 revised pages bring the Cloud index to 903. Reviewed title alignment, line markers, bar spacing, link destinations and Editor table headings. The v3 API export is unchanged. |
 
-Compare Cloud v3 to December 14. The December 24 export adds 41 methods and changes 13 existing contracts. For 28 additions test dispatch and readback where applicable. For the other 13 verify schema-only discovery and refusal without a transport call. The Cloud documentation index contains 902 pages. The 159 standalone API descriptions omit 61 OpenAPI methods. Check the v2 contract separately. The [Enterprise SDK comparison](https://github.com/datalens-tech/datalens-sdk/blob/6b3e488f2caecc8805d37d05a6f3b54c12cd08e4/spec/enterprise.json) can identify candidate operations. Confirm them against the deployment before use.
+Compared with December 14, the December 24 export added 41 methods and changed 13 existing contracts. For 28 additions test dispatch and readback where applicable. For the other 13 verify schema-only discovery and refusal without a transport call. The 159 standalone API descriptions omit 61 OpenAPI methods. Check the v2 contract separately. The [Enterprise SDK comparison](https://github.com/datalens-tech/datalens-sdk/blob/6b3e488f2caecc8805d37d05a6f3b54c12cd08e4/spec/enterprise.json) can identify candidate operations. Confirm them against the deployment before use.
 
 ## Reproduce the Public API v2 Wizard defaults
 

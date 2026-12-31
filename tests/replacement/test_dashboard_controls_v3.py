@@ -32,6 +32,44 @@ def compiled(draft, edition, registry=None):
     return entry["data"]["tabs"][0]["items"][0]["data"]
 
 
+@pytest.mark.parametrize("version", ["2", "3"])
+def test_title_alignment_follows_the_selected_dashboard_contract(version):
+    from datalens_dev_mcp.api.discovery import feature_summary
+
+    doc = example({"element": "input"})
+    items = doc["dashboard"]["tabs"][0]["items"]
+    guide = Path(__file__).parents[2] / "skills/datalens-dashboard/references/composition.md"
+    section = guide.read_text(encoding="utf-8").split("## Align a heading")[1]
+    heading = json.loads(section.split("```json")[1].split("```")[0])
+    items[:0] = [
+        {"kind": "title", "title": "Summary", "at": [0, 2, 12, 2], "show_in_toc": True},
+        {**heading, "at": [12, 2, 12, 2], "size": "l", "hint": "Units sold."},
+        {"kind": "title", "title": "Summary", "at": [24, 2, 12, 2], "horizontal_alignment": "right",
+         "item_id": "last"},
+    ]
+    original = deepcopy(doc)
+    for edition in ("yacloud", "enterprise"):
+        registry = OperationRegistry.load(edition, version)
+        features = feature_summary(registry)["features"]
+        for method in ("createDashboard", "updateDashboard", "createReport", "updateReport"):
+            assert ("horizontalAlignment" in features[method]) == (edition == "yacloud")
+        result = validate_drafts([doc], installation=edition, registry=registry)
+        if edition == "enterprise":
+            assert not result["ok"] and "native_feature_unavailable" in str(result)
+            continue
+        assert result["ok"], result
+        wire = json.loads(prepare_dashboard_wire(doc, {"workbook_id": "book"}, installation=edition, registry=registry))
+        tab, = wire["entry"]["data"]["tabs"]
+        first, middle, last = [i["data"] for i in tab["items"] if i["type"] == "title"]
+        assert first["showInTOC"] and "horizontalAlignment" not in first
+        assert middle["horizontalAlignment"] == "center" and middle["size"] == "l" and middle["showInTOC"]
+        assert middle["hint"]["text"] == "Units sold" and last["horizontalAlignment"] == "right"
+    assert doc == original
+    items[1]["horizontal_alignment"] = "middle"
+    invalid = validate_drafts([doc], installation="yacloud", registry=OperationRegistry.load("yacloud", version))
+    assert not invalid["ok"] and "horizontalAlignment" in str(invalid)
+
+
 @pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
 def test_installed_rankings_are_visible_together_and_exclude_only_the_list_selector(edition, request):
     guide = Path(__file__).parents[2] / "skills/datalens-dashboard/references/report-decisions.md"

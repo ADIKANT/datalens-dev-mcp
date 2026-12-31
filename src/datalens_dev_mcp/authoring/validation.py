@@ -261,6 +261,22 @@ def validate_drafts(
             elif (prepare_queries and item["status"] == "valid" and item["object_type"] in EDITOR_OBJECT_TYPES
                   and "draft_reference" not in item):
                 _prepare_editor(draft, item, directory, clickhouse_columns, installation, advice_registry)
+        if prepare_queries and any(i["object_type"] == "dashboard" for i in items):
+            from datalens_dev_mcp.dashboard.query_review import tab_workload
+
+            bound = {i["client_ref"]: (d, i) for d, i in zip(resolved, items, strict=True) if i["status"] == "valid"}
+            for draft, item in bound.values():
+                if item["object_type"] != "dashboard" or not isinstance(draft.get("dashboard"), Mapping):
+                    continue
+                rows = tab_workload(draft["dashboard"], bound)
+                item["query_preparation"] = {"tab_workload": rows}
+                if any(r["shared_datasets"] for r in rows):
+                    item["warnings"].append(_error(
+                        "wizard_shared_tab", f"drafts/{item['index']}/dashboard/tabs",
+                        "Несколько виджетов вкладки используют один датасет. В tab_workload указаны потребители. "
+                        "Сверьте запросы чартов, итогов и списков с журналом ClickHouse при открытии вкладки, "
+                        "выборе и сбросе фильтра. Замерьте время до готовности всей вкладки отдельно.",
+                    ))
 
     if destination is not None:
         import hashlib

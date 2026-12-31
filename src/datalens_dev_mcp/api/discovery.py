@@ -174,6 +174,32 @@ def query_fields(registry: OperationRegistry, method: str) -> dict:
     return resolve(registry.get(method)["request_schema"], registry.schemas).get("properties", {})
 
 
+def title_alignments(registry: OperationRegistry, method: str) -> tuple[str, ...]:
+    """Only the title branch of this request can authorize a heading alignment."""
+    dashboard = method.endswith("Dashboard")
+    schema = registry.get(method)["request_schema"]
+    if dashboard:
+        schema = resolve(schema, registry.schemas).get("properties", {}).get("entry", {})
+    schema = resolve(schema, registry.schemas)
+    # Creation combines the content and its destination in allOf.
+    for part in schema.get("allOf", [schema]):
+        content = resolve(part, registry.schemas).get("properties", {}).get("data")
+        if content:
+            break
+    else:
+        return ()
+    for name in ("tabs" if dashboard else "slideGroups", "items"):
+        array = resolve(content, registry.schemas).get("properties", {}).get(name, {})
+        content = resolve(array, registry.schemas).get("items", {})
+    for branch in resolve(content, registry.schemas).get("oneOf", []):
+        properties = resolve(branch, registry.schemas).get("properties", {})
+        if properties.get("type", {}).get("enum") == ["title"]:
+            data = resolve(properties.get("data", {}), registry.schemas)
+            option = data.get("properties", {}).get("horizontalAlignment", {})
+            return tuple(resolve(option, registry.schemas).get("enum", ()))
+    return ()
+
+
 def feature_summary(registry: OperationRegistry) -> dict:
     schemas = registry.schemas
     connectors = schemas.get("ConnectionCreate", {}).get("discriminator", {}).get("mapping", {})
@@ -202,7 +228,10 @@ def feature_summary(registry: OperationRegistry) -> dict:
     }.items():
         for method in ("create" + family, "update" + family):
             if method in operations:
-                features[method] = sorted(feature_keys(registry, method, components=components) & names)
+                selected = feature_keys(registry, method, components=components) & names
+                if family in {"Dashboard", "Report"} and title_alignments(registry, method):
+                    selected.add("horizontalAlignment")
+                features[method] = sorted(selected)
                 if family == "Dashboard":
                     reachable = dependencies(operations[method]["request_schema"], schemas)
                     controls = reachable.get("DashControlElementV2", reachable.get("DashControlElement", {}))

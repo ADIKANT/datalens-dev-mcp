@@ -63,6 +63,10 @@ Review the Dataset and chart references together before use.
 
 ## Check the common SQL
 
+For a grouped dictionary inside a nested `UNION ALL`, the candidate checks every branch, including those after a direct branch. One optional relation can serve equivalent lookups with different local table aliases and missing-value fallbacks. The key order, dictionary query and output mapping must agree. A dependent join, a predicate on the label or a local definition can keep a join in place. Verify the result per branch for missing keys, conflicting names, an empty label and a label containing only spaces.
+
+Include a typed dashboard in the same `prepare_queries=true` call to see [which consumers share a tab](../../datalens-dashboard/references/composition.md#check-the-load-on-each-tab). Compare the original and the candidate using the [ClickHouse query log](../../datalens-sql/references/results.md#measure-a-single-interaction).
+
 After moving a lookup, the candidate can omit its unused `WITH` definition from the root. A reference in another definition or a different union branch keeps it. A shorter query can still read the same bytes. Compare physical reads for the lists, charts and totals at rest, with a filter on the right side of the join and after reset.
 
 `selector_projection.shared_query` counts repeated qualified table names in grouped SQL with joins, supplied chart consumers and tables with totals. It can also appear when the source stays unchanged. Inspect actual statement counts, read bytes, peak memory and overlapping requests on the busiest tab. A table reference alone cannot establish a scan. Check whether moving a join prevents early filtering.

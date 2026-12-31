@@ -382,6 +382,74 @@ def test_move_only_the_last_reference_and_retain_unproven_distincts(tmp_path):
     assert "uniqExact(trim(toString(name)))=1" in right and "WHERE enabled=1" in right
 
 
+def test_later_union_arms_share_only_equivalent_composite_lookups(tmp_path):
+    text, schema = composite_cte()
+    prefix, body = text.split("SELECT s.units", 1)
+    current, history = body.split("UNION ALL")
+    current = "SELECT s.units" + current
+    history, suffix = history.split(") AS f")
+    archive = current.replace("demo.sales", "demo.archive").replace("s.", "h.").replace(" AS s ", " AS h ")
+    # The leading arm is direct. Both later arms use the same dictionary but different fallbacks.
+    archive = archive.replace("''), h.code", "''), 'Archived'").replace("areas AS a", "areas AS b").replace("a.", "b.")
+    sql = f"{prefix}{history} UNION ALL {current} UNION ALL {archive}) AS f{suffix}"
+    item = prepare(tmp_path, draft(sql), clickhouse_columns=schema)
+    assert item["selector_projection"]["fact_joins_removed"] == 2
+    doc = resolve_artifact(item["draft_reference"])
+    ds = doc["dataset"]
+    assert validate_drafts([doc], installation="enterprise")["ok"]
+    fact, labels = [s["parameters"]["subsql"] for s in ds["sources"]]
+    assert "JOIN" not in fact and "demo.areas" not in fact
+    assert labels.count("demo.areas") == 1 and "UNION" not in labels
+    first, second, last = fact.split("UNION ALL")
+    assert first.count("CAST(NULL AS Nullable(String))") == 2 and "h.code AS short_name" in first
+    assert "s.code" in second and "s.country" in second and "'Archived'" in last and "h.country" in last
+    assert fact.count("toDate('{{start_day}}')") == 2
+    (relation,) = ds["relations"]
+    assert not relation["required"] and len(relation["conditions"]) == 2
+    # A filter on the last arm still needs its own join and its CTE definition.
+    filtered = sql.replace("WHERE h.day", "WHERE b.label != 'skip' AND h.day")
+    checked = prepare(tmp_path, draft(filtered), clickhouse_columns=schema)
+    assert checked["selector_projection"]["fact_joins_removed"] == 1
+    root = resolve_artifact(checked["draft_reference"])["dataset"]["sources"][0]["parameters"]["subsql"]
+    assert root.count("LEFT JOIN areas") == 1 and "demo.areas" in root and "WHERE b.label" in root
+    # Reusing the same output is unsafe when the last join maps keys in a different order.
+    swapped = sql.replace("h.country)=b.k1", "h.country)=b.k2").replace("h.code)=b.k2", "h.code)=b.k1")
+    kept = projected(tmp_path / "swapped", draft(swapped), clickhouse_columns=schema)["dataset"]
+    root = kept["sources"][0]["parameters"]["subsql"]
+    assert "LEFT JOIN areas AS b" in root and "LEFT JOIN areas AS a" not in root
+
+
+def test_local_cte_in_another_arm_cannot_be_replaced_with_the_outer_dictionary(tmp_path):
+    text, schema = composite_cte()
+    prefix = text.split("SELECT s.units")[0]
+    first = "SELECT s.units" + text.split("SELECT s.units")[1].split("UNION ALL")[0]
+    original = prefix + first + "UNION ALL " + prefix.split("FROM (")[1].replace("enabled=zone", "enabled=2") + first + ") AS f"
+    ds = projected(tmp_path, draft(original), clickhouse_columns=schema)["dataset"]
+    fact, labels = [s["parameters"]["subsql"] for s in ds["sources"]]
+    assert fact.count("LEFT JOIN areas") == 1 and "enabled=2" in fact
+    assert "enabled=zone" in labels and "enabled=2" not in labels
+
+
+def test_plain_uppercase_keys_require_string_evidence_on_both_sides(tmp_path):
+    text, schema = composite_cte()
+    for col in ("code", "country"):
+        for prefix in ("s.", ""):
+            text = text.replace(f"toString({prefix}{col})", f"upper({prefix}{col})")
+    text = text.replace("trim(toString(name))", "name")
+    tables = schema["connection"]
+    tables["demo.areas"]["country"] = "Nullable(String)"
+    tables["demo.sales"] = {"country": "String", "code": "Nullable(String)", "owner": "String",
+                            "units": "Int32", "day": "Date"}
+    ds = projected(tmp_path, draft(text), clickhouse_columns=schema)["dataset"]
+    root, labels = [s["parameters"]["subsql"] for s in ds["sources"]]
+    assert "upper(s.country)" in root.lower() and "upper(code)" in labels.lower()
+    assert "uniqExact(name)" in labels and "JOIN" not in root
+    for table in ("demo.sales", "demo.areas"):
+        unknown = deepcopy(schema)
+        unknown["connection"][table]["country"] = "FixedString(4)"
+        assert "draft_reference" not in prepare(tmp_path, draft(text), clickhouse_columns=unknown)
+
+
 def test_exact_label_check_has_a_separate_candidate_only_with_string_evidence(tmp_path):
     text, schema = composite_cte()
     original = draft(text)

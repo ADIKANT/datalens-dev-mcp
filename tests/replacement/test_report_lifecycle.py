@@ -65,6 +65,32 @@ def report_site(installation, edition="yacloud", **config):
 
 
 @pytest.mark.parametrize("edition", ["enterprise", "yacloud"])
+def test_title_alignment_is_checked_only_when_changed(installation, edition):
+    site, doc = report_site(installation, edition)
+    heading = doc["data"]["slideGroups"][0]["items"][0]
+    heading.update(type="title")
+    heading["data"]["size"] = "m"
+    target = {"object_type": "report", "object_id": "report"}
+    edit = {"group_id": "slide", "item_id": "t", "data": {"horizontalAlignment": "center"}}
+    patch = {"edits": [edit]}
+    diff = site.invoke("object_diff", **target, report_patch=patch)
+    change = {**target, "expected_revision": "draft", "report_patch": patch}
+    saved = site.invoke("object_update", changes=[change], operation_id="align")
+    if edition == "yacloud":
+        assert diff["ok"] and saved["results"][0]["write_verified"]
+        data = doc["data"]["slideGroups"][0]["items"][0]["data"]
+        assert data == {**heading["data"], "horizontalAlignment": "center"}
+    else:
+        assert not diff["ok"] and "native_feature_unavailable" in diff["error"]
+        assert saved["results"][0]["dispatch_state"] == "not_dispatched"
+        assert all(method == "getReport" for method, _ in site.calls)
+        # An unknown setting already on a self-managed instance survives a text edit.
+        heading["data"]["horizontalAlignment"] = "center"
+        edit["data"] = {"text": "Current"}
+        assert site.invoke("object_diff", **target, report_patch=patch)["ok"]
+
+
+@pytest.mark.parametrize("edition", ["enterprise", "yacloud"])
 def test_report_branch_rereads_published_revision_and_preserves_manual_state(installation, edition):
     site, doc = report_site(installation, edition)
     target = {"object_type": "report", "object_id": "report"}

@@ -24,6 +24,7 @@ from datalens_dev_mcp.authoring.artifacts import resolve_artifact
 from datalens_dev_mcp.editor.formatting import EDITOR_TYPES, format_editor_payload
 from datalens_dev_mcp.editor.validation import TAB_FIELDS as _EDITOR_ARTIFACT_TABS
 from datalens_dev_mcp.objects.relations import object_identity
+from datalens_dev_mcp.objects.values import json_equal as _json_equal
 from datalens_dev_mcp.operation_store import OperationStore, normalize_operation
 
 _PROMOTABLE_VIEWS = EDITOR_TYPES | {"wizard_chart", "dashboard", "dash"}
@@ -129,21 +130,6 @@ def semantic_diff(current: Any, proposed: Any, path: str = "", *, address_items:
     return (
         [] if _json_equal(current, proposed) else [{"path": path or "/", "before": deepcopy(current), "after": deepcopy(proposed)}]
     )
-
-
-def _json_equal(current: Any, proposed: Any) -> bool:
-    # Python equates True with 1, including inside lists. These are different
-    # JSON values and cannot authorize skipping a requested change.
-    # JSON has one number type: providers may serialize SDK 18.0 as 18.
-    if type(current) in (int, float) and type(proposed) in (int, float):
-        return current == proposed
-    if type(current) is not type(proposed):
-        return False
-    if isinstance(current, dict):
-        return current.keys() == proposed.keys() and all(_json_equal(value, proposed[key]) for key, value in current.items())
-    if isinstance(current, list):
-        return len(current) == len(proposed) and all(_json_equal(a, b) for a, b in zip(current, proposed))
-    return current == proposed
 
 
 _ENTRY_KEYS = frozenset({

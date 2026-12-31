@@ -1,6 +1,6 @@
 {
   "name": "datalens-dev-mcp",
-  "version": "1.23.2",
+  "version": "1.24.0",
   "description": "Develop and maintain Yandex DataLens objects with typed operations and reusable visual recipes.",
   "author": {
     "name": "ADIKANT",
