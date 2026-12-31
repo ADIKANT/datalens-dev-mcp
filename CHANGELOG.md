@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.24.0
+
+- Refresh the Cloud documentation index through December 31. No new Public API methods or permission changes.
+- Align native dashboard and report headings when the active schema supports it. Preserve neighboring widgets and existing provider extensions on edits.
+- Set Wizard bar spacing within and between categories, including normalized charts. Customize markers by measure or dimension value without changing labels, dashes or colors.
+- Link an Editor table heading independently of row links and exported values. Advise on URL target literals and Enterprise compatibility without blocking drafts.
+- Check grouped dictionaries in every aligned ClickHouse UNION ALL branch. Reuse a verified composite lookup across aliases while preserving local fallbacks and filter-dependent joins.
+- Report default chart views, totals, lists and shared Wizard Datasets per typed dashboard tab during query preparation. Include a query log example for measuring individual interactions.
+
+## 1.23.2
+
+- Check workbook metadata separately from entry inventory. Match Wizard charts to their referenced Dataset imports and review repeated table references and alternative label checks.
+
 ## 1.23.1
 
 - Include the client request duration in a successful chart data response so one read can check both values and time. Keep timing-only calls free of data and files.
