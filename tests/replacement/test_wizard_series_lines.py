@@ -267,6 +267,31 @@ def test_incompatible_settings_fail_before_provider_write(edition, setting, patc
     assert setting in item["error"] and not writer.backend.calls
 
 
+@pytest.mark.parametrize(("kind", "setting", "section", "number"), [
+    ("column", "barPadding", ("chartSettings", "barSettings"), 0),
+    ("line", "radius", ("shapes", "settings", "lineSettings", "Target", "markers"), 1),
+])
+def test_numeric_settings_cannot_be_replaced_by_booleans(kind, setting, section, number, tmp_path, monkeypatch):
+    from test_wizard_label_placement import editor
+
+    from datalens_dev_mcp import server
+
+    def body(value):
+        part = {setting: value}
+        for key in reversed(section):
+            part = {key: part}
+        return {"data": {"visualization": {"type": kind, **part}}}
+
+    writer = editor(tmp_path, monkeypatch, "yacloud", body(number))
+    assert not server.dl_object_diff("wizard_chart", "chart", body(float(number)))["changes"]
+    patch = body(bool(number))
+    with pytest.raises(ValueError, match=setting):
+        server.dl_object_diff("wizard_chart", "chart", patch)
+    change = {"object_type": "wizard_chart", "object_id": "chart", "patch": patch, "expected_revision": "rev"}
+    item = writer.update_objects([change])["results"][0]
+    assert item["dispatch_state"] == "not_dispatched" and setting in item["error"] and not writer.backend.calls
+
+
 @pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
 def test_discover_line_contract_in_public_tools(edition):
     from datalens_dev_mcp import server

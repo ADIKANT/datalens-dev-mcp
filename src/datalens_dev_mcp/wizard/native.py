@@ -9,6 +9,7 @@ from typing import Any
 
 from datalens_dev_mcp.api.schemas import OperationRegistry, ProviderValidator, resolve
 from datalens_dev_mcp.assets.hints import hint_text
+from datalens_dev_mcp.objects.values import json_equal
 from datalens_dev_mcp.wizard.roundtrip import validate_layer_ids
 
 WIZARD_VISUALIZATIONS = frozenset({
@@ -751,7 +752,7 @@ def _line_changes(current, previous):
         return current
     edits = {}
     for key, value in current.items():
-        if key in previous and value == previous[key]:
+        if key in previous and json_equal(value, previous[key]):
             continue
         edit = _line_changes(value, previous.get(key))
         if edit != {} or not isinstance(previous.get(key), dict):
@@ -776,7 +777,7 @@ def validate_native_change(before: JSON, after: JSON, registry: OperationRegistr
 
     datasets = at(saved, "sources.datasetsIds")
     rebound = datasets != at(original, "sources.datasetsIds")
-    if not isinstance(target, dict) or (current == target and not rebound):
+    if not isinstance(target, dict) or (not rebound and json_equal(current, target)):
         return
     if any(at(current, key) != at(target, key) for key in ("type", "layers", "selectedLayerId")):
         validate_layer_ids(target)
@@ -805,7 +806,7 @@ def validate_native_change(before: JSON, after: JSON, registry: OperationRegistr
             settings, previous = at(proposed, parent), at(prev, parent)
             if isinstance(settings, Mapping) and key in settings and (
                 proposed.get("type") != prev.get("type") or not isinstance(previous, Mapping)
-                or key not in previous or previous[key] != settings[key] or type(previous[key]) is not type(settings[key])
+                or key not in previous or not json_equal(previous[key], settings[key])
             ):
                 _check(schema, path, settings[key], registry)
         for axis in ("x", "y", "y2"):
@@ -817,13 +818,13 @@ def validate_native_change(before: JSON, after: JSON, registry: OperationRegistr
                      *selection, "labels.settings.overlap", "labels.settings.totals", "metricComparison", "shapes.settings"):
             value = at(proposed, path)
             old = at(prev, path)
-            if value is None or (value == old and not (rebound and path == "metricComparison")):
+            if value is None or (json_equal(value, old) and not (rebound and path == "metricComparison")):
                 continue
             if path == "shapes.settings":
                 if not isinstance(value, dict):
                     raise ValueError("wizard/shapes.settings: expected an object")
                 prior = old if isinstance(old, Mapping) else {}
-                changes = {k: v for k, v in value.items() if k not in prior or prior[k] != v}
+                changes = {k: v for k, v in value.items() if k not in prior or not json_equal(prior[k], v)}
                 if "mountedShapes" in changes:
                     _check_dashes(changes["mountedShapes"], prior.get("mountedShapes"))
                 for key in ("lineSettings", "markers"):
