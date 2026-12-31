@@ -23,6 +23,32 @@ def formula_references(formula: str) -> list[str]:
     return re.findall(r"\[([^\]]+)\]", _formula_code(formula, retain_fields=True))
 
 
+def url_target_status(formula: str) -> str | None:
+    """Only a complete, literal third argument can be checked without rows."""
+    if "URL" not in formula.upper():
+        return None
+    # Mask strings, comments and fields without changing delimiter offsets.
+    calls: list[list[int] | None] = []
+    status = None
+    for token in re.finditer(r"\bURL\s*\(|[(),]", _formula_code(formula), re.IGNORECASE):
+        if token[0].endswith("("):
+            calls.append([] if len(token[0]) > 1 else None)
+        elif calls and token[0] == ",":
+            if calls[-1] is not None:
+                calls[-1].append(token.end())
+        elif calls:
+            commas = calls.pop()
+            if commas is None or len(commas) != 2:
+                continue
+            status = "explicit"
+            arg = formula[commas[-1]:token.start()]
+            arg = _FORMULA_NONCODE.sub(lambda m: " " if m[0].startswith(("--", "//", "/*")) else m[0], arg).strip()
+            if (arg.startswith(("'", '"')) and _FORMULA_NONCODE.fullmatch(arg)
+                    and arg[1:-1] not in {"_blank", "_self", "_auto"}):
+                return "invalid_literal"
+    return status
+
+
 def changes_group_scope(formula: str) -> bool:
     """Detect cross-group calculations, ignoring field names and literals."""
     code = _formula_code(formula)

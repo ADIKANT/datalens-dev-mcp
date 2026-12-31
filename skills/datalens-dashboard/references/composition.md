@@ -381,6 +381,24 @@ A group view can carry `params`, `hint`, `description`, `enable_action_params`, 
 
 Edit one existing view through `dashboard_patch.tabs[].items.update[].charts`. Each `update` entry contains the **native widget-tab ID** and a `patch`. `add` needs a complete native tab and `remove` takes native IDs. Retain one `isDefault`, preserve unrelated params and review any ignore edges before removing a view.
 
+## Align a heading
+
+For a standalone [title widget](https://yandex.cloud/ru/docs/datalens/operations/dashboard/add-title) check `horizontalAlignment` on the active create or update method. A new Cloud title defaults to left alignment. Omit the setting to inherit the default. The other choices are `center` and `right`.
+
+```json
+{"kind":"title","item_id":"section","title":"Sales","at":[0,0,36,2],"horizontal_alignment":"center","show_in_toc":true}
+```
+
+On an existing title, address its tab and item in `dashboard_patch` and use `patch.data.horizontalAlignment`. For a report use `report_patch.edits[].data.horizontalAlignment` on the title in its own slide group. Preserve text, hint, table of contents, colors and layout. Check the heading at narrow and wide widths. In Cloud full screen hides the navigation and page controls. Exit with Escape to verify the normal view too.
+
+## Check the load on each tab
+
+For a new build, include the typed dashboard, charts and Datasets together in `dl_editor_validate` with `prepare_queries=true` and a private absolute `output_dir`. Bind `chart_id` and `dataset_id` via `$object_ref`. Read `query_preparation.tab_workload` on the dashboard item. The check leaves the layout and selector targets unchanged.
+
+- `tab_index` and `dataset_index` count from zero in the tab array and draft batch respectively. With a shared saved Dataset, locate its binding via `first_chart_index`. Saved chart IDs without a draft count as `unresolved_views` even when an ID happens to equal a local name.
+- A group contributes its default view. Without an explicit default use the first in display order. Inspect `alternate_views` separately. Check `dataset_lists`, `external_selectors` and `tables_with_totals` on each tab. A list shared across tabs contributes to each tab on which it appears.
+- Start with `shared_datasets` where several charts, totals and lists may compete. These are declarations. Lazy loading, caches, more than one SQL statement per chart and an Apply button can all change actual execution. [Measure each interaction](../../datalens-sql/references/results.md#measure-a-single-interaction), including activation of alternate views, selection and reset.
+
 ## Insight sources and targeted checks
 
 Use an [insight widget](https://yandex.cloud/ru/docs/datalens/operations/dashboard/add-ai) only for an explicit analysis request. Saving or opening the dashboard can trigger model processing of the selected chart data. Check source permissions, model policy and data boundaries before saving. Respect internal-only processing. Never enable the assistant or external models during an unrelated layout change.

@@ -201,8 +201,12 @@ def test_bundled_insight_uses_the_example_view_and_native_id(edition):
     from datalens_dev_mcp.api.sdk_adapter import prepare_dashboard_wire
 
     guide = (CATALOG / "datalens-dashboard/references/composition.md").read_text()
-    example = guide.split("## Native placement")[1].split("## Reports")[0]
-    items, insight = [json.loads(part.split("```")[0]) for part in example.split("```json")[1:]]
+    def example(heading):
+        section = guide.split("## " + heading, 1)[1].split("\n## ", 1)[0]
+        return json.loads(section.split("```json", 1)[1].split("```", 1)[0])
+
+    items = example("Native placement")
+    insight = example("Insight sources")
     draft = {
         "object_type": "dashboard",
         "name": "Example",

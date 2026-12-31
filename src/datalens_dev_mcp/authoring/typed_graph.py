@@ -300,7 +300,7 @@ def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: st
                     "chart_group": {"charts", "show_title", "size"} | STYLES,
                     "external_selector": {"chart_id", "defaults", "show_on_tabs", "consumers"},
                     "neuro_widget": {"prompt", "sources", "show_title", "show_actions"} | STYLES,
-                    "title": {"text_color", "size", "show_in_toc", "hint", "auto_height"} | STYLES,
+                    "title": {"text_color", "size", "show_in_toc", "hint", "auto_height", "horizontal_alignment"} | STYLES,
                     "text": {"text", "size", "auto_height"} | STYLES,
                     "image": {"src", "alt", "preserve_aspect_ratio", "size"} | STYLES,
                 }.get(kind, set())
@@ -379,6 +379,7 @@ def dashboard_builder(client: Any, specification: Mapping[str, Any], *, name: st
             elif kind == "title":
                 if not isinstance(title, str) or not title:
                     raise ValueError("dashboard title item requires title")
+                has_extensions |= "horizontal_alignment" in item
                 tab.add_title(title, item_id=item_id, at=at, **item_style(item),
                               **{k: hint_text(item[k]) if k == "hint" else item[k]
                                  for k in ("size", "show_in_toc", "hint", "auto_height") if k in item})

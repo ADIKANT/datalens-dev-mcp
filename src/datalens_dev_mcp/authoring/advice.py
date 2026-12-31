@@ -30,8 +30,8 @@ def _ambiguous_months(bindings: Mapping) -> bool:
                                     for s in labels) and len(set(labels)) > 1)
 
 
-def _context_advice(draft, add):
-    from datalens_dev_mcp.dataset.contracts import formula_references
+def _formula_advice(draft, add, enterprise):
+    from datalens_dev_mcp.dataset.contracts import formula_references, url_target_status
     from datalens_dev_mcp.dataset.system_parameters import CLOUD_CONTEXT, template_keys
 
     def check(names, path):
@@ -43,17 +43,30 @@ def _context_advice(draft, add):
 
     prefix = "dataset/" if "dataset" in draft else "snapshot/dataset/"
     dataset = _mapping(draft.get("dataset") or _mapping(draft.get("snapshot")).get("dataset"))
-    sources = [(f"sources/{i}", s) for i, s in enumerate(_array(dataset.get("sources")))]
-    sources.append(("source", dataset.get("source")))
-    for path, source in sources:
-        for key, value in _mapping(_mapping(source).get("parameters")).items():
-            check(template_keys(value), f"{prefix}{path}/parameters/{key}")
+    if enterprise:
+        sources = [(f"sources/{i}", s) for i, s in enumerate(_array(dataset.get("sources")))]
+        sources.append(("source", dataset.get("source")))
+        for path, source in sources:
+            for key, value in _mapping(_mapping(source).get("parameters")).items():
+                check(template_keys(value), f"{prefix}{path}/parameters/{key}")
     for path, rows in (("wizard/local_fields", _mapping(draft.get("wizard")).get("local_fields")),
                        (prefix + "fields", dataset.get("fields")), (prefix + "result_schema", dataset.get("result_schema"))):
         for index, row in enumerate(_array(rows)):
             text = _mapping(row).get("formula")
-            if isinstance(text, str) and "_sys." in text:
-                check(formula_references(text), f"{path}/{index}/formula")
+            if not isinstance(text, str):
+                continue
+            location = f"{path}/{index}/formula"
+            if enterprise and "_sys." in text:
+                check(formula_references(text), location)
+            target = url_target_status(text)
+            if target == "invalid_literal":
+                add("url_target_literal", location,
+                    "В Cloud третий аргумент URL принимает строки '_blank', '_self' и '_auto'. "
+                    "Можно также указать NEW_TAB, THIS_TAB или AUTO_TAB без кавычек.")
+            elif enterprise and target:
+                add("url_target_unverified", location,
+                    "Проверьте поддержку третьего аргумента URL в этой версии Enterprise. "
+                    "Откройте ссылку в нужном режиме просмотра и проверьте выбор вкладки.")
 
 
 def _window_date_advice(draft, wizard, add):
@@ -141,10 +154,10 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
         if text and text != previous.get(name):
             result.extend(source_advice(text, f"{prefix}tabs/{name}"))
     snapshot = _mapping(draft.get("snapshot"))
-    if registry is not None and ("dataset" in draft or "dataset" in snapshot or "wizard" in draft):
+    if "dataset" in draft or "dataset" in snapshot or "wizard" in draft:
         method = "createWizardChart" if "wizard" in draft else "validateDataset"
-        if registry.catalog()["operations"].get(method, {}).get("installation") == "enterprise":
-            _context_advice(draft, add)
+        enterprise = registry is not None and registry.catalog()["operations"].get(method, {}).get("installation") == "enterprise"
+        _formula_advice(draft, add, enterprise)
     if "dataset" in draft or "dataset" in snapshot:
         from datalens_dev_mcp.dataset.contracts import dataset_sql_warnings
 
@@ -184,6 +197,13 @@ def advice(draft: Mapping, *, current: Mapping | None = None, prefix: str = "", 
         ):
             add("widget_hint_missing", "placement/hint", "Укажите методику расчета в подсказке виджета.")
         bindings = _mapping(draft.get("bindings"))
+        if (draft.get("recipe_id") == "editor_table"
+                and any("header_link" in _mapping(c) for c in _array(bindings.get("columns")))
+                and registry is not None
+                and registry.catalog()["operations"].get("createEditorChart", {}).get("installation") == "enterprise"):
+            add("editor_header_link_unverified", "bindings/columns",
+                "Проверьте поддержку markup в заголовке таблицы на этой версии Enterprise. "
+                "Сверьте переход по заголовку и подпись столбца в выгрузке.")
         editor_display(draft.get("recipe_id"), bindings, contract, add)
         if (bindings.get("view") in ("grouped_bar", "stacked_100") and bindings.get("row_fields")
                 and not bindings.get("sort") and not bindings.get("category_order")

@@ -158,3 +158,31 @@ def test_cloud_context_names_are_reviewed_on_enterprise_without_exposing_the_for
     second["wizard"]["local_fields"][0]["formula"] = 'CONCAT([_sys.user_language], "[_sys.user_id]")'
     result = installation("enterprise").invoke("editor_validate", drafts=[second])
     assert result["ok"] and "system_parameter_unverified" not in str(result["warnings"])
+
+
+def test_url_target_review_distinguishes_literals_expressions_and_editions(installation):
+    from test_native_wizard import draft as wizard
+
+    dataset = conditional_dataset()
+    field = next(f for f in dataset["dataset"]["fields"] if f["guid"] == "display")
+    field["formula"] = """URL(CONCAT("https://example.org/?q=,", [Code]), [Safe label], /* mode */ 'private-input')"""
+    local = {"guid": "link", "type": "DIMENSION", "title": "Link", "data_type": "string"}
+    formulas = [
+        """URL("a,b", "text", NEW_TAB)""", """url("/", "text", "_self")""",
+        """URL("/", "text", IF(1=1, '_auto', '_blank'))""",
+        """URL("/", "a,b") /* URL("/", "a", "bad") */""", """'URL(1,2,"bad")'""",
+    ]
+    chart = wizard("line", local_fields=[dict(local, guid=f"link{i}", title=f"Link {i}", formula=f)
+                                         for i, f in enumerate(formulas)])
+    drafts = [dataset, chart]
+    before = deepcopy(drafts)
+    for edition in ("yacloud", "enterprise"):
+        site = installation(edition)
+        review = site.invoke("editor_validate", drafts=drafts)
+        assert review["ok"] and not site.calls and drafts == before, review
+        warnings = [w for w in review["warnings"] if w["code"].startswith("url_target")]
+        assert warnings[0]["code"] == "url_target_literal" and warnings[0]["path"].endswith("/formula")
+        assert "private-input" not in str(warnings)
+        assert [w["path"] for w in warnings[1:]] == (
+            [f"drafts/1/wizard/local_fields/{i}/formula" for i in range(3)] if edition == "enterprise" else []
+        )

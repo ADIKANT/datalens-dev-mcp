@@ -8,7 +8,7 @@ from copy import deepcopy
 from datalens_sdk import ThemedColor
 
 from datalens_dev_mcp.api.schemas import OperationRegistry, ProviderValidator
-from datalens_dev_mcp.dashboard.references import compile_insights
+from datalens_dev_mcp.dashboard.references import check_title_alignment, compile_insights
 
 COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 STYLES = {"background", "border_radius", "pinned"}
@@ -136,6 +136,16 @@ def apply_action_targets(tab: dict, spec: Mapping) -> None:
 
 
 def complete_tab(tab: dict, spec: Mapping, registry: OperationRegistry) -> None:
+    titles = [item for item in spec["items"] if item["kind"] == "title"]
+    if any("horizontal_alignment" in item for item in titles):
+        # The SDK assigns IDs to unnamed titles and moves shared controls out of items.
+        native = [item for item in tab["items"] if item["type"] == "title"]
+        for source, target in zip(titles, native, strict=True):
+            if "horizontal_alignment" in source:
+                if source.get("item_id") and source["item_id"] != target["id"]:
+                    raise ValueError("Dashboard title ID changed during conversion")
+                target["data"]["horizontalAlignment"] = source["horizontal_alignment"]
+        check_title_alignment(native, (), registry, "createDashboard")
     if "fixed_header_collapsed_default" in spec:
         value = spec["fixed_header_collapsed_default"]
         support = registry.schemas.get("DashTabV2", {}).get("properties", {}).get("settings", {})

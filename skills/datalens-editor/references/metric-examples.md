@@ -49,7 +49,8 @@ Follow the [Editor table contract](https://yandex.cloud/ru/docs/datalens/charts/
     "client_ref": "exceptions",
     "object_name": "Отклонения по товарам",
     "columns": [
-      {"key": "product", "label": "Товар", "link": {"field": "key", "template": "https://example.org/item/{value}"}},
+      {"key": "product", "label": "Товар", "header_link": {"url": "https://example.org/catalog", "target": "_blank"},
+       "link": {"field": "key", "template": "https://example.org/item/{value}"}},
       {"key": "gap", "label": "К плану, кг", "kind": "delta", "data_bar": true, "hint": "Объем поставок за вычетом плана."}
     ],
     "prepared_data": {"rows": [
@@ -60,7 +61,9 @@ Follow the [Editor table contract](https://yandex.cloud/ru/docs/datalens/charts/
 }
 ```
 
-Check the negative and positive extents, the numerical sort, the second row without a link and the exported columns. Confirm the destination before using real links. Keep totals numeric and compute non-additive totals at the source.
+In Cloud the heading opens the catalog and the first row opens its own item. `header_link.url` takes a fixed HTTPS address or a path starting with a single slash. Set `text` to change the visible link while keeping the export label. Omit `target` for the native `_auto` behavior. The other choices are `_blank` and `_self`. On an existing Enterprise installation check support for `head[].markup` before relying on this navigation.
+
+Check both destinations, the negative and positive extents, the numerical sort, the second row without a link and the exported columns. Keep totals numeric and compute non-additive totals at the source.
 
 ## Row coverage
 

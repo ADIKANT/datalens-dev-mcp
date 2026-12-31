@@ -106,6 +106,45 @@ def test_native_totals_and_overlap():
     assert not validate_drafts([draft("column_100p", stack_totals="on")])["ok"]
 
 
+@pytest.mark.parametrize("edition", ["yacloud", "enterprise"])
+def test_native_column_spacing_preserves_grouping_and_normalization(edition):
+    from datalens_dev_mcp.api.schemas import OperationRegistry
+    from datalens_dev_mcp.wizard.native import validate_native_change, wizard_features
+
+    registry = OperationRegistry.load(edition)
+    for kind in ("bar", "column", "bar_100p", "column_100p"):
+        axis = "x" if kind.startswith("bar") else "y"
+        roles = draft(kind)["wizard"]["roles"]
+        roles[axis].append(SECOND["guid"])
+        original = visual(kind, edition, roles=roles)
+        native = {"barPadding": 0, "groupPadding": 24.5}
+        result = visual(kind, edition, roles=roles, bar_padding=0, group_padding=24.5)
+        assert result == visual(kind, edition, roles=roles, chartSettings={"barSettings": native})
+        assert result["chartSettings"].pop("barSettings") == native and result == original
+        features = wizard_features(kind, registry)["settings"]
+        assert features["chartSettings.barSettings.groupPadding"] == [
+            {"minimum": 0, "maximum": 100, "type": "number"}, {"enum": ["auto"], "type": "string"}
+        ]
+        assert ("chartSettings.barSettings.overlap" in features) == ("100p" not in kind)
+    overlap = {"enabled": True, "width": 70, "opacity": 40}
+    options = {"roles": {"x": [DATE["guid"]], "y": [REVENUE["guid"], SECOND["guid"]]},
+               "bar_overlap": overlap, "bar_padding": "auto", "group_padding": 100}
+    bars = visual("column", edition, **options)
+    settings = bars["chartSettings"]["barSettings"]
+    assert settings == {"barPadding": "auto", "groupPadding": 100, "overlap": overlap}
+    settings["future"] = {"opaque": 1}
+    before = {"data": {"visualization": deepcopy(bars)}}
+    settings["groupPadding"] = 30
+    validate_native_change(before, {"data": {"visualization": bars}}, registry)
+    for bad in (-1, 101, True, "25%", None):
+        settings["groupPadding"] = bad
+        with pytest.raises(ValueError, match="groupPadding"):
+            validate_native_change(before, {"data": {"visualization": bars}}, registry)
+    assert not validate_drafts([draft("line", group_padding=5)], registry=registry)["ok"]
+    duplicate = draft("bar", bar_padding=4, chartSettings={"barSettings": {"barPadding": 4}})
+    assert not validate_drafts([duplicate], registry=registry)["ok"]
+
+
 @pytest.mark.parametrize("color", ["#efC", "#aaBBcc", "#000", "#abcd", "#a!b", "red"])
 def test_custom_metric_color_is_checked_as_hex(color):
     opts = {"items": [SECOND], "settings": {"negativeColor": {"type": "custom", "color": color}}}

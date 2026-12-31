@@ -18,11 +18,12 @@ WIZARD_VISUALIZATIONS = frozenset({
 })
 NATIVE_SETTINGS = frozenset({
     "metricComparison", "metric_comparison", "direction", "line_settings", "shapes",
-    "bar_overlap", "bar_mode", "tooltip_sum", "stack_totals", "labels", "legend_position", "legendPosition",
+    "bar_overlap", "bar_mode", "bar_padding", "group_padding", "tooltip_sum", "stack_totals", "labels",
+    "legend_position", "legendPosition",
     "chartSettings", "gradient", "layers", "filters", "axis_visibility", "axis_settings", "formats",
     "palette", "row_count", "description", "area_fill", "point_label_precision",
     "indicator_style", "dimension_colors", "point_size_range", "column_styles", "series_titles", "measure_dashes",
-    "selected_layer_id", "expected_sources", "dimension_shapes", "additional_values",
+    "selected_layer_id", "expected_sources", "dimension_shapes", "additional_values", "measure_markers",
 })
 WIRE_TYPES = {
     "indicator": "metric", "bar_100p": "bar100p", "column_100p": "column100p",
@@ -49,30 +50,46 @@ def _check_dashes(styles: Mapping, previous: Mapping | None = None, *, path="sha
             raise ValueError(f"wizard/{path}: named series require a supported style ({', '.join(sorted(_LINE_STYLES))})")
 
 
-def _measure_dashes(spec: Mapping, fields: Mapping | None, settings: JSON) -> dict:
-    if "measure_dashes" not in spec:
+def _measure_shapes(spec: Mapping, fields: Mapping | None, settings: JSON, kind: str) -> dict:
+    if "measure_dashes" not in spec and "measure_markers" not in spec:
         return {}
-    if "mountedShapes" not in settings.get("properties", {}):
+    path = "measure_dashes" if "measure_dashes" in spec else "measure_markers"
+    if "measure_dashes" in spec and "mountedShapes" not in settings.get("properties", {}):
         raise ValueError("native_feature_unavailable: wizard/measure_dashes needs shapes.settings.mountedShapes")
     roles = spec.get("roles", {})
-    if roles.get("shapes") or roles.get("colors") or "gradient" in spec:
-        raise ValueError("wizard/measure_dashes: a split dimension or gradient conflicts with Measure Names")
-    styles = spec["measure_dashes"]
-    _check_dashes(styles, path="measure_dashes")
+    if kind != "line" or roles.get("shapes") or roles.get("colors") or "gradient" in spec:
+        raise ValueError(f"wizard/{path}: use a line with Measure Names and no split dimension or gradient")
     measures = [guid for axis in ("y", "y2") for guid in roles.get(axis, ())]
-    if len(styles) < 2 or len(styles) != len(measures) or set(styles) != set(measures):
-        raise ValueError("wizard/measure_dashes: assign each of two or more distinct y/y2 measures once")
-    if fields is None:
-        return {}
+    assigned = set(measures)
+    if len(assigned) < 2 or len(assigned) != len(measures):
+        raise ValueError(f"wizard/{path}: assign two or more distinct y/y2 measures")
+    styles = spec.get("measure_dashes", {})
+    markers = spec.get("measure_markers", {})
+    if "measure_dashes" in spec:
+        _check_dashes(styles, path="measure_dashes")
+        if set(styles) != assigned:
+            raise ValueError("wizard/measure_dashes: assign each y/y2 measure once")
+    if "measure_markers" in spec and (not isinstance(markers, Mapping) or not markers or set(markers) - assigned):
+        raise ValueError("wizard/measure_markers: select one or more assigned y/y2 measures by GUID")
+    if any(style == {} for style in markers.values()):
+        raise ValueError("wizard/measure_markers: supply at least one setting per series")
     titles = spec.get("series_titles", {})
-    named = {}
-    for guid, line in styles.items():
-        _measure(guid, fields, "measure_dashes")
-        title = titles.get(guid, fields[guid]["title"])
-        if not isinstance(title, str) or not title.strip() or title in named:
-            raise ValueError("wizard/measure_dashes: distinct displayed measure names required")
-        named[title] = line
-    return named
+    # Unbound validation still checks the marker values. Only a bound chart is serialized.
+    names = {}
+    for guid in measures:
+        _measure(guid, fields, path)
+        title = titles.get(guid, fields[guid]["title"] if fields else guid)
+        if not isinstance(title, str) or not title.strip():
+            raise ValueError(f"wizard/{path}: distinct displayed measure names required")
+        names[guid] = title
+    if len(set(names.values())) != len(names):
+        raise ValueError(f"wizard/{path}: distinct displayed measure names required")
+    result = {}
+    if styles:
+        result["mountedShapes"] = {names[k]: v for k, v in styles.items()}
+    if markers:
+        result["lineSettings"] = {names[k]: {"markers": deepcopy(v)} for k, v in markers.items()}
+    return result
 
 
 def closed(value: Any, fields: set[str], path: str) -> JSON:
@@ -98,14 +115,44 @@ def _branch(registry: OperationRegistry, kind: str, *, layer: bool = False) -> J
 
 def _path(schema: JSON, path: str, registry: OperationRegistry) -> JSON:
     for field in path.split("."):
-        schema = resolve(schema, registry.schemas).get("properties", {}).get(field, {})
+        node = resolve(schema, registry.schemas)
+        schema = node.get("additionalProperties", {}) if field == "*" else node.get("properties", {}).get(field, {})
+        if not isinstance(schema, dict):
+            return {}
     return resolve(schema, registry.schemas)
+
+
+def _line_fields(settings: JSON, value: JSON, registry: OperationRegistry) -> None:
+    """Close the nested property maps. The parent validator checks all values once."""
+    def markers(style, contract, path):
+        if "markers" not in style:
+            return
+        supported = _path(contract, "markers", registry)
+        if not supported:
+            raise ValueError(f"native_feature_unavailable: wizard/{path}/markers")
+        marker = closed(style["markers"], set(supported["properties"]), path + "/markers")
+        if any(isinstance(v, float) and not math.isfinite(v) for v in marker.values()):
+            raise ValueError(f"wizard/{path}/markers: supply a marker setting with valid values")
+
+    markers(value, settings, "shapes.settings")
+    if not isinstance(value.get("lineSettings"), dict):
+        return
+    line = _path(settings, "lineSettings.*", registry)
+    path = "shapes.settings/lineSettings"
+    for name, style in value["lineSettings"].items():
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"wizard/{path} requires a nonempty series name")
+        if isinstance(style, dict):
+            markers(style, line, path)
+        closed(style, set(line.get("properties", {})), path)
 
 
 def _check(schema: JSON, path: str, value: Any, registry: OperationRegistry) -> None:
     target = _path(schema, path, registry)
     if not target:
         raise ValueError(f"native_feature_unavailable: wizard/{path} is not in this visualization contract")
+    if path.startswith("chartSettings.barSettings.") and isinstance(value, float) and not math.isfinite(value):
+        raise ValueError(f"wizard/{path}: expected a finite percentage or auto")
     if path == "colors.settings.fill":
         value = closed(value, {"type", "opacity"}, path)
         opacity = value.get("opacity")
@@ -113,8 +160,8 @@ def _check(schema: JSON, path: str, value: Any, registry: OperationRegistry) -> 
             raise ValueError(f"wizard/{path}/opacity: expected a percentage from 0 to 100")
     if isinstance(value, dict) and not path.endswith(".settings.axisModeMap"):
         closed(value, set(target.get("properties", {})), path)
-        if path == "shapes.settings" and "markers" in value:
-            _check(schema, path + ".markers", value["markers"], registry)
+        if path == "shapes.settings":
+            _line_fields(target, value, registry)
     validator = ProviderValidator({"components": {"schemas": registry.schemas}, "allOf": [target]})
     error = next(validator.iter_errors(value), None)
     if error:
@@ -314,6 +361,7 @@ def _options(spec: Mapping) -> dict:
     for field, path in {
         "metricComparison": "metricComparison", "metric_comparison": "metricComparison",
         "line_settings": "shapes.settings", "stack_totals": "labels.settings.totals",
+        "bar_padding": "chartSettings.barSettings.barPadding", "group_padding": "chartSettings.barSettings.groupPadding",
         "bar_overlap": "chartSettings.barSettings.overlap", "legendPosition": "chartSettings.legendPosition",
         "legend_position": "chartSettings.legendPosition", "tooltip_sum": "chartSettings.tooltipSum",
     }.items():
@@ -338,8 +386,11 @@ def _options(spec: Mapping) -> dict:
         if "legendPosition" in chart:
             add("chartSettings.legendPosition", chart["legendPosition"])
         if "barSettings" in chart:
-            bar = closed(chart["barSettings"], {"overlap"}, "chartSettings/barSettings")
-            add("chartSettings.barSettings.overlap", bar.get("overlap"))
+            bar = closed(chart["barSettings"], {"overlap", "groupPadding", "barPadding"}, "chartSettings/barSettings")
+            if not bar:
+                raise ValueError("wizard/chartSettings/barSettings: expected at least one setting")
+            for key, value in bar.items():
+                add("chartSettings.barSettings." + key, value)
     if "gradient" in spec:
         kind = spec.get("visualization")
         roles = spec.get("roles", {})
@@ -410,24 +461,28 @@ def _manual_categories(spec, fields, kind, schema, registry, options):
     if (kind != "line" or not isinstance(assignments, Mapping) or not assignments or len(guids) != 1
             or fields and fields.get(guids[0], {}).get("type") != "DIMENSION" or "measure_dashes" in spec):
         raise ValueError("wizard/dimension_shapes: assign one line dimension without measure_dashes")
-    styles, widths = {}, {}
+    styles, lines = {}, {}
     for name, setting in assignments.items():
-        item = closed(setting, {"dash", "line_width"}, "dimension_shapes")
+        item = closed(setting, {"dash", "line_width", "markers"}, "dimension_shapes")
         if not isinstance(name, str) or not name.strip() or not item:
-            raise ValueError("wizard/dimension_shapes: supply a category and a dash or line_width")
+            raise ValueError("wizard/dimension_shapes: supply a category and dash, line_width or markers")
         if "dash" in item:
             styles[name] = item["dash"]
         if "line_width" in item:
             width = item["line_width"]
             if width != "auto" and (type(width) not in {int, float} or not 0 <= width < math.inf):
                 raise ValueError("wizard/dimension_shapes/line_width: supply a nonnegative width or auto")
-            widths[name] = {"lineWidth": width}
+            lines[name] = {"lineWidth": width}
+        if "markers" in item:
+            if item["markers"] == {}:
+                raise ValueError("wizard/dimension_shapes/markers: supply at least one setting")
+            lines.setdefault(name, {})["markers"] = deepcopy(item["markers"])
     _check_dashes(styles, path="dimension_shapes")
     result = {"fieldGuid": guids[0]}
     if styles:
         result["mountedShapes"] = styles
-    if widths:
-        result["lineSettings"] = widths
+    if lines:
+        result["lineSettings"] = lines
     if "shapes" in additional:
         result["manualValues"] = list(additional["shapes"])
     return result
@@ -575,7 +630,7 @@ def apply_native(specification: Mapping, registry: OperationRegistry, visual: JS
         options.setdefault("shapes.settings", {})
         if isinstance(options["shapes.settings"], Mapping):
             options["shapes.settings"].setdefault("interpolation", "linear")
-    mounted = _measure_dashes(specification, fields, settings)
+    mounted = _measure_shapes(specification, fields, settings, kind)
     categories = _manual_categories(specification, fields, kind, schema, registry, options)
     if categories:
         options.setdefault("shapes.settings", {})
@@ -588,8 +643,7 @@ def apply_native(specification: Mapping, registry: OperationRegistry, visual: JS
         if path == "shapes.settings":
             value = closed(value, {"lineWidth", "linecap", "linejoin", "interpolation", "markers"}, path)
             value.update(categories)
-            if mounted:
-                value["mountedShapes"] = mounted
+            value.update(mounted)
             unsupported = set(value) - set(settings.get("properties", {}))
             if unsupported:
                 raise ValueError(f"native_feature_unavailable: wizard/{path}/{min(unsupported)}")
@@ -691,6 +745,20 @@ def _check_mode_update(
     _check(schema, path, changed, registry)
 
 
+def _line_changes(current, previous):
+    """Validate new series settings without reinterpreting untouched vendor extensions."""
+    if not isinstance(current, dict) or not isinstance(previous, dict):
+        return current
+    edits = {}
+    for key, value in current.items():
+        if key in previous and value == previous[key]:
+            continue
+        edit = _line_changes(value, previous.get(key))
+        if edit != {} or not isinstance(previous.get(key), dict):
+            edits[key] = edit
+    return edits
+
+
 def validate_native_change(before: JSON, after: JSON, registry: OperationRegistry, *,
                            load_fields: Any = None) -> None:
     """Validate only edited structure. An opaque future field can survive a metadata edit."""
@@ -730,13 +798,14 @@ def validate_native_change(before: JSON, after: JSON, registry: OperationRegistr
                         )
         # Validate explicit values (including null) only when newly assigned.
         # An untouched extension can survive edits to a neighboring setting.
-        for path in ("colors.settings.fill", "chartSettings.tooltipSum", "labels.settings.labelsPosition", "x.settings.labelsView",
+        for path in ("chartSettings.barSettings.groupPadding", "chartSettings.barSettings.barPadding",
+                     "colors.settings.fill", "chartSettings.tooltipSum", "labels.settings.labelsPosition", "x.settings.labelsView",
                      "y.settings.labelsView", "y2.settings.labelsView"):
             parent, key = path.rsplit(".", 1)
             settings, previous = at(proposed, parent), at(prev, parent)
             if isinstance(settings, Mapping) and key in settings and (
                 proposed.get("type") != prev.get("type") or not isinstance(previous, Mapping)
-                or key not in previous or previous[key] != settings[key]
+                or key not in previous or previous[key] != settings[key] or type(previous[key]) is not type(settings[key])
             ):
                 _check(schema, path, settings[key], registry)
         for axis in ("x", "y", "y2"):
@@ -757,6 +826,9 @@ def validate_native_change(before: JSON, after: JSON, registry: OperationRegistr
                 changes = {k: v for k, v in value.items() if k not in prior or prior[k] != v}
                 if "mountedShapes" in changes:
                     _check_dashes(changes["mountedShapes"], prior.get("mountedShapes"))
+                for key in ("lineSettings", "markers"):
+                    if key in changes:
+                        changes[key] = _line_changes(changes[key], prior.get(key))
                 if "commonLineSettings" in changes:
                     raise ValueError("wizard/shapes.settings: edit the current fields instead of commonLineSettings")
                 value = changes
@@ -789,12 +861,14 @@ def wizard_features(kind: str, registry: OperationRegistry) -> JSON:
                   "metricComparison.settings.days", "metricComparison.settings.valueMode",
                   "colors.settings.fill", "colors.settings.fill.type", "shapes.settings.lineWidth", "shapes.settings.linecap",
                   "shapes.settings.linejoin", "shapes.settings.interpolation", "shapes.settings.mountedShapes",
-                  "shapes.settings.markers", "shapes.settings.lineSettings", "shapes.settings.manualValues",
+                  "shapes.settings.markers", "shapes.settings.lineSettings", "shapes.settings.lineSettings.*.markers",
+                  "shapes.settings.manualValues",
                   "colors.settings.paletteManualValues",
                   "x.settings.axisModeMap", "y.settings.axisModeMap", "y2.settings.axisModeMap",
                   "x.settings.labelsView", "y.settings.labelsView", "y2.settings.labelsView", "labels.settings.totals",
                   "labels.settings.labelsPosition", "labels.settings.overlap",
                   "labels.settings.labelsDisplayMode", "labels.settings.labelsSelectionRules",
+                  "chartSettings.barSettings.barPadding", "chartSettings.barSettings.groupPadding",
                   "chartSettings.barSettings.overlap", "chartSettings.legendPosition", "chartSettings.legend",
                   "chartSettings.tooltipSum",
                   "x.settings.axisLabelFormatting", "y.settings.axisLabelFormatting", "y2.settings.axisLabelFormatting"):
@@ -803,11 +877,13 @@ def wizard_features(kind: str, registry: OperationRegistry) -> JSON:
             mapping = value.get("additionalProperties")
             settings[field] = (value.get("enum") or value.get("items", {}).get("enum")
                                or (mapping.get("enum") if isinstance(mapping, Mapping) else None)
-                               or sorted(value.get("properties", {})) or value.get("type"))
+                               or sorted(value.get("properties", {})) or value.get("type") or deepcopy(value.get("anyOf")))
     result = {"type": wire_type, "status": "schema_available", "settings": settings,
               "sections": sorted(schema.get("properties", {}))}
     if "shapes.settings.mountedShapes" in settings:
         result["measure_dashes"] = sorted(_LINE_STYLES)
+    if "shapes.settings.lineSettings.*.markers" in settings:
+        result["measure_markers"] = deepcopy(_path(schema, "shapes.settings.lineSettings.*.markers", registry)["properties"])
     if wire_type in {"bar", "column"}:
         result["bar_mode"] = ["grouped", "stacked"]
     if wire_type in _POINT_LABEL_TYPES and "labels" in result["sections"]:

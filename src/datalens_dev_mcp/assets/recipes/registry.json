@@ -388,6 +388,15 @@
               "label": {"type": "string", "minLength": 1, "pattern": "\\S"},
               "kind": {"enum": ["text", "number", "percent", "fraction", "delta", "status"]},
               "data_bar": {"type": "boolean", "description": "Show a native indicator over a shared numeric column scale."},
+              "header_link": {
+                "type": "object", "additionalProperties": false, "required": ["url"],
+                "description": "A fixed link in the Editor table heading. Keeps the column label for export.",
+                "properties": {
+                  "url": {"type": "string", "pattern": "^(?:https://[A-Za-z0-9.-]+(?::[0-9]+)?(?:[/?#][^\\s{}\\\\]*)?|/(?!/)[^\\s{}\\\\]*)$"},
+                  "text": {"type": "string", "pattern": "\\S"},
+                  "target": {"enum": ["_auto", "_blank", "_self"]}
+                }
+              },
               "link": {
                 "type": "object", "additionalProperties": false, "required": ["template"],
                 "properties": {

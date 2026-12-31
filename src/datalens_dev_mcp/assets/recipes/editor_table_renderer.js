@@ -87,6 +87,19 @@ module.exports = function editorTable(data, config) {
   const head = columns.map((column, i) => ({
     id: column.key,
     name: column.label,
+    ...(column.header_link ? {
+      markup: {
+        type: 'url',
+        url: column.header_link.url,
+        content: {
+          type: 'text',
+          content: column.header_link.text || column.label
+        },
+        ...(column.header_link.target ? {
+          target: column.header_link.target
+        } : {})
+      }
+    } : {}),
     type: dimension(column) ? 'text' : 'number',
     pinned: i === 0,
     group: column.group ?? (i === 0 && grouped && !column.link),

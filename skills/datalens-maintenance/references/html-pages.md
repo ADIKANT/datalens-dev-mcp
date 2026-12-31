@@ -6,6 +6,8 @@ First identify the consumer from current object type and the request. A standalo
 
 ## Capability before delivery
 
+For a [Cloud HTML page](https://yandex.cloud/ru/docs/datalens/html-pages/) check internal links such as `href="#detail"` against a unique element with `id="detail"`. Open the target in normal view and full screen. Confirm that the heading remains visible after navigation and after pressing Escape. Use the page's shared link for delivery. Keep the temporary preview URL private.
+
 Use `dl_html_page_preview` for a requested temporary preview with a selected revision, theme and language. SDK 3.4.0 metadata selects object identity and saved/published/exact revision. The read owner obtains an official preview URL for that exact revision and immediately reads bounded UTF-8 HTML with a separate credential-free client. Keep temporary signed URLs out of Git and durable logs. Preview failure leaves content unverified; it does not prove that metadata or a write failed.
 
 Create/update uses the existing typed write owner and semantic content readback. Keep the authored UTF-8 file as an editable artifact. The exact verified policy v3 prefix (CSP, charset, sizing style and host-height script) is normalized by its full digest; marker comments alone never authorize skipping content. Unknown or changed prefixes remain mismatches. Separately added CSP is normalized only when absent from authored content. Existing-revision publish needs a fresh `publishedId` matching the selected saved revision and target identity; report content status separately. No generic invoke or browser write fallback is needed.

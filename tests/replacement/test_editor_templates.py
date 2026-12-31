@@ -230,7 +230,8 @@ def companion():
 
 def test_table_keeps_native_links_numeric_bars_and_clean_export():
     columns = [{"key": "item", "label": "Item", "link": {"field": "id", "template": "https://example.org/i/{value}"}},
-               {"key": "delta", "label": "Net", "kind": "delta", "data_bar": True},
+               {"key": "delta", "label": "Net", "kind": "delta", "data_bar": True, "hint": "After returns",
+                "header_link": {"url": "/reports/net", "text": "Net by day"}},
                {"key": "rate", "label": "Rate", "kind": "fraction", "data_bar": True}]
     data = {"rows": [{"item": "A", "id": "5/a?#", "delta": -12, "rate": .87},
                      {"item": "B", "id": None, "delta": 6, "rate": 0},
@@ -239,9 +240,16 @@ def test_table_keeps_native_links_numeric_bars_and_clean_export():
     args = {"object_name": "Items", "template": "detail-table", "columns": columns, "prepared_data": data}
     draft = compile_recipe("editor_table", args)["draft"]
     assert validate_drafts([draft])["ok"]
+    report = validate_drafts([draft], installation="enterprise")
+    assert report["ok"] and "editor_header_link_unverified" in {w["code"] for w in report["warnings"]}
     view = runtime(draft)
     table = view["native"]
     assert [h["type"] for h in table["head"]] == ["text", "bar", "bar"]
+    assert "markup" not in table["head"][0]
+    net = table["head"][1]
+    assert (net["id"], net["name"], net["hint"]) == ("delta", "Net", "After returns")
+    assert net["markup"] == {"type": "url", "url": "/reports/net",
+                             "content": {"type": "text", "content": "Net by day"}}
     assert (table["head"][1]["min"], table["head"][1]["max"]) == (-12, 6)
     assert table["head"][2]["max"] == 1
     a, b, c = (r["cells"] for r in table["rows"])
@@ -255,6 +263,12 @@ def test_table_keeps_native_links_numeric_bars_and_clean_export():
     assert c[1]["value"] is None and c[1]["type"] == "number"
     assert table["footer"][0]["cells"][1]["type"] == "number"
     assert view["raw"] == [["Item", "Net", "Rate"], ["A", -12, .87], ["B", 6, 0], ["C", None, None]]
+    for link in ({"url": "javascript:alert(0)"}, {"url": "//example.org"}, {"url": "/\\example.org"},
+                 {"url": "https://u:p@example.org/"}, {"url": "/reports", "target": "blank"}):
+        columns[1]["header_link"] = link
+        with pytest.raises(ValueError, match="header_link"):
+            compile_recipe("editor_table", args)
+    columns[1].pop("header_link")
     for url in ("javascript:{value}", "https://{value}/", "https://u:p@example.org/{value}", "https://example.org/"):
         columns[0]["link"]["template"] = url
         with pytest.raises(ValueError, match="link"):
@@ -606,6 +620,10 @@ def test_installed_metric_examples_render_the_claimed_shares_links_and_days(tmp_
     groups = drafts[2]
     assert "25,0%" in contribution["html"] and "50,0%" in contribution["html"]
     assert table["native"]["rows"][0]["cells"][0]["link"]["href"].endswith("/x%2Fy")
+    assert table["native"]["head"][0]["markup"] == {
+        "type": "url", "url": "https://example.org/catalog", "target": "_blank",
+        "content": {"type": "text", "content": "Товар"},
+    }
     assert "link" not in table["native"]["rows"][1]["cells"][0]
     assert table["raw"][1:] == [["Группа 1", -12], ["Группа 2", 6]]
     records = [{"Группа": k, "Объем": v} for k, v in zip("ABCD", (0, None, 2, 7))]

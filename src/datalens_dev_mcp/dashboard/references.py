@@ -1,4 +1,4 @@
-"""Bind insight sources inside one native page or slide group, after chart tab ID allocation."""
+"""Check native title settings and bind insight sources within a page or slide group."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Mapping
 from copy import deepcopy
 
-from datalens_dev_mcp.api.discovery import feature_keys
+from datalens_dev_mcp.api.discovery import feature_keys, title_alignments
 from datalens_dev_mcp.api.errors import InputContractError
 from datalens_dev_mcp.api.schemas import OperationRegistry
 
@@ -122,6 +122,33 @@ def _check_removed_endpoints(before: dict, after: dict, index: int) -> None:
                     )
 
 
+def check_title_alignment(items, previous, registry: OperationRegistry, method: str) -> None:
+    """Reject unsupported new values even when the provider accepts arbitrary data keys."""
+    old = None
+    allowed = None
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("data"), dict):
+            continue
+        if "horizontalAlignment" not in item["data"]:
+            continue
+        if old is None:
+            old = {(row["id"], row.get("namespace")): row for row in previous
+                   if isinstance(row, dict) and isinstance(row.get("id"), str)}
+        before = old.get((item.get("id"), item.get("namespace")), {})
+        value = item["data"]["horizontalAlignment"]
+        if (before.get("type") == item.get("type") and isinstance(before.get("data"), dict)
+                and "horizontalAlignment" in before["data"] and before["data"]["horizontalAlignment"] == value):
+            continue
+        if item.get("type") != "title":
+            raise InputContractError("horizontalAlignment requires a title widget")
+        if allowed is None:
+            allowed = title_alignments(registry, method)
+        if not allowed:
+            raise InputContractError("native_feature_unavailable: title/data/horizontalAlignment")
+        if value not in allowed:
+            raise InputContractError(f"title/data/horizontalAlignment requires one of {', '.join(allowed)}")
+
+
 def check_widget_references(
     data: dict, registry: OperationRegistry, method: str, *, previous: dict | None = None
 ) -> bool:
@@ -137,10 +164,11 @@ def check_widget_references(
         if section == "tabs" and original_group and group.get("connections"):
             _check_removed_endpoints(original_group, group, index)
         items = group.get("items") or []
+        old_items = (original_group or {}).get("items") or []
+        check_title_alignment(items, old_items, registry, method)
         insights = [item for item in items if isinstance(item, dict) and item.get("type") == "neuro_widget"]
         if not insights:
             continue
-        old_items = (original_group or {}).get("items") or []
         old = {r["id"]: r.get("data") for r in old_items if r.get("type") == "neuro_widget"}
         counts, original = _chart_ids(items), _chart_ids(old_items)
         for item in insights:

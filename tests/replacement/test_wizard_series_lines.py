@@ -46,6 +46,88 @@ def test_dashes_follow_the_verified_title_on_the_secondary_axis():
     assert not visual("line", roles=ROLES)["shapes"]["items"]
 
 
+def test_markers_for_one_measure_follow_its_display_name_on_the_secondary_axis(tmp_path):
+    import json
+    from pathlib import Path
+
+    guide = Path(__file__).parents[2] / "skills/datalens-dataset-wizard/references/context-and-categories.md"
+    section = guide.read_text(encoding="utf-8").split("## Highlight one line")[1]
+    options = json.loads(section.split("```json")[1].split("```")[0])
+    options.update(measure_colors=COLORS, measure_dashes=STYLES)
+    obj = draft("line", **options)
+    before = deepcopy(obj)
+    result = validate_drafts([obj], installation="yacloud", destination={"workbook_id": "book"},
+                             output_dir=str(tmp_path))
+    assert result["ok"] and not result["provider_writes"], result
+    wire = Path(result["items"][0]["prepared_request"]["artifact_path"])
+    vis = json.loads(wire.read_bytes())["data"]["visualization"]
+    assert obj == before
+    assert vis["y2"]["items"][0]["guid"] == B
+    assert vis["colors"]["settings"]["mountedColors"] == {"Observed": COLORS[A], "Target": COLORS[B]}
+    assert vis["shapes"]["settings"] == {
+        **options["line_settings"], "mountedShapes": {"Observed": "Solid", "Target": "Dash"},
+        "lineSettings": {"Target": {"markers": options["measure_markers"][B]}},
+    }
+    markers = visual("line", roles=ROLES, measure_markers={A: {"shape": "circle"}})["shapes"]
+    assert markers["items"][0]["title"] == "Measure Names"
+    assert markers["settings"]["lineSettings"] == {"Revenue": {"markers": {"shape": "circle"}}}
+    assert "mountedShapes" not in markers["settings"]
+
+
+def test_category_markers_preserve_width_and_follow_a_hidden_value():
+    from test_wizard_manual_categories import SETTINGS
+
+    opts = deepcopy(SETTINGS)
+    opts["dimension_shapes"]["2026"]["markers"] = {"shape": "circle", "borderWidth": 0}
+    shape = visual("line", **opts)["shapes"]["settings"]
+    assert shape["manualValues"] == ["2026"]
+    assert shape["lineSettings"] == {"2026": {"lineWidth": 3, "markers": {"shape": "circle", "borderWidth": 0}}}
+    opts.pop("additional_values")
+    issue = validate_drafts([draft("line", **opts)], installation="enterprise")
+    assert not issue["ok"] and "native_feature_unavailable" in str(issue) and "markers" in str(issue)
+
+
+def test_individual_marker_capability_follows_the_nested_schema_and_rejects_bad_bindings():
+    from datalens_dev_mcp import server
+
+    for edition in ("enterprise", "yacloud"):
+        result = server.call_tool("dl_capabilities", {"installation": edition, "visualization": "line"})
+        view = result["structuredContent"]["visualization"]
+        fields = view["settings"]
+        assert ("shapes.settings.lineSettings.*.markers" in fields) == (edition == "yacloud")
+        if edition == "yacloud":
+            assert "diamond" in view["measure_markers"]["shape"]["enum"]
+            assert view["measure_markers"]["radius"] == {"type": "number", "minimum": 1, "maximum": 30}
+        else:
+            assert "measure_markers" not in view
+    marker = {A: {"shape": "diamond"}}
+    for options in ({"measure_markers": {B: {"radus": 3}}}, {"measure_markers": {A: {}}},
+                    {"measure_markers": {"Revenue": {"shape": "circle"}}},
+                    {"roles": {**ROLES, "colors": ROLES["x"]}}, {"series_titles": {A: "Orders"}}):
+        spec = {"roles": ROLES, "measure_markers": marker, **options}
+        assert not validate_drafts([draft("line", **spec)])["ok"], options
+    obj = draft("line", roles=ROLES, measure_markers=marker)
+    assert not validate_drafts([obj], installation="enterprise")["ok"]
+    assert not validate_drafts([draft("area", roles=ROLES, measure_markers=marker)])["ok"]
+
+
+def test_nested_marker_patch_checks_changed_values_and_keeps_opaque_siblings():
+    prior = {"Old": {"markers": {"future": 1}}, "This": {"lineWidth": 4, "markers": {"future": 2}}}
+    before = {"data": {"visualization": {"type": "line", "shapes": {"settings": {"lineSettings": prior}}}}}
+    after = deepcopy(before)
+    setting = after["data"]["visualization"]["shapes"]["settings"]["lineSettings"]["This"]
+    setting["markers"]["shape"] = "diamond"
+    cloud = OperationRegistry.load()
+    validate_native_change(before, after, cloud)
+    with pytest.raises(ValueError, match="native_feature_unavailable.*markers"):
+        validate_native_change(before, after, OperationRegistry.load("enterprise"))
+    for edit in ({"borderWidth": 13}, {"radus": 4}, {"shape": "star"}):
+        setting["markers"] = {"future": 2, **edit}
+        with pytest.raises(ValueError, match="markers"):
+            validate_native_change(before, after, cloud)
+    assert prior["This"] == {"lineWidth": 4, "markers": {"future": 2}}
+
+
 @pytest.mark.parametrize("invalid", [
     {}, None, [], {A: "Solid"}, {A: "Solid", B: "dotted"}, {A: "Dash", B: []},
     {A: "Dash", "another-guid": "Solid"}, {A: "Dash", B: 3}, {"Observed": "Solid", "Target": "Dash"},
@@ -167,6 +249,7 @@ def test_date_axis_mode_keeps_number_format_and_scale_types_separate():
     ("axisModeMap", {"x": {"settings": {"axisModeMap": {"date-guid": "temporal"}}}}),
     ("axisModeMap", {"x": {"settings": {"axisModeMap": {"removed": "discrete"}}}}),
     ("mountedShapes", {"shapes": {"settings": {"mountedShapes": {"Observed": "invalid"}}}}),
+    ("markers", {"shapes": {"settings": {"lineSettings": {"Forecast": {"markers": {"radius": 31}}}}}}),
 ])
 def test_incompatible_settings_fail_before_provider_write(edition, setting, patch, tmp_path, monkeypatch):
     from test_wizard_label_placement import editor
